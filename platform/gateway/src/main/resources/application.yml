@@ -1,0 +1,94 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: fl-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:5173"
+              - "http://localhost:5174"
+              - "http://127.0.0.1:5173"
+              - "http://127.0.0.1:5174"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            exposedHeaders:
+              - "X-FL-Request-Id"
+            allowCredentials: true
+      routes:
+        - id: iam
+          uri: ${FL_IAM_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/**,/api/users/**
+        - id: tenant
+          uri: ${FL_TENANT_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/tenants/**
+        - id: authz
+          uri: ${FL_AUTHZ_URI:http://localhost:8083}
+          predicates:
+            - Path=/api/authz/**
+        - id: expense
+          uri: ${FL_EXPENSE_URI:http://localhost:8085}
+          predicates:
+            - Path=/api/expense/**
+        - id: deny-admin
+          uri: ${FL_DENY_URI:http://127.0.0.1:1}
+          predicates:
+            - Path=/api/admin/**
+        - id: audit
+          uri: ${FL_AUDIT_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/audit/**
+            - Method=GET
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+
+fl:
+  gateway:
+    mode: user
+  jwt:
+    secret: ${FL_JWT_SECRET:fenglin-cloud-hub-p0-dev-secret-change-me-0123456789}
+    ttl-seconds: ${FL_JWT_TTL_SECONDS:1800}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: admin
+  cloud:
+    gateway:
+      routes:
+        - id: iam
+          uri: ${FL_IAM_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/**,/api/users/**
+        - id: admin-tenant
+          uri: ${FL_TENANT_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/admin/**
+        - id: authz
+          uri: ${FL_AUTHZ_URI:http://localhost:8083}
+          predicates:
+            - Path=/api/authz/**
+        - id: audit
+          uri: ${FL_AUDIT_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/audit/**
+            - Method=GET
+
+server:
+  port: 8090
+
+fl:
+  gateway:
+    mode: admin

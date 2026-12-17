@@ -1,0 +1,13 @@
+server:
+  port: 8083
+  shutdown: graceful
+
+spring:
+  application:
+    name: fl-mid-authz
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

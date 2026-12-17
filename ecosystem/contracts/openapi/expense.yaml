@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+  title: 丰麟云枢 · 丰麟云财务·费用报销 API（P0 基线）
+  version: 0.1.0
+  description: 示例业务域契约，用于验证租户隔离、权限点与审计埋点。
+servers:
+  - url: http://localhost:8080
+    description: 用户端网关
+tags:
+  - name: expense
+security:
+  - bearerAuth: []
+paths:
+  /api/expense/meta:
+    get:
+      tags: [expense]
+      operationId: expenseMeta
+      summary: 应用元数据（品牌、版本、租户）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      appId: { type: string, example: fl-exp }
+                      name: { type: string, example: 丰麟云财务·费用报销 }
+                      brand: { type: string, example: 丰麟云财务 }
+                      domain: { type: string, example: EXP }
+                      version: { type: string, example: 0.1.0 }
+                      tenantId: { type: string }
+  /api/expense/reports:
+    get:
+      tags: [expense]
+      operationId: listExpenseReports
+      summary: 当前租户报销单列表（需要 expense.report.read）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExpenseReport'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [expense]
+      operationId: submitExpenseReport
+      summary: 提交报销单（需要 expense.report.submit）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, category]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0.01
+                  example: 88.8
+                currency:
+                  type: string
+                  default: CNY
+                category:
+                  type: string
+                  enum: [TRAVEL, MEAL, EQUIPMENT, MEETING]
+                remark: { type: string }
+      responses:
+        '200':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ExpenseReport'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/expense/summary:
+    get:
+      tags: [expense]
+      operationId: expenseSummary
+      summary: 当前租户费用汇总（需要 expense.report.read）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      count: { type: integer }
+                      pending: { type: integer }
+                      totalAmount: { type: number }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string, example: FL100403 }
+        message: { type: string }
+        requestId: { type: string }
+    ExpenseReport:
+      type: object
+      properties:
+        id: { type: string }
+        reportNo: { type: string, example: EXP202612170001 }
+        applicant: { type: string }
+        amount: { type: number }
+        currency: { type: string, example: CNY }
+        category: { type: string }
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        submittedAt: { type: string, format: date-time }

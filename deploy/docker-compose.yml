@@ -1,0 +1,149 @@
+name: fenglin-cloud-hub-p0
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fenglin
+      POSTGRES_PASSWORD: fenglin_p0
+      POSTGRES_DB: postgres
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fenglin -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+
+  fl-mid-audit:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/audit
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      FL_DB_HOST: postgres
+      FL_DB_USER: fenglin
+      FL_DB_PASSWORD: fenglin_p0
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  fl-mid-iam:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/iam
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      FL_DB_HOST: postgres
+      FL_DB_USER: fenglin
+      FL_DB_PASSWORD: fenglin_p0
+      FL_JWT_SECRET: fenglin-cloud-hub-p0-dev-secret-change-me-0123456789
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  fl-mid-tenant:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/tenant
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      FL_DB_HOST: postgres
+      FL_DB_USER: fenglin
+      FL_DB_PASSWORD: fenglin_p0
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  fl-mid-authz:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/authz
+    depends_on:
+      - fl-mid-iam
+
+  fl-biz-expense:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: domains/expense
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      FL_DB_HOST: postgres
+      FL_DB_USER: fenglin
+      FL_DB_PASSWORD: fenglin_p0
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  fl-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/gateway
+    environment:
+      FL_JWT_SECRET: fenglin-cloud-hub-p0-dev-secret-change-me-0123456789
+      FL_IAM_URI: http://fl-mid-iam:8081
+      FL_TENANT_URI: http://fl-mid-tenant:8082
+      FL_AUTHZ_URI: http://fl-mid-authz:8083
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+      FL_EXPENSE_URI: http://fl-biz-expense:8085
+    ports:
+      - "8080:8080"
+    depends_on:
+      - fl-mid-iam
+      - fl-mid-tenant
+      - fl-mid-audit
+      - fl-biz-expense
+
+  fl-gateway-admin:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: platform/gateway
+    command: ["--spring.profiles.active=admin"]
+    environment:
+      FL_JWT_SECRET: fenglin-cloud-hub-p0-dev-secret-change-me-0123456789
+      FL_IAM_URI: http://fl-mid-iam:8081
+      FL_TENANT_URI: http://fl-mid-tenant:8082
+      FL_AUTHZ_URI: http://fl-mid-authz:8083
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+    ports:
+      - "8090:8090"
+    depends_on:
+      - fl-mid-iam
+      - fl-mid-tenant
+      - fl-mid-audit
+
+  fl-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    ports:
+      - "5173:5173"
+      - "5174:5174"
+      - "5175:5175"
+    depends_on:
+      - fl-gateway
+      - fl-gateway-admin
+
+volumes:
+  pgdata:

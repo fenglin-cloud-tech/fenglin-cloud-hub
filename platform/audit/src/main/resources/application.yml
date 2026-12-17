@@ -1,0 +1,39 @@
+server:
+  port: 8084
+  shutdown: graceful
+
+spring:
+  application:
+    name: fl-mid-audit
+  datasource:
+    url: jdbc:h2:mem:audit;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://${FL_DB_HOST:postgres}:5432/fl_audit
+    driver-class-name: org.postgresql.Driver
+    username: ${FL_DB_USER:fenglin}
+    password: ${FL_DB_PASSWORD:fenglin_p0}
+  sql:
+    init:
+      mode: never

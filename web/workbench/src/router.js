@@ -1,0 +1,32 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { session } from './store'
+import LoginView from './views/LoginView.vue'
+import TenantSelectView from './views/TenantSelectView.vue'
+import WorkbenchView from './views/WorkbenchView.vue'
+import ExpenseAppView from './views/ExpenseAppView.vue'
+
+const routes = [
+  { path: '/', redirect: '/workbench' },
+  { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+  { path: '/tenants', name: 'tenants', component: TenantSelectView },
+  { path: '/workbench', name: 'workbench', component: WorkbenchView, meta: { requiresTenant: true } },
+  { path: '/apps/expense', name: 'expense', component: ExpenseAppView, meta: { requiresTenant: true } }
+]
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes
+})
+
+router.beforeEach(to => {
+  if (to.meta.public) {
+    return session.token && to.name === 'login' ? { name: 'workbench' } : true
+  }
+  if (!session.token) {
+    return { name: 'login' }
+  }
+  if (to.meta.requiresTenant && !session.tenantId) {
+    return { name: 'tenants' }
+  }
+  return true
+})

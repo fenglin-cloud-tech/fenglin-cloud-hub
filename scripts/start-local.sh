@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUN="$ROOT/.run"
+LOGS="$RUN/logs"
+mkdir -p "$LOGS"
+
+SKIP_BUILD=0
+VERIFY=0
+KEEP_ALIVE=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-build) SKIP_BUILD=1 ;;
+    --verify) VERIFY=1 ;;
+    --keep-alive) KEEP_ALIVE=1 ;;
+    *) echo "未知参数：$arg"; exit 1 ;;
+  esac
+done
+
+JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+MVN_BIN="${MVN:-mvn}"
+
+if ! command -v "$JAVA_BIN" >/dev/null 2>&1; then
+  echo "未找到 java，请先安装 JDK 21 并设置 JAVA_HOME"
+  exit 1
+fi
+
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  echo "==> 构建后端（Maven）"
+  (cd "$ROOT" && "$MVN_BIN" -B -q -DskipTests package)
+  echo "==> 构建前端（npm）"
+  (cd "$ROOT" && npm install --no-audit --no-fund && npm run build)
+fi
+
+start_service() {
+  local name="$1" port="$2" jar="$3" profile="${4:-}"
+  if [ ! -f "$jar" ]; then
+    echo "缺少构建产物：$jar，请去掉 --no-build 重新构建"
+    exit 1
+  fi
+  if curl -sf "http://localhost:$port/actuator/health" >/dev/null 2>&1; then
+    echo "  - $name 已在 $port 运行，跳过"
+    return
+  fi
+  local args=(-jar "$jar" "--server.port=$port")
+  if [ -n "$profile" ]; then
+    args+=("--spring.profiles.active=$profile")
+  fi
+  nohup "$JAVA_BIN" "${args[@]}" >"$LOGS/$name.log" 2>&1 &
+  echo $! >"$RUN/$name.pid"
+  echo "  - $name 启动中（pid $(cat "$RUN/$name.pid")，端口 $port）"
+}
+
+wait_health() {
+  local name="$1" port="$2" timeout="${3:-90}"
+  for _ in $(seq 1 "$timeout"); do
+    if curl -sf "http://localhost:$port/actuator/health" >/dev/null 2>&1; then
+      echo "  ✓ $name 就绪（$port）"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "  ✗ $name 启动超时，日志：$LOGS/$name.log"
+  tail -30 "$LOGS/$name.log" || true
+  return 1
+}
+
+start_web() {
+  local name="$1" dir="$2" port="$3" target="$4"
+  if curl -sf "http://localhost:$port/" >/dev/null 2>&1; then
+    echo "  - $name 已在 $port 运行，跳过"
+    return
+  fi
+  nohup node "$ROOT/scripts/serve-spa.mjs" "$dir" "$port" "$target" \
+    >"$LOGS/$name.log" 2>&1 &
+  echo $! >"$RUN/$name.pid"
+  echo "  - $name 启动中（pid $(cat "$RUN/$name.pid")，端口 $port）"
+}
+
+echo "==> 启动平台服务"
+start_service fl-mid-audit 8084 "$ROOT/platform/audit/target/fl-mid-audit-0.1.0-SNAPSHOT.jar"
+start_service fl-mid-iam 8081 "$ROOT/platform/iam/target/fl-mid-iam-0.1.0-SNAPSHOT.jar"
+start_service fl-mid-tenant 8082 "$ROOT/platform/tenant/target/fl-mid-tenant-0.1.0-SNAPSHOT.jar"
+start_service fl-mid-authz 8083 "$ROOT/platform/authz/target/fl-mid-authz-0.1.0-SNAPSHOT.jar"
+start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
+
+wait_health fl-mid-audit 8084
+wait_health fl-mid-iam 8081
+wait_health fl-mid-tenant 8082
+wait_health fl-mid-authz 8083
+wait_health fl-biz-expense 8085
+
+echo "==> 启动网关（用户端 8080 / 管理端 8090）"
+start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
+start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
+wait_health fl-gateway 8080
+wait_health fl-gateway-admin 8090
+
+echo "==> 启动前端（工作台 / 管理端 / 费用微应用）"
+start_web fl-workbench "$ROOT/web/workbench/dist" 5173 "http://localhost:8080"
+start_web fl-admin "$ROOT/web/admin/dist" 5174 "http://localhost:8090"
+start_web fl-expense-app "$ROOT/web/expense-app/dist" 5175 ""
+sleep 1
+
+cat <<EOF
+
+丰麟云枢 P0 已启动：
+  用户端统一工作台   http://localhost:5173
+  管理端（独立）     http://localhost:5174
+  费用微应用（独立） http://localhost:5175
+  用户端网关         http://localhost:8080
+  管理端网关         http://localhost:8090
+  日志目录           $LOGS
+
+演示账号：
+  张三（员工）      zhangsan / User@12345
+  租户管理员        tenantadmin / Tenant@12345
+  平台管理员        platformadmin / Admin@12345（仅管理端）
+
+停止：scripts/stop-local.sh
+EOF
+
+if [ "$VERIFY" -eq 1 ]; then
+  echo "==> 执行冒烟测试"
+  python3 "$ROOT/scripts/smoke-test.py"
+fi
+
+if [ "$KEEP_ALIVE" -eq 1 ]; then
+  echo "==> --keep-alive 模式：前台守护中（Ctrl+C 退出，或另开终端执行 stop-local.sh）"
+  while true; do
+    sleep 3600
+  done
+fi

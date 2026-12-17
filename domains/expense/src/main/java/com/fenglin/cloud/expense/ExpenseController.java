@@ -1,0 +1,130 @@
+package com.fenglin.cloud.expense;
+
+import com.fenglin.cloud.common.api.ApiException;
+import com.fenglin.cloud.common.api.ApiResponse;
+import com.fenglin.cloud.common.audit.AuditClient;
+import com.fenglin.cloud.common.audit.AuditEvent;
+import com.fenglin.cloud.common.security.RequirePermission;
+import com.fenglin.cloud.common.tenant.TenantContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * 示例业务域：丰麟云财务·费用报销。仅用于验证主链与多租户隔离，P0 使用 mock 数据。
+ */
+@RestController
+public class ExpenseController {
+
+    private final JdbcTemplate jdbc;
+    private final AuditClient auditClient;
+
+    public ExpenseController(JdbcTemplate jdbc, AuditClient auditClient) {
+        this.jdbc = jdbc;
+        this.auditClient = auditClient;
+    }
+
+    @GetMapping("/api/expense/meta")
+    public ApiResponse<Map<String, String>> meta() {
+        return ApiResponse.ok(Map.of(
+                "appId", "fl-exp",
+                "name", "丰麟云财务·费用报销",
+                "domain", "EXP",
+                "brand", "丰麟云财务",
+                "version", "0.1.0",
+                "tenantId", TenantContext.tenantId() == null ? "" : TenantContext.tenantId()));
+    }
+
+    @GetMapping("/api/expense/reports")
+    @RequirePermission({"expense.report.read"})
+    public ApiResponse<List<ReportView>> list() {
+        List<ReportView> rows = jdbc.query("""
+                        SELECT id, report_no, applicant, amount, currency, category, status, submitted_at
+                        FROM expense_report WHERE tenant_id = ?
+                        ORDER BY submitted_at DESC
+                        """,
+                (rs, i) -> new ReportView(rs.getString("id"), rs.getString("report_no"),
+                        rs.getString("applicant"), rs.getBigDecimal("amount"),
+                        rs.getString("currency"), rs.getString("category"), rs.getString("status"),
+                        rs.getTimestamp("submitted_at").toInstant().toString()),
+                requireTenant());
+        return ApiResponse.ok(rows);
+    }
+
+    @PostMapping("/api/expense/reports")
+    @RequirePermission({"expense.report.submit"})
+    public ApiResponse<ReportView> submit(@RequestBody SubmitRequest request) {
+        if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw ApiException.badRequest("金额必须大于 0");
+        }
+        if (request.category() == null || request.category().isBlank()) {
+            throw ApiException.badRequest("费用类型不能为空");
+        }
+        String tenantId = requireTenant();
+        String id = "exp_" + Long.toHexString(System.nanoTime());
+        String reportNo = "EXP" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                + String.format("%04d", ThreadLocalRandom.current().nextInt(10_000));
+        String applicant = TenantContext.userName() == null ? "未知" : TenantContext.userName();
+        Timestamp now = Timestamp.from(Instant.now());
+        jdbc.update("""
+                        INSERT INTO expense_report (id, tenant_id, report_no, applicant, amount,
+                            currency, category, status, submitted_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                id, tenantId, reportNo, applicant, request.amount(),
+                request.currency() == null ? "CNY" : request.currency(),
+                request.category(), "PENDING", now);
+        auditClient.record(new AuditEvent(null, tenantId, TenantContext.userId(), applicant,
+                TenantContext.clientId(), "EXPENSE_REPORT_SUBMIT", "expense_report", id,
+                "SUCCESS", "提交报销单 " + reportNo + "，金额 " + request.amount(), null, null,
+                Instant.now()));
+        return ApiResponse.ok(new ReportView(id, reportNo, applicant, request.amount(),
+                request.currency() == null ? "CNY" : request.currency(),
+                request.category(), "PENDING", now.toInstant().toString()));
+    }
+
+    @GetMapping("/api/expense/summary")
+    @RequirePermission({"expense.report.read"})
+    public ApiResponse<Summary> summary() {
+        String tenantId = requireTenant();
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM expense_report WHERE tenant_id = ?", Long.class, tenantId);
+        Long pending = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM expense_report WHERE tenant_id = ? AND status = 'PENDING'",
+                Long.class, tenantId);
+        BigDecimal total = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM expense_report WHERE tenant_id = ?",
+                BigDecimal.class, tenantId);
+        return ApiResponse.ok(new Summary(count == null ? 0 : count,
+                pending == null ? 0 : pending, total == null ? BigDecimal.ZERO : total));
+    }
+
+    private static String requireTenant() {
+        String tenantId = TenantContext.tenantId();
+        if (tenantId == null || tenantId.isBlank()) {
+            throw ApiException.unauthorized("尚未选择租户，请先完成租户选择");
+        }
+        return tenantId;
+    }
+
+    public record ReportView(String id, String reportNo, String applicant, BigDecimal amount,
+                             String currency, String category, String status, String submittedAt) {
+    }
+
+    public record SubmitRequest(BigDecimal amount, String currency, String category, String remark) {
+    }
+
+    public record Summary(long count, long pending, BigDecimal totalAmount) {
+    }
+}

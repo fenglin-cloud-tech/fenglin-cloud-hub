@@ -1,0 +1,42 @@
+package com.fenglin.cloud.common.api;
+
+import org.springframework.http.HttpStatus;
+
+/**
+ * 业务异常：错误码遵循架构文档 6.5 节（FL + 模块 + 类别 + 序号）。
+ */
+public class ApiException extends RuntimeException {
+
+    private final String code;
+    private final HttpStatus status;
+
+    public ApiException(String code, String message, HttpStatus status) {
+        super(message);
+        this.code = code;
+        this.status = status;
+    }
+
+    public static ApiException unauthorized(String message) {
+        return new ApiException("FL100401", message, HttpStatus.UNAUTHORIZED);
+    }
+
+    public static ApiException forbidden(String message) {
+        return new ApiException("FL100403", message, HttpStatus.FORBIDDEN);
+    }
+
+    public static ApiException notFound(String message) {
+        return new ApiException("FL100404", message, HttpStatus.NOT_FOUND);
+    }
+
+    public static ApiException badRequest(String message) {
+        return new ApiException("FL100400", message, HttpStatus.BAD_REQUEST);
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public HttpStatus getStatus() {
+        return status;
+    }
+}

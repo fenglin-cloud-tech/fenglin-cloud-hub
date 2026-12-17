@@ -1,0 +1,20 @@
+{
+  "name": "fenglin-cloud-hub-web",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "web/workbench",
+    "web/admin",
+    "web/expense-app"
+  ],
+  "scripts": {
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app",
+    "dev:workbench": "npm run dev -w @fl/workbench",
+    "dev:admin": "npm run dev -w @fl/admin",
+    "dev:expense": "npm run dev -w @fl/expense-app"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.1.4",
+    "vite": "^5.4.10"
+  }
+}
