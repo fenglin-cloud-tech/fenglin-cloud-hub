@@ -154,7 +154,7 @@ onMounted(load)
       <section v-if="subscribed.length" class="app-section">
         <div class="section-head">
           <h2>已订阅应用</h2>
-          <span class="muted">费用报销与组织人事已可启动，其余应用按产品矩阵逐步上线</span>
+          <span class="muted">费用报销、组织人事与财务会计已可启动，其余应用按产品矩阵逐步上线</span>
         </div>
         <div class="app-grid">
           <AppTile

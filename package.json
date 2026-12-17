@@ -6,15 +6,18 @@
     "web/workbench",
     "web/admin",
     "web/expense-app",
-    "web/hcm-app"
+    "web/hcm-app",
+    "web/fin-app"
   ],
   "scripts": {
-    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app",
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app",
     "dev:workbench": "npm run dev -w @fl/workbench",
     "dev:admin": "npm run dev -w @fl/admin",
     "dev:expense": "npm run dev -w @fl/expense-app",
     "dev:hcm": "npm run dev -w @fl/hcm-app",
-    "test:hcm": "npm run test -w @fl/hcm-app"
+    "test:hcm": "npm run test -w @fl/hcm-app",
+    "dev:fin": "npm run dev -w @fl/fin-app",
+    "test:fin": "npm run test -w @fl/fin-app"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",

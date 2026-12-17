@@ -358,14 +358,14 @@ export function createSeed() {
       },
       {
         appId: 'fl-fin',
-        name: '丰麟云财务',
+        name: '丰麟云财务·财务会计',
         brand: '丰麟云财务',
         domain: 'FIN',
-        description: '总账、应收应付、资金与财务报表',
+        description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
-        lastUsedAt: null
+        availability: 'READY',
+        entryPath: '/apps/fin',
+        lastUsedAt: '2026-12-16T08:30:00Z'
       },
       {
         appId: 'fl-scm',
