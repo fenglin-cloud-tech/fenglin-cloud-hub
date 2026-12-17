@@ -92,6 +92,7 @@ unset FL_WORKBENCH_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
 unset FL_EXPENSE_EVENT_SUBSCRIBERS
+start_service fl-biz-hcm 8087 "$ROOT/domains/hcm/target/fl-biz-hcm-0.1.0-SNAPSHOT.jar"
 unset FL_EVENTS_TRANSPORT
 
 wait_health fl-mid-audit 8084
@@ -100,6 +101,7 @@ wait_health fl-mid-tenant 8082
 wait_health fl-mid-authz 8083
 wait_health fl-biz-workbench 8086
 wait_health fl-biz-expense 8085
+wait_health fl-biz-hcm 8087
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
@@ -122,6 +124,7 @@ cat <<EOF
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086
+  组织人事服务       http://localhost:8087
   日志目录           $LOGS
 
 演示账号：
