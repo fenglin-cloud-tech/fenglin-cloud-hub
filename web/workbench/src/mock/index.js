@@ -160,7 +160,12 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'eam:asset:write',
           'eam:asset:dispose',
           'eam:depreciation:run',
-          'eam:inventory:write'
+          'eam:inventory:write',
+          'grc:read',
+          'grc:contract:write',
+          'grc:contract:approve',
+          'grc:contract:sign',
+          'grc:contract:archive'
         ]
       }
     }

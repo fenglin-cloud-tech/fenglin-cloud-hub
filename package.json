@@ -8,10 +8,11 @@
     "web/expense-app",
     "web/hcm-app",
     "web/fin-app",
-    "web/eam-app"
+    "web/eam-app",
+    "web/grc-app"
   ],
   "scripts": {
-    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app",
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app",
     "dev:workbench": "npm run dev -w @fl/workbench",
     "dev:admin": "npm run dev -w @fl/admin",
     "dev:expense": "npm run dev -w @fl/expense-app",
@@ -20,7 +21,9 @@
     "dev:fin": "npm run dev -w @fl/fin-app",
     "test:fin": "npm run test -w @fl/fin-app",
     "dev:eam": "npm run dev -w @fl/eam-app",
-    "test:eam": "npm run test -w @fl/eam-app"
+    "test:eam": "npm run test -w @fl/eam-app",
+    "dev:grc": "npm run dev -w @fl/grc-app",
+    "test:grc": "npm run test -w @fl/grc-app"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",

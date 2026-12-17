@@ -413,13 +413,13 @@ export function createSeed() {
       },
       {
         appId: 'fl-ctr',
-        name: '丰麟云合同',
+        name: '丰麟云合同·合同全生命周期',
         brand: '丰麟云合同',
         domain: 'CTR',
-        description: '合同起草、会签、用印与履约跟踪',
+        description: '合同起草、审批、签署、变更续签、履约里程碑与到期归档',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
+        availability: 'READY',
+        entryPath: '/apps/grc',
         lastUsedAt: null
       },
       {
