@@ -7,6 +7,9 @@ info:
     组织架构树、通讯录、人员搜索与劳动合同（附件仅保存元数据）。
     入职同步开通 IAM 账号并绑定 employee_id，离职停用账号，调岗同步组织归属。
     数据范围：HR 管理员看全租户，HR 经理看本人所在部门子树，员工仅看本人。
+    考勤与排班（FL-HCM-02）：班次排班、Web/移动打卡与迟到早退判定、请假与加班审批、
+    异常申诉、月度考勤汇总与月结锁定；权限点 att:read、att:clock、att:schedule:write、
+    att:leave:approve、att:summary:close，月结发布 fl.hcm.attendance.monthly_closed.v1 供薪酬。
 servers:
   - url: http://localhost:8080
     description: 用户端网关
@@ -15,6 +18,7 @@ tags:
   - name: employee
   - name: directory
   - name: meta
+  - name: attendance
 security:
   - bearerAuth: []
 paths:
@@ -529,6 +533,652 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/MetaOptions'
+  /api/hcm/attendance/today:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceToday
+      summary: 今日考勤（班次、打卡记录、异常数与当日请假）
+      parameters:
+        - name: employeeId
+          in: query
+          description: 缺省为当前登录账号绑定的员工；经理/HR 可按数据范围查询团队成员
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceToday'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/clock:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceClock
+      summary: Web/移动打卡（需 att:clock，支持幂等键与重复打卡幂等）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceClockRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceClockResult'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/records:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceRecords
+      summary: 打卡记录（按数据范围与日期区间）
+      parameters:
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceRecordPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/calendar:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceCalendar
+      summary: 考勤日历（按月，含排班、打卡、请假与加班标记）
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: employeeId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceCalendar'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/shifts:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceShifts
+      summary: 班次列表（上下班时间、休息、弹性与宽限）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceShift'
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceCreateShift
+      summary: 新建班次（需 att:schedule:write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceShiftRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceShift'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    put:
+      tags: [attendance]
+      operationId: hcmAttendanceUpdateShift
+      summary: 更新班次（需 att:schedule:write，请求体携带 id）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceShiftRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceShift'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/hcm/attendance/schedules:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceSchedules
+      summary: 排班列表（按员工/部门与日期区间）
+      parameters:
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: departmentId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceSchedule'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceCreateSchedules
+      summary: 按员工或部门排班（需 att:schedule:write，支持模板与工作日）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceScheduleRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceSchedule'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/leaves:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceLeaves
+      summary: 请假申请列表（按数据范围与状态/日期过滤）
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, PENDING, APPROVED, REJECTED, CANCELLED], default: ALL }
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceLeaveRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceApplyLeave
+      summary: 提交请假申请（需 att:clock，天数按工作日计算，自动路由审批人）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApplyLeaveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceLeaveRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/leaves/{leaveId}/approve:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceApproveLeave
+      summary: 审批通过请假（需 att:leave:approve，直属上级或 HR，扣减假期额度）
+      parameters:
+        - name: leaveId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApprovalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceLeaveRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/leaves/{leaveId}/reject:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceRejectLeave
+      summary: 驳回请假（需 att:leave:approve，驳回原因必填）
+      parameters:
+        - name: leaveId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApprovalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceLeaveRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/overtimes:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceOvertimes
+      summary: 加班申请列表
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, PENDING, APPROVED, REJECTED, CANCELLED], default: ALL }
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceOvertime'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceApplyOvertime
+      summary: 提交加班申请（需 att:clock，审批通过后折算调休额度）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApplyOvertimeRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceOvertime'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/overtimes/{overtimeId}/approve:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceApproveOvertime
+      summary: 审批通过加班（需 att:leave:approve）
+      parameters:
+        - name: overtimeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApprovalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceOvertime'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/overtimes/{overtimeId}/reject:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceRejectOvertime
+      summary: 驳回加班（需 att:leave:approve）
+      parameters:
+        - name: overtimeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApprovalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceOvertime'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/exceptions:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceExceptions
+      summary: 考勤异常列表（迟到/早退/缺卡，按需派生）
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, OPEN, APPEALED, RESOLVED, REJECTED], default: ALL }
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceException'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/exceptions/{exceptionId}/appeal:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceAppealException
+      summary: 员工申诉本人的考勤异常（需 att:clock）
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceAppealRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceException'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/exceptions/{exceptionId}/resolve:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceResolveException
+      summary: 经理/HR 处理考勤异常申诉（需 att:leave:approve）
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceResolveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceException'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/summary:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceSummary
+      summary: 月度考勤汇总（出勤、迟到/早退/缺勤、请假与加班）
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: employeeId
+          in: query
+          schema: { type: string }
+        - name: departmentId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/summary/{month}/close:
+    post:
+      tags: [attendance]
+      operationId: hcmAttendanceCloseSummary
+      summary: 月结锁定（需 att:summary:close，发布 fl.hcm.attendance.monthly_closed.v1）
+      parameters:
+        - name: month
+          in: path
+          required: true
+          schema: { type: string, example: '2026-12' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceApprovalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceCloseResult'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/team:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceTeam
+      summary: 团队考勤看板（经理本团队/HR 全租户，员工仅本人）
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceTeam'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/hcm/attendance/meta:
+    get:
+      tags: [attendance]
+      operationId: hcmAttendanceMeta
+      summary: 考勤元数据（班次、排班模板、假期类型与额度、枚举选项）
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceMeta'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -920,3 +1570,412 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Attachment'
             - type: 'null'
+    AttendanceShift:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        startTime: { type: string, example: '09:00' }
+        endTime: { type: string, example: '18:00' }
+        breakMinutes: { type: integer }
+        flexMinutes: { type: integer }
+        lateGraceMinutes: { type: integer }
+        earlyGraceMinutes: { type: integer }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        workHours: { type: number, format: double }
+    AttendanceShiftRequest:
+      type: object
+      properties:
+        id: { type: [string, 'null'], description: 更新时必填 }
+        code: { type: string }
+        name: { type: string }
+        startTime: { type: string, example: '09:00' }
+        endTime: { type: string, example: '18:00' }
+        breakMinutes: { type: integer, minimum: 0, maximum: 180 }
+        flexMinutes: { type: integer, minimum: 0, maximum: 240 }
+        lateGraceMinutes: { type: integer, minimum: 0, maximum: 120 }
+        earlyGraceMinutes: { type: integer, minimum: 0, maximum: 120 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    AttendanceTemplate:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        shiftId: { type: string }
+        shiftName: { type: [string, 'null'] }
+        workdays: { type: string, example: '1,2,3,4,5' }
+    AttendanceSchedule:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        employeeName: { type: string }
+        departmentId: { type: [string, 'null'] }
+        departmentName: { type: [string, 'null'] }
+        date: { type: string, format: date }
+        shiftId: { type: string }
+        shiftName: { type: [string, 'null'] }
+        shiftStart: { type: [string, 'null'] }
+        shiftEnd: { type: [string, 'null'] }
+        source: { type: string, enum: [MANUAL, TEMPLATE, DEPARTMENT] }
+    AttendanceScheduleRequest:
+      type: object
+      required: [startDate, endDate]
+      properties:
+        employeeId: { type: [string, 'null'], description: 与 departmentId 二选一 }
+        departmentId: { type: [string, 'null'] }
+        shiftId: { type: [string, 'null'], description: 与 templateId 二选一 }
+        templateId: { type: [string, 'null'] }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        workdays:
+          type: array
+          description: ISO 星期（1=周一 … 7=周日），缺省取模板或周一至周五
+          items: { type: integer, minimum: 1, maximum: 7 }
+        source: { type: string, enum: [MANUAL, TEMPLATE, DEPARTMENT] }
+    AttendanceClockRequest:
+      type: object
+      required: [clockType]
+      properties:
+        employeeId: { type: [string, 'null'] }
+        clockType: { type: string, enum: [IN, OUT] }
+        clockTime: { type: [string, 'null'], format: date-time, description: 缺省为服务器当前时间 }
+        source: { type: string, enum: [WEB, MOBILE], default: WEB }
+        ip: { type: [string, 'null'] }
+        wifiSsid: { type: [string, 'null'] }
+        latitude: { type: [number, 'null'], format: double }
+        longitude: { type: [number, 'null'], format: double }
+        device: { type: [string, 'null'] }
+        idempotencyKey: { type: [string, 'null'], description: 客户端幂等键，重复提交返回首次记录 }
+        remark: { type: [string, 'null'] }
+    AttendanceClockRecord:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        employeeName: { type: [string, 'null'] }
+        workDate: { type: string, format: date }
+        clockType: { type: string, enum: [IN, OUT] }
+        clockTime: { type: string, format: date-time }
+        source: { type: string, enum: [WEB, MOBILE] }
+        status: { type: string, enum: [NORMAL, LATE, EARLY_LEAVE] }
+        lateMinutes: { type: integer }
+        earlyMinutes: { type: integer }
+        ip: { type: [string, 'null'] }
+        wifiSsid: { type: [string, 'null'] }
+        latitude: { type: [number, 'null'] }
+        longitude: { type: [number, 'null'] }
+        remark: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    AttendanceClockResult:
+      type: object
+      properties:
+        record:
+          $ref: '#/components/schemas/AttendanceClockRecord'
+        duplicate: { type: boolean, description: 重复打卡命中幂等时返回 true }
+        message: { type: string }
+    AttendanceTodayEmployee:
+      type: object
+      properties:
+        id: { type: string }
+        employeeNo: { type: string }
+        name: { type: string }
+        departmentName: { type: [string, 'null'] }
+    AttendanceTodayShift:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        startTime: { type: string }
+        endTime: { type: string }
+    AttendanceTodayLeave:
+      type: object
+      properties:
+        leaveTypeName: { type: [string, 'null'] }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        days: { type: number }
+    AttendanceToday:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        employee:
+          $ref: '#/components/schemas/AttendanceTodayEmployee'
+        shift:
+          oneOf:
+            - $ref: '#/components/schemas/AttendanceTodayShift'
+            - type: 'null'
+        scheduleSource: { type: [string, 'null'] }
+        clocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceClockRecord'
+        status:
+          type: string
+          enum: [NOT_CLOCKED, CLOCKED_IN, COMPLETED, LATE, EARLY_LEAVE, MISSING_CLOCK,
+                 ABSENT, LEAVE, REST]
+        lateMinutes: { type: integer }
+        earlyMinutes: { type: integer }
+        openExceptions: { type: integer }
+        leave:
+          oneOf:
+            - $ref: '#/components/schemas/AttendanceTodayLeave'
+            - type: 'null'
+    AttendanceRecordPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceClockRecord'
+        total: { type: integer }
+    AttendanceCalendarDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        shiftId: { type: [string, 'null'] }
+        shiftName: { type: [string, 'null'] }
+        shiftStart: { type: [string, 'null'] }
+        shiftEnd: { type: [string, 'null'] }
+        status:
+          type: string
+          enum: [NORMAL, LATE, EARLY_LEAVE, MISSING_CLOCK, ABSENT, NOT_CLOCKED, LEAVE, REST]
+        inTime: { type: [string, 'null'] }
+        outTime: { type: [string, 'null'] }
+        leaveTypeName: { type: [string, 'null'] }
+        overtimeHours: { type: [number, 'null'] }
+    AttendanceCalendar:
+      type: object
+      properties:
+        month: { type: string }
+        employeeId: { type: string }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceCalendarDay'
+    AttendanceLeaveType:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, enum: [ANNUAL, COMP, SICK, PERSONAL, MARRIAGE] }
+        name: { type: string }
+        paid: { type: boolean }
+        annualQuota: { type: number }
+        unit: { type: string, enum: [DAY] }
+        requiresBalance: { type: boolean }
+    AttendanceLeaveBalance:
+      type: object
+      properties:
+        leaveTypeId: { type: string }
+        leaveTypeName: { type: string }
+        year: { type: integer }
+        grantedDays: { type: number }
+        usedDays: { type: number }
+        remainingDays: { type: number }
+    AttendanceLeaveRequest:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        employeeName: { type: [string, 'null'] }
+        leaveTypeId: { type: string }
+        leaveTypeCode: { type: [string, 'null'] }
+        leaveTypeName: { type: [string, 'null'] }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        days: { type: number }
+        reason: { type: [string, 'null'] }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
+        approverEmployeeId: { type: [string, 'null'] }
+        approverName: { type: [string, 'null'] }
+        approverSource: { type: [string, 'null'], enum: [MANAGER, HR, null] }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        comment: { type: [string, 'null'] }
+        createdAt: { type: [string, 'null'], format: date-time }
+    AttendanceApplyLeaveRequest:
+      type: object
+      required: [leaveTypeId, startDate, endDate]
+      properties:
+        employeeId: { type: [string, 'null'] }
+        leaveTypeId: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        reason: { type: [string, 'null'], maxLength: 500 }
+    AttendanceOvertime:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        employeeName: { type: [string, 'null'] }
+        overtimeDate: { type: string, format: date }
+        startTime: { type: string }
+        endTime: { type: string }
+        hours: { type: number }
+        type: { type: string, enum: [WORKDAY, WEEKEND, HOLIDAY] }
+        reason: { type: [string, 'null'] }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
+        compTimeDays: { type: number }
+        approverEmployeeId: { type: [string, 'null'] }
+        approverName: { type: [string, 'null'] }
+        approverSource: { type: [string, 'null'], enum: [MANAGER, HR, null] }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        comment: { type: [string, 'null'] }
+        createdAt: { type: [string, 'null'], format: date-time }
+    AttendanceApplyOvertimeRequest:
+      type: object
+      required: [overtimeDate, startTime, endTime, type]
+      properties:
+        employeeId: { type: [string, 'null'] }
+        overtimeDate: { type: string, format: date }
+        startTime: { type: string, example: '09:00' }
+        endTime: { type: string, example: '12:00' }
+        type: { type: string, enum: [WORKDAY, WEEKEND, HOLIDAY] }
+        reason: { type: [string, 'null'], maxLength: 500 }
+        compTime: { type: boolean, default: true, description: 是否折算调休额度 }
+    AttendanceException:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        employeeName: { type: [string, 'null'] }
+        workDate: { type: string, format: date }
+        type: { type: string, enum: [LATE, EARLY_LEAVE, MISSING_CLOCK] }
+        typeLabel: { type: string }
+        detail: { type: [string, 'null'] }
+        status: { type: string, enum: [OPEN, APPEALED, RESOLVED, REJECTED] }
+        appealReason: { type: [string, 'null'] }
+        appealedAt: { type: [string, 'null'], format: date-time }
+        resolvedBy: { type: [string, 'null'] }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        resolution: { type: [string, 'null'] }
+        createdAt: { type: [string, 'null'], format: date-time }
+    AttendanceAppealRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 500 }
+    AttendanceResolveRequest:
+      type: object
+      required: [resolution]
+      properties:
+        resolution: { type: string, maxLength: 500 }
+        accepted: { type: boolean, default: true, description: false 表示维持异常并驳回申诉 }
+    AttendanceApprovalRequest:
+      type: object
+      properties:
+        comment: { type: [string, 'null'], maxLength: 500 }
+        reason: { type: [string, 'null'], maxLength: 500, description: 驳回时必填 }
+    AttendanceSummaryRow:
+      type: object
+      properties:
+        employeeId: { type: string }
+        employeeNo: { type: string }
+        employeeName: { type: string }
+        departmentName: { type: [string, 'null'] }
+        workDays: { type: integer }
+        presentDays: { type: integer }
+        lateCount: { type: integer }
+        earlyCount: { type: integer }
+        absentDays: { type: number }
+        leaveDays: { type: number }
+        overtimeHours: { type: number }
+        status: { type: string, enum: [OPEN, CLOSED] }
+    AttendanceSummaryTotals:
+      type: object
+      properties:
+        employeeCount: { type: integer }
+        workDays: { type: integer }
+        presentDays: { type: integer }
+        lateCount: { type: integer }
+        earlyCount: { type: integer }
+        absentDays: { type: number }
+        leaveDays: { type: number }
+        overtimeHours: { type: number }
+    AttendanceSummary:
+      type: object
+      properties:
+        month: { type: string }
+        status: { type: string, enum: [OPEN, CLOSED] }
+        closedAt: { type: [string, 'null'], format: date-time }
+        closedBy: { type: [string, 'null'] }
+        employees:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceSummaryRow'
+        totals:
+          $ref: '#/components/schemas/AttendanceSummaryTotals'
+    AttendanceCloseResult:
+      type: object
+      properties:
+        month: { type: string }
+        status: { type: string, enum: [CLOSED] }
+        employeeCount: { type: integer }
+        totals:
+          $ref: '#/components/schemas/AttendanceSummaryTotals'
+        closedAt: { type: [string, 'null'], format: date-time }
+        closedBy: { type: [string, 'null'] }
+        comment: { type: [string, 'null'] }
+    AttendanceTeamRow:
+      type: object
+      properties:
+        employeeId: { type: string }
+        employeeNo: { type: string }
+        employeeName: { type: string }
+        departmentName: { type: [string, 'null'] }
+        shiftId: { type: [string, 'null'] }
+        shiftName: { type: [string, 'null'] }
+        shiftStart: { type: [string, 'null'] }
+        shiftEnd: { type: [string, 'null'] }
+        inTime: { type: [string, 'null'] }
+        outTime: { type: [string, 'null'] }
+        status:
+          type: string
+          enum: [NORMAL, LATE, EARLY_LEAVE, MISSING_CLOCK, ABSENT, NOT_CLOCKED, LEAVE, REST,
+                 COMPLETED]
+        lateMinutes: { type: integer }
+        earlyMinutes: { type: integer }
+        leaveTypeName: { type: [string, 'null'] }
+    AttendanceTeam:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceTeamRow'
+    AttendanceMeta:
+      type: object
+      properties:
+        shifts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceShift'
+        templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceTemplate'
+        leaveTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceLeaveType'
+        leaveBalances:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceLeaveBalance'
+        clockSources:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        exceptionTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        leaveStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        overtimeTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        scheduleSources:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }

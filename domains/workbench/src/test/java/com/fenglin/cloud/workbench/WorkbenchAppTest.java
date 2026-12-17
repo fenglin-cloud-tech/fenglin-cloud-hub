@@ -35,12 +35,16 @@ class WorkbenchAppTest {
     void catalogReturnsSubscribedAndAvailableApps() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(9))
+                .andExpect(jsonPath("$.data.subscribedCount").value(10))
                 .andExpect(jsonPath("$.data.availableCount").value(3))
-                .andExpect(jsonPath("$.data.items.length()").value(12))
+                .andExpect(jsonPath("$.data.items.length()").value(13))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-exp"))
                 .andExpect(jsonPath("$.data.subscribed[0].availability").value("READY"))
                 .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/expense"))
+                .andExpect(jsonPath("$.data.subscribed[2].appId").value("fl-hcm-att"))
+                .andExpect(jsonPath("$.data.subscribed[2].name").value("考勤与排班"))
+                .andExpect(jsonPath("$.data.subscribed[2].entryPath")
+                        .value("/apps/hcm?tab=attendance"))
                 .andExpect(jsonPath("$.data.recent.length()").value(1))
                 .andExpect(jsonPath("$.data.available[0].subscription").value("NOT_SUBSCRIBED"))
                 .andExpect(jsonPath("$.data.available[0].entryPath").doesNotExist());
@@ -89,7 +93,7 @@ class WorkbenchAppTest {
 
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(10))
+                .andExpect(jsonPath("$.data.subscribedCount").value(11))
                 .andExpect(jsonPath("$.data.availableCount").value(2));
     }
 
