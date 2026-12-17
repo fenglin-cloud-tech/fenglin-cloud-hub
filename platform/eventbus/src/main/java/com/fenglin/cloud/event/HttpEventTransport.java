@@ -1,0 +1,67 @@
+package com.fenglin.cloud.event;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+
+/**
+ * 本地/私有化 HTTP 事件总线适配器：把 Outbox 中的事件信封投递到订阅方内部事件端点，
+ * 用于未接入 Kafka 但需要跨服务消费事件的部署形态（P1 本地联调与私有化小规模场景）。
+ *
+ * <p>投递失败抛出异常，由 Outbox 中继按退避策略重试；事件 id 随请求头透传，消费端据此幂等。</p>
+ */
+public class HttpEventTransport implements EventTransport {
+
+    private static final Logger log = LoggerFactory.getLogger(HttpEventTransport.class);
+
+    private final List<String> subscribers;
+    private final RestClient restClient;
+
+    public HttpEventTransport(List<String> subscribers, long timeoutMillis) {
+        this.subscribers = subscribers == null ? List.of() : List.copyOf(subscribers);
+        Duration timeout = Duration.ofMillis(Math.max(100, timeoutMillis));
+        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(timeout);
+        this.restClient = RestClient.builder().requestFactory(factory).build();
+    }
+
+    @Override
+    public void send(OutboxMessage message) {
+        if (subscribers.isEmpty()) {
+            log.debug("[eventbus-http] 未配置订阅方，跳过投递 eventId={}", message.id());
+            return;
+        }
+        for (String subscriber : subscribers) {
+            restClient.post()
+                    .uri(subscriber)
+                    .header("X-FL-Event-Id", message.id())
+                    .header("X-FL-Event-Topic", message.topic())
+                    .header("X-FL-Tenant", message.tenantId() == null ? "" : message.tenantId())
+                    .header("X-FL-User", "event-relay")
+                    .header("X-FL-User-Name", encodedUserName())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(message.payload())
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("[eventbus-http] 已投递 eventId={} topic={} subscriber={}",
+                    message.id(), message.topic(), subscriber);
+        }
+    }
+
+    /**
+     * HTTP 头只允许 ASCII；与网关保持一致，使用 b64: 前缀编码中文操作人，下游过滤器负责解码。
+     */
+    private static String encodedUserName() {
+        return "b64:" + Base64.getEncoder()
+                .encodeToString("事件中继".getBytes(StandardCharsets.UTF_8));
+    }
+}

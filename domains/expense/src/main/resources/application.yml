@@ -31,6 +31,8 @@ fl:
     transport: ${FL_EVENTS_TRANSPORT:logging}
     relay:
       source: fl-biz-expense
+    http:
+      subscribers: ${FL_EXPENSE_EVENT_SUBSCRIBERS:}
     kafka:
       bootstrap-servers: ${FL_KAFKA_BOOTSTRAP:localhost:9092}
 

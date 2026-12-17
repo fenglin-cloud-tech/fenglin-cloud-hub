@@ -45,6 +45,15 @@ public class FlEventBusAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(EventTransport.class)
+    @ConditionalOnProperty(name = "fl.events.transport", havingValue = "http")
+    public HttpEventTransport httpEventTransport(FlEventBusProperties properties) {
+        return new HttpEventTransport(properties.getHttp().getSubscribers(),
+                properties.getHttp().getTimeoutMillis());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(EventTransport.class)
+    @ConditionalOnProperty(name = "fl.events.transport", havingValue = "logging", matchIfMissing = true)
     public LoggingEventTransport loggingEventTransport() {
         return new LoggingEventTransport();
     }

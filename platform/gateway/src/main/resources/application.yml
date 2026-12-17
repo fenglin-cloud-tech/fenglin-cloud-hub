@@ -37,6 +37,10 @@ spring:
           uri: ${FL_EXPENSE_URI:http://localhost:8085}
           predicates:
             - Path=/api/expense/**
+        - id: workbench
+          uri: ${FL_WORKBENCH_URI:http://localhost:8086}
+          predicates:
+            - Path=/api/workbench/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

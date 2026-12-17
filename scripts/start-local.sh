@@ -79,16 +79,26 @@ start_web() {
 }
 
 echo "==> 启动平台服务"
+# P1 本地默认使用 HTTP 事件投递打通工作台与费用域，已接入 Kafka 时设置 FL_EVENTS_TRANSPORT=kafka。
+EVENT_TRANSPORT="${FL_EVENTS_TRANSPORT:-http}"
 start_service fl-mid-audit 8084 "$ROOT/platform/audit/target/fl-mid-audit-0.1.0-SNAPSHOT.jar"
 start_service fl-mid-iam 8081 "$ROOT/platform/iam/target/fl-mid-iam-0.1.0-SNAPSHOT.jar"
 start_service fl-mid-tenant 8082 "$ROOT/platform/tenant/target/fl-mid-tenant-0.1.0-SNAPSHOT.jar"
 start_service fl-mid-authz 8083 "$ROOT/platform/authz/target/fl-mid-authz-0.1.0-SNAPSHOT.jar"
+export FL_EVENTS_TRANSPORT="$EVENT_TRANSPORT"
+export FL_WORKBENCH_EVENT_SUBSCRIBERS="http://localhost:8085/internal/events"
+start_service fl-biz-workbench 8086 "$ROOT/domains/workbench/target/fl-biz-workbench-0.1.0-SNAPSHOT.jar"
+unset FL_WORKBENCH_EVENT_SUBSCRIBERS
+export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
+unset FL_EXPENSE_EVENT_SUBSCRIBERS
+unset FL_EVENTS_TRANSPORT
 
 wait_health fl-mid-audit 8084
 wait_health fl-mid-iam 8081
 wait_health fl-mid-tenant 8082
 wait_health fl-mid-authz 8083
+wait_health fl-biz-workbench 8086
 wait_health fl-biz-expense 8085
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
@@ -111,6 +121,7 @@ cat <<EOF
   费用微应用（独立） http://localhost:5175
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
+  工作台聚合服务     http://localhost:8086
   日志目录           $LOGS
 
 演示账号：

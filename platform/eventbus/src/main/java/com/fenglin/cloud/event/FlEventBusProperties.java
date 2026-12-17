@@ -2,9 +2,13 @@ package com.fenglin.cloud.event;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 事件总线与 Outbox 配置。transport=logging 为本地默认（内存 + 日志），
- * transport=kafka 时使用 Kafka 适配器；审计事件始终走高可靠 HTTP 投递。
+ * transport=kafka 使用 Kafka 适配器，transport=http 使用内部事件端点投递；
+ * 审计事件始终走高可靠 HTTP 投递。
  */
 @ConfigurationProperties(prefix = "fl.events")
 public class FlEventBusProperties {
@@ -14,6 +18,7 @@ public class FlEventBusProperties {
     private boolean inlineFlush = true;
     private final Relay relay = new Relay();
     private final Kafka kafka = new Kafka();
+    private final Http http = new Http();
     private final Consumer consumer = new Consumer();
 
     public boolean isEnabled() {
@@ -46,6 +51,10 @@ public class FlEventBusProperties {
 
     public Kafka getKafka() {
         return kafka;
+    }
+
+    public Http getHttp() {
+        return http;
     }
 
     public Consumer getConsumer() {
@@ -119,6 +128,30 @@ public class FlEventBusProperties {
 
         public void setClientId(String clientId) {
             this.clientId = clientId;
+        }
+
+        public long getTimeoutMillis() {
+            return timeoutMillis;
+        }
+
+        public void setTimeoutMillis(long timeoutMillis) {
+            this.timeoutMillis = timeoutMillis;
+        }
+    }
+
+    /**
+     * HTTP 事件投递配置：subscribers 为订阅方内部事件端点（如 http://localhost:8086/internal/events）。
+     */
+    public static class Http {
+        private List<String> subscribers = new ArrayList<>();
+        private long timeoutMillis = 3000;
+
+        public List<String> getSubscribers() {
+            return subscribers;
+        }
+
+        public void setSubscribers(List<String> subscribers) {
+            this.subscribers = subscribers == null ? new ArrayList<>() : subscribers;
         }
 
         public long getTimeoutMillis() {
