@@ -165,7 +165,13 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'grc:contract:write',
           'grc:contract:approve',
           'grc:contract:sign',
-          'grc:contract:archive'
+          'grc:contract:archive',
+          'pay:read',
+          'pay:salary:write',
+          'pay:payroll:run',
+          'pay:payroll:approve',
+          'pay:payslip:read',
+          'pay:tax:read'
         ]
       }
     }

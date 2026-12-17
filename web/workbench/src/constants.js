@@ -101,6 +101,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/grc',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 薪酬域占位由前端接管为可启动的薪酬与个税微应用
+  'fl-pay': {
+    name: '丰麟云人力·薪酬与个税',
+    description: '薪资档案、薪资项目与社保、算薪向导、工资表、工资条、个税与银行代发',
+    entryPath: '/apps/pay',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -125,8 +133,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产与合同全生命周期为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr'].includes(app.appId)) {
+  // 固定资产、合同全生命周期与薪酬与个税为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
