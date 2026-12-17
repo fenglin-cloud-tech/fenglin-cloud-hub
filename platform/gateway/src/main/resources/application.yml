@@ -61,6 +61,10 @@ spring:
           uri: ${FL_PAY_URI:http://localhost:8092}
           predicates:
             - Path=/api/pay/**
+        - id: oac
+          uri: ${FL_OAC_URI:http://localhost:8093}
+          predicates:
+            - Path=/api/oac/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

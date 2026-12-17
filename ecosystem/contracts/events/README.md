@@ -62,6 +62,9 @@
 | `fl.grc.contract.signed` | v1 | `fl-biz-grc` | 合同签署完成事件 |
 | `fl.grc.contract.renewal.due` | v1 | `fl-biz-grc` | 合同即将到期/续签提醒事件 |
 | `fl.grc.contract.terminated` | v1 | `fl-biz-grc` | 合同终止事件 |
+| `fl.oac.announcement.published` | v1 | `fl-biz-oac` | 公告首次发布事件 |
+| `fl.oac.meeting.created` | v1 | `fl-biz-oac` | 会议预约创建事件 |
+| `fl.oac.task.assigned` | v1 | `fl-biz-oac` | 任务首次指派或改派事件 |
 
 ## 5. 变更流程
 
