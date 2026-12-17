@@ -10,10 +10,11 @@
     "web/fin-app",
     "web/eam-app",
     "web/grc-app",
-    "web/pay-app"
+    "web/pay-app",
+    "web/oac-app"
   ],
   "scripts": {
-    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app && npm run build -w @fl/pay-app",
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app && npm run build -w @fl/pay-app && npm run build -w @fl/oac-app",
     "dev:workbench": "npm run dev -w @fl/workbench",
     "dev:admin": "npm run dev -w @fl/admin",
     "dev:expense": "npm run dev -w @fl/expense-app",
@@ -26,7 +27,9 @@
     "dev:grc": "npm run dev -w @fl/grc-app",
     "test:grc": "npm run test -w @fl/grc-app",
     "dev:pay": "npm run dev -w @fl/pay-app",
-    "test:pay": "npm run test -w @fl/pay-app"
+    "test:pay": "npm run test -w @fl/pay-app",
+    "dev:oac": "npm run dev -w @fl/oac-app",
+    "test:oac": "npm run test -w @fl/oac-app"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",

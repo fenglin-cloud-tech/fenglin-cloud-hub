@@ -109,6 +109,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/pay',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 协同域占位由前端接管为可启动的协同办公微应用
+  'fl-oa': {
+    name: '丰麟云协同·协同办公',
+    description: '协同首页、公告与已读回执、文档库与版本、会议室预约与纪要、日程与任务协作',
+    entryPath: '/apps/oac',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -133,8 +141,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期与薪酬与个税为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、薪酬与个税、协同办公为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {

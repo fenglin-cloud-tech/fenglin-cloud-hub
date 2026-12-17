@@ -1,0 +1,968 @@
+// 协同办公演示数据：与真实接口 /api/oac/** 使用同一套资源命名与出参形状
+import { addDays, isoAt, todayISO } from '../format'
+
+const TODAY = todayISO()
+
+function d(offset) {
+  return addDays(TODAY, offset)
+}
+
+function at(offset, time) {
+  return isoAt(d(offset), time)
+}
+
+function nowIso() {
+  const date = new Date()
+  const pad = value => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`
+}
+
+export const USERS = [
+  { id: 'u_chen', name: '陈亦然', department: '数字化中心', title: '数字化总监', email: 'chenyiran@fenglin.cloud' },
+  { id: 'u_lin', name: '林清越', department: '产品研发部', title: '高级产品经理', email: 'linqingyue@fenglin.cloud' },
+  { id: 'u_zhou', name: '周予安', department: '平台研发部', title: '前端工程师', email: 'zhouyuan@fenglin.cloud' },
+  { id: 'u_su', name: '苏见微', department: '人力资源部', title: 'HRBP', email: 'sujianwei@fenglin.cloud' },
+  { id: 'u_he', name: '何知远', department: '安全合规部', title: '安全经理', email: 'hezhiyuan@fenglin.cloud' },
+  { id: 'u_shen', name: '沈聿', department: '综合管理部', title: '行政主管', email: 'shenyu@fenglin.cloud' },
+  { id: 'u_luo', name: '罗嘉禾', department: '财务中心', title: '财务经理', email: 'luojiahe@fenglin.cloud' },
+  { id: 'u_xu', name: '许砚', department: '客户成功部', title: '客户成功经理', email: 'xuyan@fenglin.cloud' },
+  { id: 'u_jiang', name: '江以宁', department: '平台研发部', title: '后端工程师', email: 'jiangyining@fenglin.cloud' },
+  { id: 'u_qi', name: '祁南', department: '品牌市场部', title: '市场专员', email: 'qinan@fenglin.cloud' },
+  { id: 'u_gu', name: '顾行舟', department: '数字化中心', title: '数据工程师', email: 'guxingzhou@fenglin.cloud' },
+  { id: 'u_wen', name: '温故', department: '法务部', title: '法务顾问', email: 'wengu@fenglin.cloud' }
+]
+
+export const CURRENT_USER = USERS[0]
+
+function participants(list) {
+  return list.map(([userId, role, rsvp]) => {
+    const user = USERS.find(item => item.id === userId)
+    return {
+      id: user.id,
+      name: user.name,
+      department: user.department,
+      title: user.title,
+      role: role || '参会人',
+      rsvp: rsvp || 'ACCEPTED'
+    }
+  })
+}
+
+export function createOacState() {
+  const announcements = [
+    {
+      id: 'a_001',
+      title: '关于 2027 年度组织架构调整与岗位任职的通知',
+      category: 'COMPANY',
+      status: 'PUBLISHED',
+      priority: 'IMPORTANT',
+      department: '人力资源部',
+      author: '苏见微',
+      authorId: 'u_su',
+      publishedAt: at(-1, '09:00'),
+      updatedAt: at(-1, '09:00'),
+      audience: '全体员工',
+      pinned: true,
+      isRead: true,
+      readCount: 46,
+      totalCount: 52,
+      summary: '经集团管理委员会审议，自 2027 年 1 月 1 日起调整部分一级部门职责与汇报关系，同步公布关键岗位任职。',
+      body: [
+        '经集团管理委员会 2026 年 12 月专题会议审议通过，现就 2027 年度组织架构调整与岗位任职事项通知如下，请各部门遵照执行。',
+        '一、组织架构调整。数字化中心并入平台研发体系，下设工作台、数据智能与基础架构三个方向；客户成功部升级为一级部门，统一承接交付后的客户经营与续约管理。',
+        '二、岗位任职。林清越任协同办公产品负责人，周予安任统一工作台前端负责人，顾行舟任数据智能方向负责人，任期自 2027 年 1 月 1 日起。',
+        '三、衔接安排。各部门须在 12 月 26 日前完成职责交接清单与 2027 年 OKR 初稿，交由人力资源部与数字化中心联合评审。',
+        '本通知自发布之日起生效，由人力资源部负责解释。'
+      ],
+      attachments: [
+        { name: '2027年度组织架构调整方案.pdf', size: 1468006 },
+        { name: '岗位任职清单.xlsx', size: 86016 }
+      ],
+      receipts: [
+        { userId: 'u_lin', name: '林清越', department: '产品研发部', readAt: at(-1, '09:12'), channel: '工作台' },
+        { userId: 'u_zhou', name: '周予安', department: '平台研发部', readAt: at(-1, '09:18'), channel: '移动端' },
+        { userId: 'u_he', name: '何知远', department: '安全合规部', readAt: at(-1, '09:31'), channel: '工作台' },
+        { userId: 'u_luo', name: '罗嘉禾', department: '财务中心', readAt: at(-1, '10:04'), channel: '工作台' },
+        { userId: 'u_xu', name: '许砚', department: '客户成功部', readAt: at(-1, '10:22'), channel: '移动端' },
+        { userId: 'u_jiang', name: '江以宁', department: '平台研发部', readAt: at(-1, '11:08'), channel: '工作台' },
+        { userId: 'u_qi', name: '祁南', department: '品牌市场部', readAt: at(-1, '13:40'), channel: '移动端' },
+        { userId: 'u_gu', name: '顾行舟', department: '数字化中心', readAt: at(-1, '14:05'), channel: '工作台' },
+        { userId: 'u_wen', name: '温故', department: '法务部', readAt: at(0, '08:30'), channel: '工作台' },
+        { userId: 'u_shen', name: '沈聿', department: '综合管理部', readAt: at(0, '08:52'), channel: '工作台' }
+      ]
+    },
+    {
+      id: 'a_002',
+      title: '丰麟云枢 V3.2 全量上线与停机窗口安排',
+      category: 'IT',
+      status: 'PUBLISHED',
+      priority: 'URGENT',
+      department: '数字化中心',
+      author: '顾行舟',
+      authorId: 'u_gu',
+      publishedAt: at(-2, '14:30'),
+      updatedAt: at(-2, '16:10'),
+      audience: '全体员工',
+      pinned: true,
+      isRead: true,
+      readCount: 50,
+      totalCount: 52,
+      summary: 'V3.2 将于本周六 22:00 至次日 02:00 全量发布，期间工作台、审批与协同应用只读，请提前保存草稿。',
+      body: [
+        '丰麟云枢 V3.2 已完成灰度验证，计划于本周六 22:00 至次日 02:00 执行全量发布，覆盖统一工作台、流程中心与协同办公微应用。',
+        '停机窗口内，工作台、待办审批、公告发布、文档上传与会议预约进入只读模式；已提交的审批不受影响，恢复后按原顺序继续流转。',
+        '请各部门在窗口开始前保存草稿并退出编辑状态；财务月结、薪酬发放等关键任务请避开该时段。',
+        '发布完成后将通过工作台消息与短信同步结果，如遇异常请联系值班电话 8001。'
+      ],
+      attachments: [{ name: 'V3.2发布checklist.xlsx', size: 132096 }],
+      receipts: [
+        { userId: 'u_lin', name: '林清越', department: '产品研发部', readAt: at(-2, '14:36'), channel: '工作台' },
+        { userId: 'u_su', name: '苏见微', department: '人力资源部', readAt: at(-2, '14:41'), channel: '移动端' },
+        { userId: 'u_he', name: '何知远', department: '安全合规部', readAt: at(-2, '15:02'), channel: '工作台' },
+        { userId: 'u_luo', name: '罗嘉禾', department: '财务中心', readAt: at(-2, '15:20'), channel: '工作台' },
+        { userId: 'u_xu', name: '许砚', department: '客户成功部', readAt: at(-2, '16:45'), channel: '移动端' }
+      ]
+    },
+    {
+      id: 'a_003',
+      title: '2027 年春节放假安排及值班申报',
+      category: 'ADMIN',
+      status: 'PUBLISHED',
+      priority: 'IMPORTANT',
+      department: '综合管理部',
+      author: '沈聿',
+      authorId: 'u_shen',
+      publishedAt: at(-3, '10:00'),
+      updatedAt: at(-3, '10:00'),
+      audience: '全体员工',
+      pinned: false,
+      isRead: true,
+      readCount: 41,
+      totalCount: 52,
+      summary: '春节假期为 2 月 15 日至 2 月 21 日，共 7 天；各部门须于 1 月 20 日前提交值班表与应急联系人。',
+      body: [
+        '根据国务院办公厅节假日安排，结合公司实际，2027 年春节放假安排如下：2 月 15 日（周一）至 2 月 21 日（周日）放假调休，共 7 天，2 月 22 日（周一）正常上班。',
+        '各部门须安排必要的值班力量，覆盖客户支持、系统运维与安全应急岗位，并于 1 月 20 日前将值班表提交综合管理部。',
+        '假期期间办公区门禁按节假日策略执行，如需临时进入请提前一个工作日在协同办公提交用印与门禁申请。'
+      ],
+      attachments: [{ name: '春节值班申报表.xlsx', size: 51200 }],
+      receipts: [
+        { userId: 'u_lin', name: '林清越', department: '产品研发部', readAt: at(-3, '10:11'), channel: '工作台' },
+        { userId: 'u_zhou', name: '周予安', department: '平台研发部', readAt: at(-3, '10:25'), channel: '工作台' }
+      ]
+    },
+    {
+      id: 'a_004',
+      title: '关于加强数据出境与等保三级合规自查的通知',
+      category: 'SECURITY',
+      status: 'PUBLISHED',
+      priority: 'URGENT',
+      department: '安全合规部',
+      author: '何知远',
+      authorId: 'u_he',
+      publishedAt: at(0, '08:45'),
+      updatedAt: at(0, '08:45'),
+      audience: '各部门负责人 · 系统管理员',
+      pinned: true,
+      isRead: false,
+      readCount: 12,
+      totalCount: 52,
+      summary: '请各系统负责人在 12 月 25 日前完成数据出境场景梳理与等保三级技术项自查，并在协同办公提交回执。',
+      body: [
+        '为落实等保三级与数据出境合规要求，现启动年度安全自查。本次范围覆盖统一工作台、人力、财务、协同等全部在运系统。',
+        '一、自查内容。数据分类分级、跨境传输场景、账号权限最小化、日志留存 180 天、终端准入与备份恢复演练。',
+        '二、提交要求。各系统负责人于 12 月 25 日前在协同办公「任务」中提交自查结论与整改计划，附件须包含证据截图。',
+        '三、复核安排。安全合规部将于 12 月 26 日至 30 日组织抽查，未按时提交的系统将暂停新增集成申请。'
+      ],
+      attachments: [
+        { name: '等保三级自查表.xlsx', size: 168960 },
+        { name: '数据出境场景清单.docx', size: 92160 }
+      ],
+      receipts: [
+        { userId: 'u_gu', name: '顾行舟', department: '数字化中心', readAt: at(0, '09:02'), channel: '工作台' }
+      ]
+    },
+    {
+      id: 'a_005',
+      title: '第四季度全员大会暨年度评优启动',
+      category: 'COMPANY',
+      status: 'PUBLISHED',
+      priority: 'NORMAL',
+      department: '人力资源部',
+      author: '苏见微',
+      authorId: 'u_su',
+      publishedAt: at(-5, '11:20'),
+      updatedAt: at(-5, '11:20'),
+      audience: '全体员工',
+      pinned: false,
+      isRead: true,
+      readCount: 49,
+      totalCount: 52,
+      summary: '全员大会定于 12 月 27 日 14:00 在云枢厅举行，同步开启年度评优提名，提名截止 12 月 22 日。',
+      body: [
+        '第四季度全员大会定于 12 月 27 日 14:00 在云枢厅举行，异地同事可通过线上会议室参会，会议纪要将在会后同步至文档库。',
+        '年度评优设「卓越团队」「创新之星」「客户价值」「协同先锋」四类奖项，提名通道已在协同办公首页开放。',
+        '请各部门负责人在 12 月 22 日前完成提名与事迹材料提交，逾期视为放弃。'
+      ],
+      attachments: [],
+      receipts: []
+    },
+    {
+      id: 'a_006',
+      title: '办公区工位调整与搬迁说明（草稿）',
+      category: 'ADMIN',
+      status: 'DRAFT',
+      priority: 'NORMAL',
+      department: '综合管理部',
+      author: '沈聿',
+      authorId: 'u_shen',
+      publishedAt: '',
+      updatedAt: at(0, '09:10'),
+      audience: '总部办公区员工',
+      pinned: false,
+      isRead: true,
+      readCount: 0,
+      totalCount: 52,
+      summary: '12 月 28 日起对 11F 东区进行工位调整，涉及数字化中心、客户成功部与品牌市场部，具体座位图待确认。',
+      body: [
+        '为配合协同办公与客户成功团队扩编，计划于 12 月 28 日起对 11F 东区工位进行调整。',
+        '本次调整涉及数字化中心、客户成功部与品牌市场部，搬迁顺序与座位图将在确认后另行发布。',
+        '草稿状态，待与各部门负责人确认后提交发布。'
+      ],
+      attachments: [{ name: '11F东区座位图v3.dwg', size: 2097152 }],
+      receipts: []
+    },
+    {
+      id: 'a_007',
+      title: '关于差旅报销标准更新的通知（已撤回）',
+      category: 'COMPANY',
+      status: 'WITHDRAWN',
+      priority: 'NORMAL',
+      department: '财务中心',
+      author: '罗嘉禾',
+      authorId: 'u_luo',
+      publishedAt: at(-8, '15:00'),
+      updatedAt: at(-6, '10:20'),
+      audience: '全体员工',
+      pinned: false,
+      isRead: true,
+      readCount: 33,
+      totalCount: 52,
+      summary: '因标准需与 2027 年预算口径重新对齐，本通知已撤回，修订版将另行发布。',
+      body: [
+        '本通知原计划自 2027 年 1 月 1 日起调整差旅住宿与市内交通标准。',
+        '因需与 2027 年预算口径重新对齐，现撤回本通知，修订版将在预算评审后另行发布。已提交的报销单按原标准执行。'
+      ],
+      attachments: [],
+      receipts: []
+    },
+    {
+      id: 'a_008',
+      title: '协同办公 V2.1 功能灰度与使用指引',
+      category: 'IT',
+      status: 'PUBLISHED',
+      priority: 'NORMAL',
+      department: '产品研发部',
+      author: '林清越',
+      authorId: 'u_lin',
+      publishedAt: at(-6, '16:00'),
+      updatedAt: at(-6, '16:00'),
+      audience: '已开通协同办公的租户成员',
+      pinned: false,
+      isRead: true,
+      readCount: 38,
+      totalCount: 52,
+      summary: '本次灰度包含公告已读回执、文档版本对比与任务看板，欢迎在应用内提交反馈。',
+      body: [
+        '协同办公 V2.1 已面向全部租户灰度，新增公告已读回执、文档版本对比、任务看板与会议纪要模板。',
+        '已读回执按人去重统计，支持按部门导出；文档版本保留最近 20 个版本，可在详情中查看变更说明。',
+        '使用中如遇问题，可在协同首页「意见反馈」提交，或联系产品负责人林清越。'
+      ],
+      attachments: [{ name: '协同办公V2.1使用指引.pdf', size: 1290240 }],
+      receipts: []
+    }
+  ]
+
+  const folders = [
+    { id: 'fld_policy', name: '制度与流程', icon: '制', description: '公司制度、审批流程与合规文件' },
+    { id: 'fld_minutes', name: '会议纪要', icon: '纪', description: '经营会、专题会与评审会纪要' },
+    { id: 'fld_rd', name: '产品与研发', icon: '研', description: '产品需求、技术方案与接入规范' },
+    { id: 'fld_project', name: '项目资料', icon: '项', description: '立项、预算与交付过程材料' },
+    { id: 'fld_template', name: '模板中心', icon: '模', description: '常用文档、表格与演示模板' }
+  ]
+
+  const documents = [
+    {
+      id: 'doc_001',
+      folderId: 'fld_policy',
+      name: '丰麟云枢统一工作台操作手册',
+      version: 'v2.4',
+      type: 'DOC',
+      size: 2516582,
+      updatedAt: at(0, '09:40'),
+      ownerId: 'u_lin',
+      owner: '林清越',
+      department: '产品研发部',
+      permission: 'ALL',
+      tags: ['工作台', '操作手册', 'P16'],
+      summary: '覆盖统一工作台登录、租户切换、待办与消息、应用中心以及协同办公入口的完整操作说明。',
+      versions: [
+        { version: 'v2.4', size: 2516582, author: '林清越', note: '补充协同办公入口与应用中心启动说明', createdAt: at(0, '09:40'), current: true },
+        { version: 'v2.3', size: 2408448, author: '周予安', note: '更新工作台导航与移动端适配截图', createdAt: at(-6, '15:20'), current: false },
+        { version: 'v2.2', size: 2310144, author: '林清越', note: '新增待办中心与消息中心章节', createdAt: at(-15, '11:05'), current: false }
+      ]
+    },
+    {
+      id: 'doc_002',
+      folderId: 'fld_policy',
+      name: '2026 年信息安全管理制度',
+      version: 'v1.3',
+      type: 'PDF',
+      size: 1887436,
+      updatedAt: at(-2, '17:30'),
+      ownerId: 'u_he',
+      owner: '何知远',
+      department: '安全合规部',
+      permission: 'DEPARTMENT',
+      tags: ['等保三级', '安全制度'],
+      summary: '明确账号权限、数据分级、日志审计、终端准入与安全事件响应的管理要求。',
+      versions: [
+        { version: 'v1.3', size: 1887436, author: '何知远', note: '按等保三级测评意见修订日志留存周期', createdAt: at(-2, '17:30'), current: true },
+        { version: 'v1.2', size: 1835008, author: '何知远', note: '补充数据出境场景说明', createdAt: at(-30, '10:10'), current: false }
+      ]
+    },
+    {
+      id: 'doc_003',
+      folderId: 'fld_policy',
+      name: '差旅报销标准（2027 版）',
+      version: 'v0.9',
+      type: 'SHEET',
+      size: 880640,
+      updatedAt: at(-1, '14:15'),
+      ownerId: 'u_luo',
+      owner: '罗嘉禾',
+      department: '财务中心',
+      permission: 'ALL',
+      tags: ['差旅', '报销', '2027'],
+      summary: '按城市等级列示住宿、市内交通与误餐补贴上限，2027 年 1 月 1 日起执行。',
+      versions: [
+        { version: 'v0.9', size: 880640, author: '罗嘉禾', note: '预算评审后调整一线城市住宿上限', createdAt: at(-1, '14:15'), current: true },
+        { version: 'v0.8', size: 860160, author: '罗嘉禾', note: '初稿，待财务负责人复核', createdAt: at(-7, '09:30'), current: false }
+      ]
+    },
+    {
+      id: 'doc_004',
+      folderId: 'fld_policy',
+      name: '档案借阅与用印流程',
+      version: 'v1.0',
+      type: 'DOC',
+      size: 430080,
+      updatedAt: at(-9, '16:20'),
+      ownerId: 'u_shen',
+      owner: '沈聿',
+      department: '综合管理部',
+      permission: 'PRIVATE',
+      tags: ['用印', '档案'],
+      summary: '档案借阅、用印申请与归还的流程说明及审批要点。',
+      versions: [
+        { version: 'v1.0', size: 430080, author: '沈聿', note: '初版发布', createdAt: at(-9, '16:20'), current: true }
+      ]
+    },
+    {
+      id: 'doc_005',
+      folderId: 'fld_minutes',
+      name: 'Q4 经营分析会纪要',
+      version: 'v1.2',
+      type: 'DOC',
+      size: 645120,
+      updatedAt: at(-4, '18:05'),
+      ownerId: 'u_chen',
+      owner: '陈亦然',
+      department: '数字化中心',
+      permission: 'DEPARTMENT',
+      tags: ['经营分析', '纪要'],
+      summary: '复盘 Q4 收入、回款与交付指标，明确 2027 年数字化投入优先级。',
+      versions: [
+        { version: 'v1.2', size: 645120, author: '陈亦然', note: '补充行动项与责任人', createdAt: at(-4, '18:05'), current: true },
+        { version: 'v1.1', size: 630784, author: '陈亦然', note: '会中初稿', createdAt: at(-4, '15:40'), current: false }
+      ]
+    },
+    {
+      id: 'doc_006',
+      folderId: 'fld_minutes',
+      name: '协同办公 P16 迭代评审纪要',
+      version: 'v0.3',
+      type: 'DOC',
+      size: 512000,
+      updatedAt: at(0, '16:20'),
+      ownerId: 'u_lin',
+      owner: '林清越',
+      department: '产品研发部',
+      permission: 'DEPARTMENT',
+      tags: ['P16', '协同办公', '纪要'],
+      summary: '确认公告已读回执、文档版本与任务看板的验收口径与上线节奏。',
+      versions: [
+        { version: 'v0.3', size: 512000, author: '林清越', note: '评审结论与待办同步', createdAt: at(0, '16:20'), current: true }
+      ]
+    },
+    {
+      id: 'doc_007',
+      folderId: 'fld_rd',
+      name: '协同办公需求说明书',
+      version: 'v1.4',
+      type: 'DOC',
+      size: 1622016,
+      updatedAt: at(-1, '20:10'),
+      ownerId: 'u_lin',
+      owner: '林清越',
+      department: '产品研发部',
+      permission: 'ALL',
+      tags: ['需求', '协同办公'],
+      summary: '定义公告、文档库、会议、日程与任务的 P0 范围、状态机与权限点。',
+      versions: [
+        { version: 'v1.4', size: 1622016, author: '林清越', note: '补充会议纪要与任务评论验收标准', createdAt: at(-1, '20:10'), current: true },
+        { version: 'v1.3', size: 1589248, author: '林清越', note: '收敛文档权限标识口径', createdAt: at(-8, '19:30'), current: false },
+        { version: 'v1.2', size: 1548288, author: '陈亦然', note: '评审意见回填', createdAt: at(-16, '14:00'), current: false }
+      ]
+    },
+    {
+      id: 'doc_008',
+      folderId: 'fld_rd',
+      name: '统一工作台前端接入规范',
+      version: 'v1.1',
+      type: 'DOC',
+      size: 747520,
+      updatedAt: at(-3, '11:40'),
+      ownerId: 'u_zhou',
+      owner: '周予安',
+      department: '平台研发部',
+      permission: 'ALL',
+      tags: ['微前端', '接入规范'],
+      summary: '微应用 ESM 装载、令牌透传、路由约定与调试端口的接入说明。',
+      versions: [
+        { version: 'v1.1', size: 747520, author: '周予安', note: '新增 5181 端口与 oac-app 接入示例', createdAt: at(-3, '11:40'), current: true },
+        { version: 'v1.0', size: 716800, author: '周予安', note: '初版', createdAt: at(-20, '10:00'), current: false }
+      ]
+    },
+    {
+      id: 'doc_009',
+      folderId: 'fld_project',
+      name: '2027 数字化预算测算',
+      version: 'v0.6',
+      type: 'SHEET',
+      size: 1258291,
+      updatedAt: at(-2, '13:10'),
+      ownerId: 'u_luo',
+      owner: '罗嘉禾',
+      department: '财务中心',
+      permission: 'PRIVATE',
+      tags: ['预算', '2027'],
+      summary: '按项目与人力口径测算 2027 年数字化投入，含 SaaS 订阅与私有化交付成本。',
+      versions: [
+        { version: 'v0.6', size: 1258291, author: '罗嘉禾', note: '补充私有化部署成本', createdAt: at(-2, '13:10'), current: true },
+        { version: 'v0.5', size: 1228800, author: '罗嘉禾', note: '同步人力编制', createdAt: at(-5, '17:00'), current: false }
+      ]
+    },
+    {
+      id: 'doc_010',
+      folderId: 'fld_project',
+      name: '客户成功年度复盘材料',
+      version: 'v2.0',
+      type: 'SLIDE',
+      size: 4718592,
+      updatedAt: at(0, '10:30'),
+      ownerId: 'u_xu',
+      owner: '许砚',
+      department: '客户成功部',
+      permission: 'DEPARTMENT',
+      tags: ['客户成功', '复盘'],
+      summary: '年度续约率、NPS 与重点客户经营动作复盘，含 2027 年客户分层策略。',
+      versions: [
+        { version: 'v2.0', size: 4718592, author: '许砚', note: '补充重点客户续约计划', createdAt: at(0, '10:30'), current: true },
+        { version: 'v1.0', size: 4404019, author: '许砚', note: '初稿', createdAt: at(-3, '21:00'), current: false }
+      ]
+    },
+    {
+      id: 'doc_011',
+      folderId: 'fld_template',
+      name: '项目立项模板',
+      version: 'v1.0',
+      type: 'DOC',
+      size: 204800,
+      updatedAt: at(-25, '10:00'),
+      ownerId: 'u_shen',
+      owner: '沈聿',
+      department: '综合管理部',
+      permission: 'ALL',
+      tags: ['模板', '立项'],
+      summary: '项目背景、目标、范围、里程碑、预算与风险的标准立项模板。',
+      versions: [
+        { version: 'v1.0', size: 204800, author: '沈聿', note: '初版发布', createdAt: at(-25, '10:00'), current: true }
+      ]
+    },
+    {
+      id: 'doc_012',
+      folderId: 'fld_template',
+      name: '会议纪要模板',
+      version: 'v1.2',
+      type: 'DOC',
+      size: 153600,
+      updatedAt: at(-12, '09:20'),
+      ownerId: 'u_shen',
+      owner: '沈聿',
+      department: '综合管理部',
+      permission: 'ALL',
+      tags: ['模板', '会议纪要'],
+      summary: '会议信息、参会人、议题结论与行动项的标准纪要结构。',
+      versions: [
+        { version: 'v1.2', size: 153600, author: '沈聿', note: '增加行动项负责人与截止时间字段', createdAt: at(-12, '09:20'), current: true }
+      ]
+    }
+  ]
+
+  const meetings = [
+    {
+      id: 'mt_001',
+      title: '产品与研发周会',
+      roomId: 'room_yunshu',
+      room: '云枢厅',
+      organizer: '林清越',
+      organizerId: 'u_lin',
+      startAt: at(0, '09:30'),
+      endAt: at(0, '10:30'),
+      status: 'ONGOING',
+      type: '周会',
+      participants: participants([
+        ['u_lin', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'ACCEPTED'],
+        ['u_zhou', '参会人', 'ACCEPTED'],
+        ['u_jiang', '参会人', 'ACCEPTED'],
+        ['u_gu', '参会人', 'PENDING'],
+        ['u_qi', '记录人', 'ACCEPTED']
+      ]),
+      agenda: [
+        'P16 协同办公前端联调进度与验收口径',
+        '统一工作台 V3.2 灰度问题收敛',
+        '2027 年 Q1 研发排期与人力缺口'
+      ],
+      minutes: '',
+      minutesUpdatedAt: ''
+    },
+    {
+      id: 'mt_002',
+      title: '客户成功季度复盘',
+      roomId: 'room_jianshan',
+      room: '见山阁',
+      organizer: '许砚',
+      organizerId: 'u_xu',
+      startAt: at(0, '14:00'),
+      endAt: at(0, '15:00'),
+      status: 'SCHEDULED',
+      type: '复盘会',
+      participants: participants([
+        ['u_xu', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'ACCEPTED'],
+        ['u_lin', '参会人', 'PENDING'],
+        ['u_luo', '参会人', 'ACCEPTED'],
+        ['u_qi', '参会人', 'DECLINED']
+      ]),
+      agenda: ['Q4 续约与回款完成情况', '重点客户风险与经营动作', '2027 年客户分层与服务包设计'],
+      minutes: '',
+      minutesUpdatedAt: ''
+    },
+    {
+      id: 'mt_003',
+      title: '协同办公 P16 迭代评审',
+      roomId: 'room_online',
+      room: '线上会议室',
+      organizer: '陈亦然',
+      organizerId: 'u_chen',
+      startAt: at(0, '16:30'),
+      endAt: at(0, '17:15'),
+      status: 'SCHEDULED',
+      type: '评审会',
+      participants: participants([
+        ['u_chen', '主持人', 'ACCEPTED'],
+        ['u_lin', '参会人', 'ACCEPTED'],
+        ['u_zhou', '参会人', 'ACCEPTED'],
+        ['u_su', '参会人', 'PENDING'],
+        ['u_he', '参会人', 'ACCEPTED'],
+        ['u_gu', '参会人', 'ACCEPTED'],
+        ['u_wen', '参会人', 'PENDING']
+      ]),
+      agenda: ['公告已读回执与催办', '文档目录、版本与权限标识', '会议纪要与任务状态流转演示'],
+      minutes: '',
+      minutesUpdatedAt: ''
+    },
+    {
+      id: 'mt_004',
+      title: '数字化中心例会',
+      roomId: 'room_yunshu',
+      room: '云枢厅',
+      organizer: '陈亦然',
+      organizerId: 'u_chen',
+      startAt: at(1, '10:00'),
+      endAt: at(1, '11:00'),
+      status: 'SCHEDULED',
+      type: '例会',
+      participants: participants([
+        ['u_chen', '主持人', 'ACCEPTED'],
+        ['u_gu', '参会人', 'ACCEPTED'],
+        ['u_zhou', '参会人', 'ACCEPTED'],
+        ['u_he', '参会人', 'PENDING']
+      ]),
+      agenda: ['周度重点事项对齐', '跨域集成风险同步'],
+      minutes: '',
+      minutesUpdatedAt: ''
+    },
+    {
+      id: 'mt_005',
+      title: '2027 年度预算沟通会',
+      roomId: 'room_jianshan',
+      room: '见山阁',
+      organizer: '罗嘉禾',
+      organizerId: 'u_luo',
+      startAt: at(2, '14:00'),
+      endAt: at(2, '16:00'),
+      status: 'SCHEDULED',
+      type: '沟通会',
+      participants: participants([
+        ['u_luo', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'PENDING'],
+        ['u_su', '参会人', 'ACCEPTED'],
+        ['u_xu', '参会人', 'PENDING']
+      ]),
+      agenda: ['数字化投入口径', '人力编制与外包预算', 'SaaS 订阅与私有化成本分摊'],
+      minutes: '',
+      minutesUpdatedAt: ''
+    },
+    {
+      id: 'mt_006',
+      title: '信息安全专题会',
+      roomId: 'room_tingyu',
+      room: '听雨轩',
+      organizer: '何知远',
+      organizerId: 'u_he',
+      startAt: at(-3, '15:00'),
+      endAt: at(-3, '16:00'),
+      status: 'COMPLETED',
+      type: '专题会',
+      participants: participants([
+        ['u_he', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'ACCEPTED'],
+        ['u_gu', '参会人', 'ACCEPTED'],
+        ['u_wen', '参会人', 'ACCEPTED']
+      ]),
+      agenda: ['等保三级技术项整改进度', '数据出境场景梳理', '日志留存与审计抽查'],
+      minutes: '1. 等保三级技术项已完成 18/21，剩余日志留存与备份恢复演练于 12 月 25 日前闭环。\n2. 数据出境场景共识别 4 个，均需补充标准合同与影响评估，由法务部牵头。\n3. 12 月 26 日起开展季度审计抽查，各系统负责人提前准备账号权限清单。',
+      minutesUpdatedAt: at(-3, '16:40')
+    },
+    {
+      id: 'mt_007',
+      title: '工作台体验走查',
+      roomId: 'room_yunshu',
+      room: '云枢厅',
+      organizer: '林清越',
+      organizerId: 'u_lin',
+      startAt: at(-1, '10:00'),
+      endAt: at(-1, '11:30'),
+      status: 'COMPLETED',
+      type: '走查',
+      participants: participants([
+        ['u_lin', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'ACCEPTED'],
+        ['u_zhou', '参会人', 'ACCEPTED'],
+        ['u_qi', '参会人', 'ACCEPTED']
+      ]),
+      agenda: ['应用中心信息密度', '移动端导航与信息层级', '协同办公入口一致性'],
+      minutes: '1. 应用中心按业务域分组，协同办公入口文案统一为「丰麟云协同·协同办公」。\n2. 移动端顶部操作收纳至更多菜单，保留刷新与返回。\n3. 协同首页优先呈现未读公告与今日会议，待办与任务次之。',
+      minutesUpdatedAt: at(-1, '12:10')
+    },
+    {
+      id: 'mt_008',
+      title: '品牌视觉升级评审',
+      roomId: 'room_tingyu',
+      room: '听雨轩',
+      organizer: '祁南',
+      organizerId: 'u_qi',
+      startAt: at(1, '15:00'),
+      endAt: at(1, '16:00'),
+      status: 'CANCELLED',
+      type: '评审会',
+      participants: participants([
+        ['u_qi', '主持人', 'ACCEPTED'],
+        ['u_chen', '参会人', 'DECLINED']
+      ]),
+      agenda: ['品牌色与组件规范'],
+      minutes: '',
+      minutesUpdatedAt: ''
+    }
+  ]
+
+  const schedules = [
+    { id: 'sc_001', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '产品与研发周会', type: 'MEETING', startAt: at(0, '09:30'), endAt: at(0, '10:30'), location: '云枢厅', visibility: 'TEAM' },
+    { id: 'sc_002', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '专注：协同办公前端联调', type: 'FOCUS', startAt: at(0, '10:40'), endAt: at(0, '12:00'), location: '工位', visibility: 'PRIVATE' },
+    { id: 'sc_003', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '客户成功季度复盘', type: 'MEETING', startAt: at(0, '14:00'), endAt: at(0, '15:00'), location: '见山阁', visibility: 'TEAM' },
+    { id: 'sc_004', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '协同办公 P16 迭代评审', type: 'REVIEW', startAt: at(0, '16:30'), endAt: at(0, '17:15'), location: '线上会议室', visibility: 'TEAM' },
+    { id: 'sc_005', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '数字化中心例会', type: 'MEETING', startAt: at(1, '10:00'), endAt: at(1, '11:00'), location: '云枢厅', visibility: 'TEAM' },
+    { id: 'sc_006', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '人才盘点评审', type: 'REVIEW', startAt: at(1, '15:00'), endAt: at(1, '16:30'), location: '见山阁', visibility: 'PRIVATE' },
+    { id: 'sc_007', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '客户拜访：丰麟制造', type: 'TRAVEL', startAt: at(2, '09:00'), endAt: at(2, '12:00'), location: '客户现场', visibility: 'TEAM' },
+    { id: 'sc_008', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '2027 年度预算沟通会', type: 'MEETING', startAt: at(2, '14:00'), endAt: at(2, '16:00'), location: '见山阁', visibility: 'TEAM' },
+    { id: 'sc_009', ownerId: 'u_chen', owner: '陈亦然', department: '数字化中心', title: '季度复盘材料整理', type: 'FOCUS', startAt: at(-1, '14:00'), endAt: at(-1, '17:00'), location: '工位', visibility: 'PRIVATE' },
+    { id: 'sc_010', ownerId: 'u_lin', owner: '林清越', department: '产品研发部', title: '协同办公需求澄清', type: 'MEETING', startAt: at(0, '11:00'), endAt: at(0, '12:00'), location: '听雨轩', visibility: 'TEAM' },
+    { id: 'sc_011', ownerId: 'u_lin', owner: '林清越', department: '产品研发部', title: '原型走查', type: 'REVIEW', startAt: at(0, '15:00'), endAt: at(0, '16:00'), location: '工位', visibility: 'TEAM' },
+    { id: 'sc_012', ownerId: 'u_zhou', owner: '周予安', department: '平台研发部', title: '前端联调', type: 'FOCUS', startAt: at(0, '09:00'), endAt: at(0, '12:00'), location: '工位', visibility: 'TEAM' },
+    { id: 'sc_013', ownerId: 'u_zhou', owner: '周予安', department: '平台研发部', title: '组件评审', type: 'REVIEW', startAt: at(1, '14:00'), endAt: at(1, '15:00'), location: '听雨轩', visibility: 'TEAM' },
+    { id: 'sc_014', ownerId: 'u_su', owner: '苏见微', department: '人力资源部', title: '组织架构调整沟通', type: 'MEETING', startAt: at(0, '13:30'), endAt: at(0, '14:30'), location: '见山阁', visibility: 'TEAM' },
+    { id: 'sc_015', ownerId: 'u_su', owner: '苏见微', department: '人力资源部', title: '年度评优提名汇总', type: 'FOCUS', startAt: at(1, '09:30'), endAt: at(1, '12:00'), location: '工位', visibility: 'TEAM' },
+    { id: 'sc_016', ownerId: 'u_he', owner: '何知远', department: '安全合规部', title: '等保整改复核', type: 'REVIEW', startAt: at(0, '10:00'), endAt: at(0, '11:30'), location: '听雨轩', visibility: 'TEAM' },
+    { id: 'sc_017', ownerId: 'u_he', owner: '何知远', department: '安全合规部', title: '数据出境影响评估', type: 'FOCUS', startAt: at(2, '10:00'), endAt: at(2, '12:00'), location: '工位', visibility: 'TEAM' },
+    { id: 'sc_018', ownerId: 'u_gu', owner: '顾行舟', department: '数字化中心', title: 'V3.2 发布演练', type: 'REVIEW', startAt: at(3, '15:00'), endAt: at(3, '18:00'), location: '云枢厅', visibility: 'TEAM' }
+  ]
+
+  const tasks = [
+    {
+      id: 'tk_001',
+      code: 'OAC-216',
+      title: '完成协同办公 P16 前端联调与截图交付',
+      status: 'DOING',
+      priority: 'HIGH',
+      ownerId: 'u_chen',
+      owner: '陈亦然',
+      department: '数字化中心',
+      collaborators: ['周予安', '林清越'],
+      dueAt: at(0, '18:00'),
+      progress: 72,
+      tags: ['P16', '前端'],
+      description: '按 oac.yaml 契约完成真实接口映射，补齐权限、响应式与空/错/加载态，并输出 6-8 张验收截图。',
+      createdAt: at(-4, '09:00'),
+      updatedAt: at(0, '08:50'),
+      comments: [
+        { id: 'c_001', author: '林清越', at: at(-1, '17:20'), content: '公告已读回执需要支持按部门筛选，截图里保留一版桌面端。' },
+        { id: 'c_002', author: '周予安', at: at(0, '08:50'), content: '5181 端口已预留，工作台装载路径按 /apps/oac 对齐。' }
+      ]
+    },
+    {
+      id: 'tk_002',
+      code: 'OAC-219',
+      title: '输出 2027 年数字化预算初稿',
+      status: 'TODO',
+      priority: 'HIGH',
+      ownerId: 'u_chen',
+      owner: '陈亦然',
+      department: '数字化中心',
+      collaborators: ['罗嘉禾'],
+      dueAt: at(3, '18:00'),
+      progress: 10,
+      tags: ['预算', '2027'],
+      description: '汇总 SaaS 订阅、私有化交付与人力投入，形成预算初稿并提交财务中心评审。',
+      createdAt: at(-2, '10:00'),
+      updatedAt: at(-2, '10:00'),
+      comments: []
+    },
+    {
+      id: 'tk_003',
+      code: 'OAC-203',
+      title: '公告已读回执口径与催办规则',
+      status: 'REVIEW',
+      priority: 'MEDIUM',
+      ownerId: 'u_su',
+      owner: '苏见微',
+      department: '人力资源部',
+      collaborators: ['陈亦然'],
+      dueAt: at(1, '18:00'),
+      progress: 90,
+      tags: ['公告', '规则'],
+      description: '确认已读口径按人去重统计，明确 24 小时未读的催办节奏与回执导出字段。',
+      createdAt: at(-6, '14:00'),
+      updatedAt: at(0, '09:20'),
+      comments: [
+        { id: 'c_003', author: '苏见微', at: at(0, '09:20'), content: '催办规则已经和行政确认，待陈亦然验收后归档。' }
+      ]
+    },
+    {
+      id: 'tk_004',
+      code: 'OAC-198',
+      title: '工作台应用中心协同入口文案更新',
+      status: 'DONE',
+      priority: 'LOW',
+      ownerId: 'u_chen',
+      owner: '陈亦然',
+      department: '数字化中心',
+      collaborators: ['林清越'],
+      dueAt: at(-1, '18:00'),
+      progress: 100,
+      tags: ['工作台', '文案'],
+      description: '将应用中心「协同」占位更新为「丰麟云协同·协同办公」，入口指向 /apps/oac。',
+      createdAt: at(-5, '11:00'),
+      updatedAt: at(-1, '16:40'),
+      comments: [
+        { id: 'c_004', author: '林清越', at: at(-1, '16:40'), content: '文案已确认，mock 与真实模式均可启动。' }
+      ]
+    },
+    {
+      id: 'tk_005',
+      code: 'OAC-221',
+      title: '等保三级自查结果汇总',
+      status: 'DOING',
+      priority: 'HIGH',
+      ownerId: 'u_he',
+      owner: '何知远',
+      department: '安全合规部',
+      collaborators: ['顾行舟', '温故'],
+      dueAt: at(2, '18:00'),
+      progress: 55,
+      tags: ['等保', '安全'],
+      description: '汇总各系统自查表，输出整改台账与责任人，12 月 25 日前提交管理委员会。',
+      createdAt: at(-3, '09:30'),
+      updatedAt: at(0, '08:30'),
+      comments: []
+    },
+    {
+      id: 'tk_006',
+      code: 'OAC-207',
+      title: '新版通讯录灰度发布',
+      status: 'REVIEW',
+      priority: 'MEDIUM',
+      ownerId: 'u_zhou',
+      owner: '周予安',
+      department: '平台研发部',
+      collaborators: ['陈亦然'],
+      dueAt: at(1, '12:00'),
+      progress: 85,
+      tags: ['通讯录', '灰度'],
+      description: '按租户灰度 20%，验证组织树加载性能与移动端适配。',
+      createdAt: at(-4, '10:00'),
+      updatedAt: at(-1, '19:00'),
+      comments: []
+    },
+    {
+      id: 'tk_007',
+      code: 'OAC-224',
+      title: 'Q4 合同台账归档',
+      status: 'TODO',
+      priority: 'MEDIUM',
+      ownerId: 'u_luo',
+      owner: '罗嘉禾',
+      department: '财务中心',
+      collaborators: [],
+      dueAt: at(4, '18:00'),
+      progress: 0,
+      tags: ['合同', '归档'],
+      description: '核对合同金额、履约节点与回款计划，完成 Q4 台账归档。',
+      createdAt: at(-1, '15:00'),
+      updatedAt: at(-1, '15:00'),
+      comments: []
+    },
+    {
+      id: 'tk_008',
+      code: 'OAC-191',
+      title: '会议室设备巡检',
+      status: 'DONE',
+      priority: 'LOW',
+      ownerId: 'u_shen',
+      owner: '沈聿',
+      department: '综合管理部',
+      collaborators: [],
+      dueAt: at(-2, '18:00'),
+      progress: 100,
+      tags: ['行政', '会议'],
+      description: '巡检 11F/12F 会议室投屏、麦克风与视频终端，登记故障并跟进维修。',
+      createdAt: at(-7, '09:00'),
+      updatedAt: at(-2, '17:30'),
+      comments: []
+    },
+    {
+      id: 'tk_009',
+      code: 'OAC-228',
+      title: '协同办公使用培训材料',
+      status: 'TODO',
+      priority: 'MEDIUM',
+      ownerId: 'u_lin',
+      owner: '林清越',
+      department: '产品研发部',
+      collaborators: ['苏见微'],
+      dueAt: at(5, '18:00'),
+      progress: 20,
+      tags: ['培训', '协同办公'],
+      description: '编制公告、文档、会议与任务的操作指引，配合 1 月全员培训。',
+      createdAt: at(-2, '11:00'),
+      updatedAt: at(0, '10:00'),
+      comments: []
+    },
+    {
+      id: 'tk_010',
+      code: 'OAC-213',
+      title: '文档库权限矩阵梳理',
+      status: 'DOING',
+      priority: 'MEDIUM',
+      ownerId: 'u_he',
+      owner: '何知远',
+      department: '安全合规部',
+      collaborators: ['林清越', '陈亦然'],
+      dueAt: at(3, '12:00'),
+      progress: 40,
+      tags: ['文档', '权限'],
+      description: '按全员/部门/私有梳理文档目录权限，补充敏感文件的下载审计要求。',
+      createdAt: at(-5, '16:00'),
+      updatedAt: at(-1, '11:00'),
+      comments: []
+    },
+    {
+      id: 'tk_011',
+      code: 'OAC-220',
+      title: '客户成功年度复盘材料定稿',
+      status: 'REVIEW',
+      priority: 'HIGH',
+      ownerId: 'u_xu',
+      owner: '许砚',
+      department: '客户成功部',
+      collaborators: ['祁南'],
+      dueAt: at(0, '20:00'),
+      progress: 95,
+      tags: ['客户成功', '复盘'],
+      description: '补齐重点客户续约计划与 NPS 分析，提交客户成功季度复盘会评审。',
+      createdAt: at(-3, '09:00'),
+      updatedAt: at(0, '10:30'),
+      comments: []
+    },
+    {
+      id: 'tk_012',
+      code: 'OAC-226',
+      title: '办公区搬迁座位图确认',
+      status: 'TODO',
+      priority: 'LOW',
+      ownerId: 'u_shen',
+      owner: '沈聿',
+      department: '综合管理部',
+      collaborators: ['陈亦然', '许砚'],
+      dueAt: at(6, '18:00'),
+      progress: 5,
+      tags: ['行政', '搬迁'],
+      description: '与数字化中心、客户成功部确认 11F 东区座位安排，输出最终座位图。',
+      createdAt: at(-1, '09:40'),
+      updatedAt: at(-1, '09:40'),
+      comments: []
+    }
+  ]
+
+  const todos = [
+    { id: 'td_001', title: '确认《2027 年度组织架构调整》公告并回执', type: 'ANNOUNCEMENT', priority: 'HIGH', status: 'PENDING', dueAt: at(0, '12:00'), relatedId: 'a_001' },
+    { id: 'td_002', title: '提交协同办公 P16 验收材料', type: 'TASK', priority: 'HIGH', status: 'PENDING', dueAt: at(0, '18:00'), relatedId: 'tk_001' },
+    { id: 'td_003', title: '参加协同办公 P16 迭代评审', type: 'MEETING', priority: 'MEDIUM', status: 'PENDING', dueAt: at(0, '16:30'), relatedId: 'mt_003' },
+    { id: 'td_004', title: '审阅《协同办公需求说明书》v1.4', type: 'DOCUMENT', priority: 'MEDIUM', status: 'PENDING', dueAt: at(0, '17:00'), relatedId: 'doc_007' },
+    { id: 'td_005', title: '复核等保三级自查结果汇总', type: 'TASK', priority: 'HIGH', status: 'PENDING', dueAt: at(1, '18:00'), relatedId: 'tk_005' }
+  ]
+
+  return {
+    currentUser: { ...CURRENT_USER },
+    announcements,
+    folders,
+    documents,
+    meetings,
+    schedules,
+    tasks,
+    todos,
+    createdAt: nowIso()
+  }
+}
