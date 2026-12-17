@@ -8,6 +8,7 @@
 | `openapi/expense.yaml` | 示例业务域「丰麟云财务·费用报销」 |
 | `openapi/eam.yaml` | 丰麟云资产·固定资产（FL-EAM-01） |
 | `openapi/grc.yaml` | 丰麟云合同·合同全生命周期（FL-GRC-01） |
+| `openapi/oac.yaml` | 丰麟云协同·协同办公（FL-OAC-01） |
 
 ## 规则
 

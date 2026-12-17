@@ -34,6 +34,7 @@
     <module>domains/eam</module>
     <module>domains/grc</module>
     <module>domains/pay</module>
+    <module>domains/oac</module>
   </modules>
 
   <properties>

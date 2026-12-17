@@ -115,6 +115,9 @@ export FL_PAY_EVENT_SUBSCRIBERS="http://localhost:$FIN_PORT/internal/events"
 start_service fl-biz-pay "$PAY_PORT" "$ROOT/domains/pay/target/fl-biz-pay-0.1.0-SNAPSHOT.jar"
 unset FL_PAY_EVENT_SUBSCRIBERS
 unset FL_PAY_HCM_URI
+OAC_PORT="${FL_OAC_PORT:-8093}"
+export FL_OAC_URI="${FL_OAC_URI:-http://localhost:$OAC_PORT}"
+start_service fl-biz-oac "$OAC_PORT" "$ROOT/domains/oac/target/fl-biz-oac-0.1.0-SNAPSHOT.jar"
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -133,12 +136,14 @@ wait_health fl-biz-fin "$FIN_PORT"
 wait_health fl-biz-eam "$EAM_PORT"
 wait_health fl-biz-grc "$GRC_PORT"
 wait_health fl-biz-pay "$PAY_PORT"
+wait_health fl-biz-oac "$OAC_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
 export FL_FIN_URI="${FL_FIN_URI:-http://localhost:$FIN_PORT}"
 export FL_EAM_URI="${FL_EAM_URI:-http://localhost:$EAM_PORT}"
 export FL_GRC_URI="${FL_GRC_URI:-http://localhost:$GRC_PORT}"
+export FL_OAC_URI="${FL_OAC_URI:-http://localhost:$OAC_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
@@ -174,6 +179,7 @@ cat <<EOF
   固定资产服务       http://localhost:${EAM_PORT}
   合同全生命周期服务 http://localhost:${GRC_PORT}
   薪酬与个税服务     http://localhost:${PAY_PORT}
+  协同办公服务       http://localhost:${OAC_PORT}
   日志目录           $LOGS
 
 演示账号：
