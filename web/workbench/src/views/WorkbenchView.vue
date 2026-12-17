@@ -1,117 +1,168 @@
 <script setup>
-import { useRouter } from 'vue-router'
-import { session, logout } from '../store'
+import { computed, onMounted, ref } from 'vue'
+import { api } from '../api'
+import { session } from '../store'
+import { workbench, refreshSummary } from '../workbench-store'
+import AppShell from '../components/AppShell.vue'
+import StatusState from '../components/StatusState.vue'
+import { formatRelative } from '../format'
 
-const router = useRouter()
+const loading = ref(true)
+const error = ref('')
+const activities = ref([])
 
-const apps = [
-  { key: 'expense', brand: '丰麟云财务', name: '丰麟云财务·费用报销', desc: '报销申请、借款、预算占用与审批', status: 'READY', path: '/apps/expense' },
-  { key: 'hcm', brand: '丰麟云人力', name: '丰麟云人力', desc: '组织、员工、薪酬、考勤与绩效', status: 'P1' },
-  { key: 'oa', brand: '丰麟云协同', name: '丰麟云协同', desc: '公文、会议、待办与知识库', status: 'P1' },
-  { key: 'crm', brand: '丰麟云客户', name: '丰麟云客户', desc: '线索、商机、客户与服务工单', status: 'P2' },
-  { key: 'scm', brand: '丰麟云供应链', name: '丰麟云供应链', desc: '采购、库存、物流与供应商协同', status: 'P2' },
-  { key: 'bi', brand: '丰麟云数据', name: '丰麟云数据', desc: '自助分析、指标看板与订阅', status: 'P2' }
+const summary = computed(() => workbench.summary)
+
+const greeting = computed(() => {
+  const hour = Number(new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour: 'numeric',
+    hour12: false
+  }).format(new Date()))
+  if (hour < 6) return '凌晨好'
+  if (hour < 12) return '上午好'
+  if (hour < 14) return '中午好'
+  if (hour < 18) return '下午好'
+  return '晚上好'
+})
+
+const today = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'long'
+}).format(new Date())
+
+const quickLinks = [
+  { label: '提交报销单', desc: '丰麟云财务·费用报销', to: '/apps/expense', tag: 'EXP' },
+  { label: '处理我的待办', desc: '审批、会签与系统任务', to: '/workbench/todos', tag: 'TODO' },
+  { label: '查看未读消息', desc: '审批提醒与平台公告', to: '/workbench/messages', tag: 'MSG' },
+  { label: '浏览应用中心', desc: '已订阅与可开通应用', to: '/workbench/apps', tag: 'APPS' }
 ]
 
-const todos = [
-  { title: '报销单 EXP202612010001 待审批', from: '丰麟云财务' },
-  { title: '合同 CR-2026-018 待会签', from: '丰麟云合同' },
-  { title: '新员工入职办理（3 人）', from: '丰麟云人力' }
-]
-
-function open(app) {
-  if (app.status === 'READY') {
-    router.push(app.path)
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const [, activityData] = await Promise.all([
+      refreshSummary(),
+      api.workbenchActivities(session.token, 5).catch(() => ({ items: [] }))
+    ])
+    activities.value = activityData?.items || []
+  } catch (e) {
+    error.value = e.message || '工作台数据加载失败'
+  } finally {
+    loading.value = false
   }
 }
-
-function signOut() {
-  logout()
-  router.push('/login')
-}
+onMounted(load)
 </script>
 
 <template>
-  <div>
-    <header class="topbar">
-      <div class="brand">丰麟云枢 · 统一工作台</div>
-      <div class="who">
-        <span>{{ session.tenantName }}</span>
-        <span>{{ session.user?.displayName }}</span>
-        <button class="btn ghost" @click="signOut">退出</button>
-      </div>
-    </header>
+  <AppShell
+    active="home"
+    :title="`${greeting}，${session.user?.displayName || '同事'}`"
+    :subtitle="`${session.tenantName} · ${today}｜单一入口聚合全部已订阅产品`"
+  >
+    <StatusState v-if="loading" state="loading" title="正在加载工作台数据…" />
 
-    <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>{{ session.tenantName }} · 工作台</h1>
-          <p class="muted" style="margin-top: 8px;">
-            单一入口聚合全部已订阅产品，令牌已绑定租户 {{ session.tenantId }}
-          </p>
-        </div>
-        <span class="pill">租户上下文已生效</span>
+    <template v-else>
+      <div v-if="error" class="notice-bar">
+        <span class="notice-tag">降级</span>
+        <span>
+          统一待办与消息聚合服务暂未接入：{{ error }}。快捷入口与费用应用不受影响；
+          本地可用 <code>?mock=1</code> 预览完整交互。
+        </span>
+        <button class="btn small" type="button" @click="load">重试</button>
       </div>
 
-      <div class="stats">
-        <div class="stat">
-          <div class="muted">待办</div>
-          <div class="num">3</div>
-        </div>
-        <div class="stat">
-          <div class="muted">未读消息</div>
-          <div class="num">5</div>
-        </div>
-        <div class="stat">
-          <div class="muted">已订阅应用</div>
-          <div class="num">1</div>
-        </div>
-        <div class="stat">
-          <div class="muted">当前角色</div>
-          <div class="num" style="font-size: 16px; padding-top: 8px;">
-            {{ session.roles.join(' / ') || '—' }}
+      <section class="home-grid">
+        <router-link to="/workbench/todos" class="home-card card-todo">
+          <div class="home-card-head">
+            <h2>待办</h2>
+            <span class="tag tone-warn">{{ summary?.unreadTodoCount || 0 }} 条未读</span>
           </div>
-        </div>
-      </div>
-
-      <h2 style="font-size: 17px; margin: 26px 0 14px;">我的应用</h2>
-      <div class="app-grid">
-        <div
-          v-for="app in apps"
-          :key="app.key"
-          class="app-card"
-          :class="{ ready: app.status === 'READY' }"
-          @click="open(app)"
-        >
-          <div class="brandline">{{ app.brand }}</div>
-          <h3>{{ app.name }}</h3>
-          <p>{{ app.desc }}</p>
-          <div>
-            <span v-if="app.status === 'READY'" class="pill">打开应用 →</span>
-            <span v-else class="pill gray">{{ app.status }} 规划中</span>
+          <div class="home-number">{{ summary?.pendingTodoCount || 0 }}</div>
+          <p class="muted home-card-desc">待处理事项，聚合费用审批与系统待办</p>
+          <div class="breakdown">
+            <span>费用审批 <b>{{ summary?.todoByType?.EXPENSE_APPROVAL || 0 }}</b></span>
+            <span>系统待办 <b>{{ summary?.todoByType?.SYSTEM_TASK || 0 }}</b></span>
           </div>
-        </div>
+          <span class="card-link">进入待办中心 →</span>
+        </router-link>
+
+        <router-link to="/workbench/messages" class="home-card card-message">
+          <div class="home-card-head">
+            <h2>消息</h2>
+            <span class="tag soft">{{ summary?.unreadMessageCount || 0 }} 条未读</span>
+          </div>
+          <div class="home-number">{{ summary?.unreadMessageCount || 0 }}</div>
+          <p class="muted home-card-desc">审批提醒、系统通知、平台公告与安全提醒</p>
+          <div class="breakdown">
+            <span>审批 <b>{{ summary?.messageByCategory?.APPROVAL || 0 }}</b></span>
+            <span>公告 <b>{{ summary?.messageByCategory?.ANNOUNCEMENT || 0 }}</b></span>
+            <span>安全 <b>{{ summary?.messageByCategory?.SECURITY || 0 }}</b></span>
+          </div>
+          <span class="card-link">进入消息中心 →</span>
+        </router-link>
+
+        <router-link to="/workbench/apps" class="home-card card-apps">
+          <div class="home-card-head">
+            <h2>应用</h2>
+            <span class="tag soft">{{ summary?.subscribedAppCount || 0 }} 个已订阅</span>
+          </div>
+          <div class="home-number">{{ summary?.subscribedAppCount || 0 }}</div>
+          <p class="muted home-card-desc">财务、人力、供应链、客户、项目、协同、合同与数据</p>
+          <div class="breakdown">
+            <span>已订阅 <b>{{ summary?.subscribedAppCount || 0 }}</b></span>
+            <span>可开通 <b>{{ summary?.availableAppCount || 0 }}</b></span>
+          </div>
+          <span class="card-link">进入应用中心 →</span>
+        </router-link>
+      </section>
+
+      <div class="home-columns">
+        <section class="card quick-card">
+          <div class="section-head">
+            <h2>快捷入口</h2>
+            <span class="muted">按角色与权限展示</span>
+          </div>
+          <div class="quick-grid">
+            <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-item">
+              <span class="quick-tag">{{ link.tag }}</span>
+              <div>
+                <strong>{{ link.label }}</strong>
+                <p class="muted">{{ link.desc }}</p>
+              </div>
+              <span class="quick-arrow" aria-hidden="true">→</span>
+            </router-link>
+          </div>
+        </section>
+
+        <section class="card activity-card">
+          <div class="section-head">
+            <h2>最近动态</h2>
+            <span class="muted">跨应用操作流</span>
+          </div>
+          <ul v-if="activities.length" class="activity-list">
+            <li v-for="item in activities" :key="item.id">
+              <span class="activity-dot" aria-hidden="true"></span>
+              <div class="activity-main">
+                <div class="activity-text">{{ item.actor }} {{ item.action }}</div>
+                <div class="muted activity-meta">
+                  {{ item.appName }} · {{ formatRelative(item.occurredAt) }}
+                </div>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="muted activity-empty">暂无动态，完成一次审批或提交报销后会出现在这里。</p>
+        </section>
       </div>
 
-      <h2 style="font-size: 17px; margin: 30px 0 14px;">统一待办</h2>
-      <div class="card">
-        <table>
-          <thead>
-            <tr><th>事项</th><th>来源产品</th><th>状态</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="todo in todos" :key="todo.title">
-              <td>{{ todo.title }}</td>
-              <td>{{ todo.from }}</td>
-              <td><span class="pill gray">待处理</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <p class="muted" style="margin-top: 24px; font-size: 12px;">
-        管理端为独立部署单元（端口 5174），使用独立客户端与更强的认证策略；用户端不暴露管理接口。
+      <p class="muted footnote">
+        工作台聚合数据来自中台统一待办与消息服务；应用入口由租户订阅与权限共同决定，管理端为独立部署单元。
       </p>
-    </div>
-  </div>
+    </template>
+  </AppShell>
 </template>
