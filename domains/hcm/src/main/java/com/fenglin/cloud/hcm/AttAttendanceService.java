@@ -46,6 +46,7 @@ public class AttAttendanceService {
 
     private static final Set<String> CLOCK_TYPES = Set.of("IN", "OUT");
     private static final Set<String> CLOCK_SOURCES = Set.of("WEB", "MOBILE");
+    private static final Set<String> LOCATION_SOURCES = Set.of("GPS", "MANUAL");
     private static final Set<String> EXCEPTION_STATUSES =
             Set.of("ALL", "OPEN", "APPEALED", "RESOLVED", "REJECTED");
 
@@ -90,7 +91,8 @@ public class AttAttendanceService {
         return new Today(date.toString(), new TodayEmployee(employee.id(), employee.employeeNo(),
                 employee.name(), departmentName(tenantId, employee.departmentId())),
                 shift == null ? null : new TodayShift(shift.id(), shift.name(),
-                        AttSupport.time(shift.startTime()), AttSupport.time(shift.endTime())),
+                        AttSupport.time(shift.startTime()), AttSupport.time(shift.endTime()),
+                        shift.breakMinutes()),
                 schedule == null ? null : schedule.source(), clocks.stream()
                         .map(row -> toClockRecord(row, employee.name())).toList(), status,
                 lateMinutes, earlyMinutes, openExceptions,
@@ -115,6 +117,13 @@ public class AttAttendanceService {
                 : request.source().trim().toUpperCase();
         if (!CLOCK_SOURCES.contains(source)) {
             throw ApiException.badRequest("打卡来源仅支持 WEB 或 MOBILE");
+        }
+        String locationSource = AttSupport.textOrNull(request.locationSource());
+        if (locationSource != null) {
+            locationSource = locationSource.toUpperCase();
+            if (!LOCATION_SOURCES.contains(locationSource)) {
+                throw ApiException.badRequest("定位来源仅支持 GPS 或 MANUAL");
+            }
         }
         LocalDateTime clockTime = AttSupport.parseDateTime(request.clockTime(), "clockTime",
                 LocalDateTime.now().withNano(0));
@@ -170,6 +179,7 @@ public class AttAttendanceService {
                 employee.id(), workDate, clockType, clockTime, source, status, lateMinutes,
                 earlyMinutes, AttSupport.textOrNull(request.ip()),
                 AttSupport.textOrNull(request.wifiSsid()), request.latitude(), request.longitude(),
+                AttSupport.textOrNull(request.location()), locationSource,
                 AttSupport.textOrNull(request.device()), idempotencyKey,
                 AttSupport.textOrNull(request.remark()), Instant.now());
         try {
@@ -308,6 +318,7 @@ public class AttAttendanceService {
                     shift == null ? null : shift.name(),
                     shift == null ? null : AttSupport.time(shift.startTime()),
                     shift == null ? null : AttSupport.time(shift.endTime()), status, inTime, outTime,
+                    lateMinutes, earlyMinutes, shift == null ? 0 : shift.breakMinutes(),
                     leave == null ? null : leaveTypeName(tenantId, leave.leaveTypeId()), overtime));
             cursor = cursor.plusDays(1);
         }
@@ -628,7 +639,8 @@ public class AttAttendanceService {
         return new ClockRecord(row.id(), row.employeeId(), employeeName, row.workDate().toString(),
                 row.clockType(), AttSupport.iso(row.clockTime()), row.source(), row.status(),
                 row.lateMinutes(), row.earlyMinutes(), row.ip(), row.wifiSsid(), row.latitude(),
-                row.longitude(), row.remark(), AttSupport.iso(row.createdAt()));
+                row.longitude(), row.location(), row.locationSource(), row.remark(),
+                AttSupport.iso(row.createdAt()));
     }
 
     private ExceptionView toExceptionView(AttRepository.ExceptionRow row,

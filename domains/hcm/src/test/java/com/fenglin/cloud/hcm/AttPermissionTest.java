@@ -71,11 +71,11 @@ class AttPermissionTest {
                 .andExpect(jsonPath("$.data.code").value("NIGHT"))
                 .andExpect(jsonPath("$.data.workHours").value(7.0));
 
-        mockMvc.perform(as(put("/api/hcm/attendance/shifts"), "tnt_demo", "u_hradmin",
+        mockMvc.perform(as(put("/api/hcm/attendance/shifts/shift_std"), "tnt_demo", "u_hradmin",
                         "HR_ADMIN", "att:read", "att:schedule:write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"id":"shift_std","name":"标准班（调整）","startTime":"09:00",
+                                {"name":"标准班（调整）","startTime":"09:00",
                                  "endTime":"18:30","breakMinutes":60,"flexMinutes":0,
                                  "lateGraceMinutes":10,"earlyGraceMinutes":5,"status":"ACTIVE"}
                                 """))

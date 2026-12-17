@@ -1,5 +1,32 @@
 import { createMockTransport } from './mock/transport'
 import { createAttendanceMockTransport } from './attendance/mock'
+import { dateKey, monthKey } from './attendance/utils'
+import {
+  monthBounds,
+  toAttendanceMeta,
+  toCalendar,
+  toClockRequest,
+  toClockResult,
+  toClose,
+  toException,
+  toExceptions,
+  toLeave,
+  toLeaveRequest,
+  toLeaves,
+  toOvertime,
+  toOvertimeRequest,
+  toOvertimes,
+  toRecords,
+  toResolveRequest,
+  toScheduleRequest,
+  toSchedules,
+  toShift,
+  toShiftPage,
+  toShiftRequest,
+  toSummary,
+  toTeam,
+  toToday
+} from './attendance/backend'
 import {
   toDepartmentRequest,
   toDepartmentUpdate,
@@ -163,6 +190,188 @@ export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnable
     attendanceTeam: (params = {}) => request(withQuery('/api/hcm/attendance/team', params))
   }
 
+  // 真实接口：统一经 attendance/backend.js 适配为与 mock 相同的视图模型
+  let attendanceMetaCache = null
+  async function loadAttendanceMeta() {
+    if (!attendanceMetaCache) {
+      const [meta, employees] = await Promise.all([
+        request('/api/hcm/attendance/meta'),
+        request(withQuery('/api/hcm/employees', { page: 1, size: 200 })).catch(() => null)
+      ])
+      attendanceMetaCache = toAttendanceMeta(meta, employees?.items || [])
+    }
+    return attendanceMetaCache
+  }
+
+  function statusParam(status) {
+    if (!status || status === 'ALL') {
+      return 'ALL'
+    }
+    return status === 'CANCELED' ? 'CANCELLED' : status
+  }
+
+  const attendanceReal = {
+    attendanceMeta: () => loadAttendanceMeta(),
+    attendanceToday: async () => {
+      const today = await request('/api/hcm/attendance/today')
+      const month = String(today?.date || '').slice(0, 7)
+      const calendar = month
+        ? await request(withQuery('/api/hcm/attendance/calendar', { month })).catch(() => null)
+        : null
+      return toToday(today, calendar)
+    },
+    clockAttendance: async body =>
+      toClockResult(await request('/api/hcm/attendance/clock', {
+        method: 'POST',
+        body: toClockRequest(body)
+      })),
+    attendanceRecords: async (params = {}) => {
+      const month = params.month || monthKey()
+      const bounds = monthBounds(month)
+      const query = { ...bounds }
+      if (params.employeeId) {
+        query.employeeId = params.employeeId
+      }
+      const [records, calendar] = await Promise.all([
+        request(withQuery('/api/hcm/attendance/records', query)),
+        request(withQuery('/api/hcm/attendance/calendar', {
+          month,
+          ...(params.employeeId ? { employeeId: params.employeeId } : {})
+        })).catch(() => null)
+      ])
+      return toRecords(records, calendar, month)
+    },
+    attendanceCalendar: async (params = {}) => {
+      const month = params.month || monthKey()
+      const data = await request(withQuery('/api/hcm/attendance/calendar', { ...params, month }))
+      return toCalendar(data, { ...params, month })
+    },
+    attendanceShifts: async () => toShiftPage(await request('/api/hcm/attendance/shifts')),
+    createAttendanceShift: async body =>
+      toShift(await request('/api/hcm/attendance/shifts', {
+        method: 'POST',
+        body: toShiftRequest(body)
+      })),
+    updateAttendanceShift: async (id, body) =>
+      toShift(await request(`/api/hcm/attendance/shifts/${id}`, {
+        method: 'PUT',
+        body: toShiftRequest(body, id)
+      })),
+    attendanceSchedules: async (params = {}) => {
+      const month = params.month || monthKey()
+      const bounds = monthBounds(month)
+      const query = { ...bounds }
+      if (params.employeeId) {
+        query.employeeId = params.employeeId
+      }
+      if (params.departmentId) {
+        query.departmentId = params.departmentId
+      }
+      return toSchedules(await request(withQuery('/api/hcm/attendance/schedules', query)))
+    },
+    createAttendanceSchedule: async body =>
+      toSchedules(await request('/api/hcm/attendance/schedules', {
+        method: 'POST',
+        body: toScheduleRequest(body)
+      })).items,
+    attendanceLeaves: async (params = {}) => {
+      const query = { status: statusParam(params.status) }
+      if (params.employeeId) {
+        query.employeeId = params.employeeId
+      }
+      if (params.from) {
+        query.from = params.from
+      }
+      if (params.to) {
+        query.to = params.to
+      }
+      return toLeaves(await request(withQuery('/api/hcm/attendance/leaves', query)))
+    },
+    createAttendanceLeave: async body => {
+      const meta = await loadAttendanceMeta()
+      const type = (meta.leaveTypes || []).find(item =>
+        item.value === body.type || item.id === body.type || item.id === body.leaveTypeId
+      )
+      if (!type?.id) {
+        throw new Error('未找到假期类型，请刷新后重试')
+      }
+      return toLeave(await request('/api/hcm/attendance/leaves', {
+        method: 'POST',
+        body: toLeaveRequest(body, type.id)
+      }))
+    },
+    approveAttendanceLeave: async (id, body = {}) =>
+      toLeave(await request(`/api/hcm/attendance/leaves/${id}/approve`, { method: 'POST', body })),
+    rejectAttendanceLeave: async (id, body = {}) =>
+      toLeave(await request(`/api/hcm/attendance/leaves/${id}/reject`, { method: 'POST', body })),
+    attendanceOvertimes: async (params = {}) => {
+      const query = { status: statusParam(params.status) }
+      if (params.employeeId) {
+        query.employeeId = params.employeeId
+      }
+      return toOvertimes(await request(withQuery('/api/hcm/attendance/overtimes', query)))
+    },
+    createAttendanceOvertime: async body =>
+      toOvertime(await request('/api/hcm/attendance/overtimes', {
+        method: 'POST',
+        body: toOvertimeRequest(body)
+      })),
+    approveAttendanceOvertime: async (id, body = {}) =>
+      toOvertime(await request(`/api/hcm/attendance/overtimes/${id}/approve`, {
+        method: 'POST',
+        body
+      })),
+    rejectAttendanceOvertime: async (id, body = {}) =>
+      toOvertime(await request(`/api/hcm/attendance/overtimes/${id}/reject`, {
+        method: 'POST',
+        body
+      })),
+    attendanceExceptions: async (params = {}) => {
+      const query = { status: statusParam(params.status) }
+      if (params.employeeId) {
+        query.employeeId = params.employeeId
+      }
+      if (params.from) {
+        query.from = params.from
+      }
+      if (params.to) {
+        query.to = params.to
+      }
+      return toExceptions(await request(withQuery('/api/hcm/attendance/exceptions', query)))
+    },
+    appealAttendanceException: async (id, body) =>
+      toException(await request(`/api/hcm/attendance/exceptions/${id}/appeal`, {
+        method: 'POST',
+        body
+      })),
+    resolveAttendanceException: async (id, body) =>
+      toException(await request(`/api/hcm/attendance/exceptions/${id}/resolve`, {
+        method: 'POST',
+        body: toResolveRequest(body)
+      })),
+    attendanceSummary: async (params = {}) =>
+      toSummary(await request(withQuery('/api/hcm/attendance/summary', {
+        ...params,
+        month: params.month || monthKey()
+      }))),
+    closeAttendanceSummary: async (month, body = {}) =>
+      toClose(await request(`/api/hcm/attendance/summary/${month}/close`, {
+        method: 'POST',
+        body: { comment: body.operator || null }
+      })),
+    attendanceTeam: async (params = {}) => {
+      const month = params.month || monthKey()
+      const date = params.date || dateKey()
+      const [team, leaves, overtimes, summary] = await Promise.all([
+        request(withQuery('/api/hcm/attendance/team', { date })),
+        request(withQuery('/api/hcm/attendance/leaves', { status: 'PENDING' })).catch(() => []),
+        request(withQuery('/api/hcm/attendance/overtimes', { status: 'PENDING' })).catch(() => []),
+        request(withQuery('/api/hcm/attendance/summary', { month })).catch(() => null)
+      ])
+      return toTeam(team, leaves, overtimes, summary)
+    }
+  }
+
   // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段
   if (mockTransport) {
     return {
@@ -189,7 +398,7 @@ export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnable
 
   return {
     mock: false,
-    ...attendance,
+    ...attendanceReal,
     orgTree: async () => {
       const [tree, headcounts] = await Promise.all([
         request('/api/hcm/org/tree'),

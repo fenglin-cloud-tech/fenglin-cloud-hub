@@ -62,7 +62,7 @@ class AttSummaryCloseTest {
                 .andExpect(jsonPath("$.data.totals.overtimeHours").value(4.0))
                 .andExpect(jsonPath("$.data.totals.lateCount").value(2))
                 .andExpect(jsonPath("$.data.totals.earlyCount").value(1))
-                .andExpect(jsonPath("$.data.totals.absentDays").value(221.0));
+                .andExpect(jsonPath("$.data.totals.absentDays").value(121.0));
 
         assertEquals(1, monthClosedEvents("2026-12"));
 

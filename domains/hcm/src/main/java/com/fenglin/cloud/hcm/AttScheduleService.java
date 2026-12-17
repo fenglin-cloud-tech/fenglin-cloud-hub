@@ -86,13 +86,13 @@ public class AttScheduleService {
     }
 
     @Transactional
-    public Shift updateShift(ShiftRequest request) {
+    public Shift updateShift(String shiftId, ShiftRequest request) {
         String tenantId = AttSupport.requireTenant();
-        if (request == null || AttSupport.textOrNull(request.id()) == null) {
+        if (request == null || AttSupport.textOrNull(shiftId) == null) {
             throw ApiException.badRequest("缺少班次 ID");
         }
-        AttRepository.ShiftRow existing = repository.findShift(tenantId, request.id())
-                .orElseThrow(() -> ApiException.notFound("班次不存在：" + request.id()));
+        AttRepository.ShiftRow existing = repository.findShift(tenantId, shiftId)
+                .orElseThrow(() -> ApiException.notFound("班次不存在：" + shiftId));
         String name = AttSupport.requireText(request.name(), "班次名称");
         repository.updateShift(tenantId, existing.id(), name,
                 AttSupport.parseTime(request.startTime(), "上班时间"),

@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -7,6 +7,7 @@
 > P3 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·组织人事」业务域：法人/部门/岗位/编制、组织树、员工花名册、入职（同步开通 IAM 账号）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据与通讯录，契约见 `ecosystem/contracts/openapi/hcm.yaml`。
 > P5 打通「组织人事 × 费用报销」主数据与审批链路：费用域消费 HCM 员工事件并保存员工组织投影，报销单自动带出部门/成本中心/直属上级，审批路由直属上级优先、无上级回退租户管理员/HR 管理员，离职后阻断新报销并在工作台提示。
 > P7 在 `domains/fin` + `web/fin-app` 交付「丰麟云财务·财务会计」（FL-FIN-03）：会计科目、币种汇率、会计期间、核算维度、期初余额、凭证录入/提交/审核/记账/红冲、期末结转关账与反关账、资产负债表/利润表/现金流量表/科目余额表/明细账；费用报销审批通过自动生成凭证，制单/审核/记账三权分离，契约见 `ecosystem/contracts/openapi/fin.yaml`。
+> P8 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·考勤与排班」（FL-HCM-02）：班次与排班模板、员工/部门排班、Web/移动打卡（GPS 定位与手工地点、幂等）、我的考勤月历、请假与加班申请及审批、考勤异常申诉与处理、团队出勤看板、月度汇总与月结锁定；月结发布 `fl.hcm.attendance.monthly_closed.v1` 供薪酬核算消费，契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 attendance 部分。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -39,6 +40,8 @@
 | 财务会计（P7 / FL-FIN-03） | 独立微应用：科目表（树形/列表、辅助核算、科目维护）、凭证（录入/编辑/提交/审核/记账/红冲、三权分离）、期间管理（试算平衡、月结关账、反关账）、财务报表（资产负债表、利润表、现金流量表、科目余额表、明细账）与 CSV 导出 |
 | 财务事件与自动凭证（P7） | 消费 `fl.expense.report.approved` 自动生成「借费用科目 / 贷其他应付款—员工报销款」草稿凭证，按 `(tenant, EXPENSE, reportId)` 幂等；记账发布 `fl.fin.voucher.posted.v1`，关账发布 `fl.fin.period.closed.v1` |
 | 财务权限点（P7） | `fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、`fin:voucher:post`、`fin:period:close`、`fin:report:read`；制单、审核、记账三权分离，关账与反关账写审计 |
+| 考勤与排班（P8 / FL-HCM-02） | 独立入口 `/apps/hcm?tab=attendance`：班次/模板/排班、Web 与移动打卡（经纬度、地点、来源与幂等键）、我的考勤月历、请假/加班/调休申请、异常申诉与处理、团队出勤看板、月度汇总与月结；月结后锁定打卡与申请 |
+| 考勤事件与权限点（P8） | `fl.hcm.attendance.clocked/leave.approved/overtime.approved/monthly_closed.v1`；权限点 `att:read`、`att:clock`、`att:schedule:write`、`att:leave:approve`、`att:summary:close`，按员工/经理/HR 三级授予 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -123,6 +126,8 @@ scripts/stop-local.sh
 6. 用 `lisi` 登录并进入「丰麟云创制造示范」→ 报销单只有 2 条，验证租户隔离。
 7. 用 `tenantadmin`（或 `hradmin`）登录 → 应用中心 → 「丰麟云人力·组织人事」→ 组织架构 / 员工花名册 / 通讯录；依次办理入职（自动开通 IAM 账号）、转正、调岗、离职（自动停用 IAM 账号），员工详情与时间线应与列表一致。离职后该员工再提交报销会被阻断，工作台消息中心出现离职提醒。
 8. 财务会计（真实 `/api/fin/**`）：`zhangsan` 登录 → 选租户 → 费用应用提交报销 → `tenantadmin` 在工作台待办审批通过 → 费用域发布 `fl.expense.report.approved` → 财务域自动生成草稿凭证 → `caiwu` 登录进入「应用中心 → 丰麟云财务·财务会计」查看自动凭证并提交审核 → `caiwuzhuguan` 审核 → `tenantadmin` 记账（三权分离：制单/审核/记账不得同一人）→ 财务报表页查看资产负债表/利润表/科目余额表 → 期间管理页月结关账 → 关账后录入凭证被阻断（422）。
+9. 考勤与排班（真实 `/api/hcm/attendance/**`）：`zhangsan` 登录 → 应用中心 → 「丰麟云人力·考勤与排班」→ 考勤首页完成打卡（浏览器拒绝定位时手工选择打卡地点）→ 我的考勤查看月历与考勤记录 → 申请页提交请假（年假/事假）→ `tenantadmin` 或 `hrmanager` 在「团队考勤」待审批中通过 → 员工在「异常申诉」提交申诉 → 经理/HR 处理申诉 → `hradmin` 进入「班次与排班 → 月度汇总」核对出勤、迟到早退、请假与加班 → 「月结」锁定当月考勤。月结后新增打卡/请假返回 409。
+10. 前端真实/演示切换：人力微应用右上角可切换「演示数据 / 真实接口」，真实模式全部请求命中 `/api/hcm/**`；也可用 `?hcmMock=0` 强制真实模式。
 
 也可直接运行：
 
@@ -226,6 +231,11 @@ python3 scripts/smoke-test.py
 | `permissions.spec.js`（fin-app） | 权限点驱动视图收缩与三权分离按钮可用性 |
 | `transport.spec.js`（fin-app） | 演示数据层：科目筛选、凭证流转三权分离、期间关账/反关账、报表口径 |
 | `AccountsView/VouchersView/VoucherDetail/VoucherEditor/PeriodsView/ReportsView.spec.js` | 科目树与维护、凭证列表与详情、借贷平衡校验、期间关账检查、报表渲染 |
+| `AttClockTest` / `AttLeaveTest` / `AttSummaryCloseTest` | 打卡幂等与迟到判定、请假天数与审批路由、月结锁定与重复月结 |
+| `AttPermissionTest` / `AttDataScopeTest` / `AttTenantIsolationTest` / `AttRlsPolicyMigrationTest` | `att:*` 权限点、员工/经理/HR 数据范围、跨租户隔离与 PostgreSQL RLS 迁移契约 |
+| `AttEventIdempotencyTest` / `AttSmokeFlowTest` | 考勤事件幂等消费、打卡→请假→异常→汇总→月结主链 |
+| `AttendanceHome/Mine/Admin/Team.spec.js` | 打卡定位与手工地点、月历与记录、班次/排班/汇总/月结、团队待审批 |
+| `mock.spec.js`（hcm-app 考勤） | 考勤演示数据层：打卡、申请、申诉、汇总与月结口径 |
 
 ### 3.1 数据库迁移说明
 
@@ -287,6 +297,44 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 
 真实模式浏览器联调链路（全部请求命中 `/api/fin/**`，无 mock）：张三登录 → 选租户 → 费用应用提交报销 → tenantadmin 工作台审批 → 自动凭证 → 财务审核 → 记账 → 资产负债表/利润表/科目余额表 → 月结关账 → 关账后录入被阻断。
 
+### 3.3 考勤与排班（FL-HCM-02）集成说明
+
+集成分支 `att-integration`，基线 P7 `9aa3cbd`，合并来源：后端 `3e3413b`（`att-backend`）、前端 `0d76bba`（`att-frontend`）。两个 bundle 的同名分支均为 `fin-integration`，分别 fetch 到本地 `att-backend` / `att-frontend` 后再合并，两次合并均无冲突。
+
+**契约收敛（`ecosystem/contracts/openapi/hcm.yaml` ↔ `web/hcm-app/src/attendance/backend.js`）**
+
+| 差异 | 处理 |
+| --- | --- |
+| 班次更新：前端 `PUT /api/hcm/attendance/shifts/{id}`，后端仅接受 body 内 `id` | 统一为路径参数：后端新增 `PUT /shifts/{shiftId}`，契约改为路径参数，请求体 `id` 仅作兼容占位 |
+| 打卡入参：前端 `type` + `location{source,latitude,longitude,accuracy,address}`，后端 `clockType` + 平铺经纬度 | 适配层映射 `type→clockType`；`source` 取 `GPS→MOBILE`、`MANUAL→WEB`；新增 `location`（地点文本）与 `locationSource`（GPS/MANUAL）字段并落库 |
+| 今日考勤视图需要周视图、地点选项、工时与提示 | 适配层用 `/today` + `/calendar` 组装；后端 `TodayShift` 补 `breakMinutes`，工时按班次休息时长扣除 |
+| 月历：后端仅返回有排班/打卡/请假/加班的日期，且无迟到早退分钟 | 适配层补全整月（无排班按休息处理），`CalendarDay` 补 `lateMinutes/earlyMinutes/breakMinutes` |
+| 打卡记录：后端按单次打卡返回，前端需要按日聚合 | 适配层按 `workDate` 聚合上下班时间、工时与状态，并与月历同日数据对齐 |
+| 请假/加班：后端返回数组，前端需要 `{items}` 与展示字段 | 适配层包装并映射 `leaveTypeCode→type`、`leaveTypeName→typeLabel`、`days→hours`、`employeeName→applicant`、`createdAt→submittedAt` |
+| 新建请假：前端提交假期 code，契约要求 `leaveTypeId` | `api.js` 真实分支读取 `/meta` 假期字典，将 code 解析为 `leaveTypeId` 后提交 |
+| 审批入参：前端统一 `{comment}` | 通过接口直接透传；驳回接口后端 `reason` 缺省回落 `comment`，两侧兼容 |
+| 异常状态与处理入参：前端 `APPEALING`/`{result,remark}`，后端 `APPEALED`/`{resolution,accepted}` | 适配层双向映射；`result=维持原判` 映射 `accepted=false`，其余映射 `true` |
+| 月度汇总：前端需要扁平 `employeeCount/workDays/attendanceRate/missingCount/byDepartment/statusLabel` | 适配层由 `employees[]+totals` 聚合；出勤率按 `presentDays/workDays` 计算，缺勤口径取 `absentDays`，页面列名统一为「缺勤」 |
+| 团队看板：后端只返回当日成员行 | 适配层并发取待审批请假/加班与月度汇总，组装今日统计、本月概览与待审批列表 |
+| 元数据：后端选项为 `{code,label}`，前端需要 `{value,label}` 与排班员工选项 | 适配层转换选项并合并 `/api/hcm/employees` 生成排班员工下拉 |
+| 权限点缺失 | 新增 IAM `V11__attendance_permissions.sql`，按平台管理员/租户管理员/HR 管理员/HR 经理/员工授予 `att:*`；缺失时真实模式全部 403 |
+
+**能力补齐**
+
+- 打卡地点持久化：`att_clock_record` 新增 `location`、`location_source`（`V7__attendance_clock_location.sql`），H2 与 PostgreSQL 共用可移植 DDL。
+- 班次更新统一路径参数后，前端编辑班次不再依赖请求体携带 `id`。
+- 今日班次补 `breakMinutes`，月历补迟到/早退分钟与休息时长，前端工时与异常展示不再依赖估算。
+- 应用中心去重：后端清单已返回 `fl-hcm-att` 时不再插入前端合成入口，保证「组织人事 / 考勤与排班」双入口不重复。
+- 月结后前端重新拉取汇总，展示口径与后端落库结果一致。
+
+**已知限制**
+
+- 打卡地点为前端内置选项，服务端只持久化地点文本，未实现地理围栏半径校验。
+- 排班弹窗中的「备注、适用部门、排班人数」为前端展示字段，契约未提供，提交时忽略。
+- 请假/加班列表契约未返回部门，列表中部门信息留空。
+- 加班补偿方式选择「加班费」时仅记录 `compTime=false`，不产生调休额度。
+- 月结后反月结未实现；月结锁定后打卡、请假、排班均返回 409。
+
 ---
 
 ## 4. 目录结构
@@ -307,12 +355,12 @@ fenglin-cloud-hub/
 ├── domains/
 │   ├── expense/                     # 示例业务域：丰麟云财务·费用报销
 │   ├── workbench/                   # 工作台聚合服务（待办/消息/应用清单）
-│   └── hcm/                         # 组织人事业务域：法人/部门/岗位/编制/员工全生命周期/通讯录
+│   └── hcm/                         # 人力业务域：组织人事 + 考勤与排班（班次/排班/打卡/请假加班/异常/月结）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
 │   ├── expense-app/                 # 费用微应用（独立 ESM 产物）
-│   └── hcm-app/                     # 组织人事微应用（独立 ESM 产物，经 /apps/hcm 装载）
+│   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班，独立 ESM 产物，经 /apps/hcm 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -563,3 +611,21 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 5 | 岗位职级 | `headcount` 契约未暴露 `jobLevel`，组织树岗位表的「职级」列为空，不影响编制口径 |
 | 6 | 组织写操作 | 部门新建/编辑仅落 `code/name/parentId`，负责人、编制、办公地点无对应契约字段（编制走 `/headcount`），前端表单多余字段被忽略 |
 | 7 | 事件 topic | `fl.hcm.employee.onboarded/changed/offboarded.v1`、`fl.hcm.org.changed.v1` 与既有 `fl.expense.report.submitted.v1` 命名风格一致，消费方按 `topic` 订阅，无差异 |
+
+### 12.5 P8 考勤与排班（真实接口 `/api/hcm/attendance/**`）
+
+| 考勤首页打卡 | 我的考勤月历 |
+| --- | --- |
+| ![考勤首页](docs/screenshots/32-hcm-att-home.png) | ![我的考勤](docs/screenshots/33-hcm-att-mine-calendar.png) |
+
+| 请假/加班申请 | 异常申诉 |
+| --- | --- |
+| ![申请](docs/screenshots/34-hcm-att-request-form.png) | ![异常申诉](docs/screenshots/35-hcm-att-exceptions.png) |
+
+| 团队考勤与待审批 | 班次与排班管理 |
+| --- | --- |
+| ![团队考勤](docs/screenshots/36-hcm-att-team.png) | ![班次管理](docs/screenshots/37-hcm-att-admin-shifts.png) |
+
+| 月度汇总与月结 | 移动端考勤首页 |
+| --- | --- |
+| ![月度汇总](docs/screenshots/38-hcm-att-admin-summary.png) | ![移动端](docs/screenshots/39-hcm-att-mobile-home.png) |

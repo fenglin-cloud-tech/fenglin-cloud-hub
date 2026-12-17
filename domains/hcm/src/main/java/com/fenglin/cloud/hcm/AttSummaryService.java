@@ -177,7 +177,8 @@ public class AttSummaryService {
         LocalDate start = yearMonth.atDay(1);
         LocalDate end = yearMonth.atEndOfMonth();
         LocalDate today = LocalDate.now();
-        LocalDate expectedEnd = closed ? end : (today.isBefore(end) ? today : end);
+        // 月中月结时只统计截至当天的应出勤，避免把未来排班计入缺勤，保证月结前后口径一致。
+        LocalDate expectedEnd = today.isBefore(end) ? today : end;
         List<AttRepository.ScheduleRow> schedules = context.schedules()
                 .getOrDefault(employee.id(), List.of());
         int workDays = schedules.size();

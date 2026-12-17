@@ -100,10 +100,11 @@ public class AttController {
         return ApiResponse.ok(scheduleService.createShift(request));
     }
 
-    @PutMapping("/shifts")
+    @PutMapping("/shifts/{shiftId}")
     @RequirePermission({"att:schedule:write"})
-    public ApiResponse<Shift> updateShift(@RequestBody ShiftRequest request) {
-        return ApiResponse.ok(scheduleService.updateShift(request));
+    public ApiResponse<Shift> updateShift(@PathVariable String shiftId,
+                                          @RequestBody ShiftRequest request) {
+        return ApiResponse.ok(scheduleService.updateShift(shiftId, request));
     }
 
     @GetMapping("/schedules")

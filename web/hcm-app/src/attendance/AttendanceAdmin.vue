@@ -202,11 +202,12 @@ async function submitClose() {
   closeModal.busy = true
   closeModal.error = ''
   try {
-    summary.data = await props.client.closeAttendanceSummary(summaryMonth.value, {
+    await props.client.closeAttendanceSummary(summaryMonth.value, {
       operator: props.meta?.currentEmployee?.name ? `${props.meta.currentEmployee.name}` : ''
     })
     closeModal.open = false
     notice.value = `${summaryMonth.value} 考勤已月结，数据锁定并同步薪酬核算`
+    await loadSummary()
   } catch (e) {
     closeModal.error = e.message || '月结失败，请稍后重试'
   } finally {
@@ -402,7 +403,7 @@ onMounted(() => {
               <b>{{ summary.data.lateCount }} / {{ summary.data.earlyCount }}</b>
             </div>
             <div class="att-stat">
-              <span>缺卡</span>
+              <span>缺勤</span>
               <b>{{ summary.data.missingCount }}</b>
             </div>
             <div class="att-stat">
@@ -430,7 +431,7 @@ onMounted(() => {
                   <th>出勤率</th>
                   <th>迟到</th>
                   <th>早退</th>
-                  <th>缺卡</th>
+                  <th>缺勤</th>
                   <th>请假</th>
                   <th>加班</th>
                 </tr>

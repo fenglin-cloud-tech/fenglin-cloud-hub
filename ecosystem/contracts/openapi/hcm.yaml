@@ -674,10 +674,16 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/hcm/attendance/shifts/{shiftId}:
     put:
       tags: [attendance]
       operationId: hcmAttendanceUpdateShift
-      summary: 更新班次（需 att:schedule:write，请求体携带 id）
+      summary: 更新班次（需 att:schedule:write，班次 ID 取自路径）
+      parameters:
+        - name: shiftId
+          in: path
+          required: true
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1587,7 +1593,7 @@ components:
     AttendanceShiftRequest:
       type: object
       properties:
-        id: { type: [string, 'null'], description: 更新时必填 }
+        id: { type: [string, 'null'], description: 新建时忽略；更新以路径参数 shiftId 为准 }
         code: { type: string }
         name: { type: string }
         startTime: { type: string, example: '09:00' }
@@ -1647,6 +1653,8 @@ components:
         wifiSsid: { type: [string, 'null'] }
         latitude: { type: [number, 'null'], format: double }
         longitude: { type: [number, 'null'], format: double }
+        location: { type: [string, 'null'], description: 打卡地点文本；定位失败时由手工选择带入 }
+        locationSource: { type: [string, 'null'], enum: [GPS, MANUAL, null] }
         device: { type: [string, 'null'] }
         idempotencyKey: { type: [string, 'null'], description: 客户端幂等键，重复提交返回首次记录 }
         remark: { type: [string, 'null'] }
@@ -1667,6 +1675,8 @@ components:
         wifiSsid: { type: [string, 'null'] }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
+        location: { type: [string, 'null'] }
+        locationSource: { type: [string, 'null'], enum: [GPS, MANUAL, null] }
         remark: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
     AttendanceClockResult:
@@ -1690,6 +1700,7 @@ components:
         name: { type: string }
         startTime: { type: string }
         endTime: { type: string }
+        breakMinutes: { type: integer }
     AttendanceTodayLeave:
       type: object
       properties:
@@ -1744,6 +1755,9 @@ components:
           enum: [NORMAL, LATE, EARLY_LEAVE, MISSING_CLOCK, ABSENT, NOT_CLOCKED, LEAVE, REST]
         inTime: { type: [string, 'null'] }
         outTime: { type: [string, 'null'] }
+        lateMinutes: { type: integer }
+        earlyMinutes: { type: integer }
+        breakMinutes: { type: integer }
         leaveTypeName: { type: [string, 'null'] }
         overtimeHours: { type: [number, 'null'] }
     AttendanceCalendar:

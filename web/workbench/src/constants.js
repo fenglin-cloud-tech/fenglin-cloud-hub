@@ -76,6 +76,11 @@ const APP_MANIFEST_OVERRIDES = {
     description: '组织架构、编制、员工花名册、入转调离与通讯录',
     entryPath: '/apps/hcm'
   },
+  'fl-hcm-att': {
+    name: '丰麟云人力·考勤与排班',
+    description: '打卡、我的考勤、请假加班、异常申诉、团队出勤与排班月结',
+    entryPath: '/apps/hcm?tab=attendance'
+  },
   'fl-fin': {
     name: '丰麟云财务·财务会计',
     description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
@@ -114,9 +119,12 @@ export function normalizeAppManifest(app) {
 // 已订阅清单展开：组织人事之后并列插入考勤与排班入口
 export function expandAppEntries(apps = []) {
   const result = []
-  ;(Array.isArray(apps) ? apps : []).forEach(app => {
+  const list = Array.isArray(apps) ? apps : []
+  const existing = new Set(list.map(app => app?.appId))
+  list.forEach(app => {
     result.push(app)
-    if (app?.appId === 'fl-hcm' && app.subscription === 'SUBSCRIBED') {
+    if (app?.appId === 'fl-hcm' && app.subscription === 'SUBSCRIBED'
+      && !existing.has(HCM_ATTENDANCE_APP_ID)) {
       result.push({
         ...app,
         ...HCM_ATTENDANCE_ENTRY,

@@ -38,8 +38,8 @@ public class AttRepository {
 
     private static final String CLOCK_COLUMNS = """
             id, tenant_id, employee_id, work_date, clock_type, clock_time, source, status,
-            late_minutes, early_minutes, ip, wifi_ssid, latitude, longitude, device,
-            idempotency_key, remark, created_at
+            late_minutes, early_minutes, ip, wifi_ssid, latitude, longitude, location,
+            location_source, device, idempotency_key, remark, created_at
             """;
 
     private static final String LEAVE_TYPE_COLUMNS = """
@@ -213,14 +213,15 @@ public class AttRepository {
         jdbc.update("""
                         INSERT INTO att_clock_record (id, tenant_id, employee_id, work_date, clock_type,
                             clock_time, source, status, late_minutes, early_minutes, ip, wifi_ssid,
-                            latitude, longitude, device, idempotency_key, remark, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            latitude, longitude, location, location_source, device,
+                            idempotency_key, remark, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 row.id(), row.tenantId(), row.employeeId(), sqlDate(row.workDate()),
                 row.clockType(), Timestamp.valueOf(row.clockTime()), row.source(), row.status(),
                 row.lateMinutes(), row.earlyMinutes(), row.ip(), row.wifiSsid(), row.latitude(),
-                row.longitude(), row.device(), row.idempotencyKey(), row.remark(),
-                Timestamp.from(row.createdAt()));
+                row.longitude(), row.location(), row.locationSource(), row.device(),
+                row.idempotencyKey(), row.remark(), Timestamp.from(row.createdAt()));
     }
 
     public List<ClockRow> findClocks(String tenantId, String employeeId, LocalDate from,
@@ -606,7 +607,8 @@ public class AttRepository {
                 rs.getString("clock_type"), localDateTime(rs, "clock_time"), rs.getString("source"),
                 rs.getString("status"), rs.getInt("late_minutes"), rs.getInt("early_minutes"),
                 rs.getString("ip"), rs.getString("wifi_ssid"), rs.getBigDecimal("latitude"),
-                rs.getBigDecimal("longitude"), rs.getString("device"),
+                rs.getBigDecimal("longitude"), rs.getString("location"),
+                rs.getString("location_source"), rs.getString("device"),
                 rs.getString("idempotency_key"), rs.getString("remark"),
                 instant(rs, "created_at"));
     }
@@ -704,8 +706,9 @@ public class AttRepository {
     public record ClockRow(String id, String tenantId, String employeeId, LocalDate workDate,
                            String clockType, LocalDateTime clockTime, String source, String status,
                            int lateMinutes, int earlyMinutes, String ip, String wifiSsid,
-                           BigDecimal latitude, BigDecimal longitude, String device,
-                           String idempotencyKey, String remark, Instant createdAt) {
+                           BigDecimal latitude, BigDecimal longitude, String location,
+                           String locationSource, String device, String idempotencyKey,
+                           String remark, Instant createdAt) {
     }
 
     public record LeaveTypeRow(String id, String tenantId, String code, String name, boolean paid,

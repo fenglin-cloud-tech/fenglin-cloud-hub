@@ -37,14 +37,15 @@ public final class AttDtos {
 
     public record ClockRequest(String employeeId, String clockType, String clockTime, String source,
                                String ip, String wifiSsid, BigDecimal latitude, BigDecimal longitude,
-                               String device, String idempotencyKey, String remark) {
+                               String location, String locationSource, String device,
+                               String idempotencyKey, String remark) {
     }
 
     public record ClockRecord(String id, String employeeId, String employeeName, String workDate,
                               String clockType, String clockTime, String source, String status,
                               int lateMinutes, int earlyMinutes, String ip, String wifiSsid,
-                              BigDecimal latitude, BigDecimal longitude, String remark,
-                              String createdAt) {
+                              BigDecimal latitude, BigDecimal longitude, String location,
+                              String locationSource, String remark, String createdAt) {
     }
 
     public record ClockResult(ClockRecord record, boolean duplicate, String message) {
@@ -53,7 +54,8 @@ public final class AttDtos {
     public record TodayEmployee(String id, String employeeNo, String name, String departmentName) {
     }
 
-    public record TodayShift(String id, String name, String startTime, String endTime) {
+    public record TodayShift(String id, String name, String startTime, String endTime,
+                             int breakMinutes) {
     }
 
     public record TodayLeave(String leaveTypeName, String startDate, String endDate,
@@ -70,6 +72,7 @@ public final class AttDtos {
 
     public record CalendarDay(String date, String shiftId, String shiftName, String shiftStart,
                               String shiftEnd, String status, String inTime, String outTime,
+                              int lateMinutes, int earlyMinutes, int breakMinutes,
                               String leaveTypeName, BigDecimal overtimeHours) {
     }
 
