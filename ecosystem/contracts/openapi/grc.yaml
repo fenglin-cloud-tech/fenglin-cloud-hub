@@ -1,0 +1,1537 @@
+openapi: 3.0.3
+info:
+  title: 丰麟云枢 · 丰麟云合同（FL-GRC-01）API
+  version: 0.1.0
+  description: |
+    合同全生命周期 P0 接口：合同类型、合同模板/条款库、相对方（客户/供应商/其他）、合同主档、
+    起草→审批→签署→履约→变更/补充→续签/终止→归档状态机、审批与签署记录、
+    履约里程碑、到期/续签提醒与元数据。
+
+    统一约定：
+    - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
+      域内按 `@RequirePermission` 二次校验（纵深防御）。
+    - 响应体统一为 `{ code, message, requestId, data }`；成功时 `code=OK`。
+    - 金额为 DECIMAL(20,2)，JSON 中为数字；日期为 `yyyy-MM-dd`，时间为 ISO-8601 UTC 字符串。
+    - 合同状态机：`DRAFT`（起草中）→ `PENDING_APPROVAL`（审批中）→ `APPROVED`（审批通过）
+      → `SIGNED`（已签署）→ `PERFORMING`（履约中）；履约中可变更/补充、续签或终止，
+      结束后进入 `RENEWED`（已续签）/ `TERMINATED`（已终止），最终 `ARCHIVED`（已归档）。
+      审批驳回回到 `DRAFT`；只有 `DRAFT` 可修改，非法跳转返回 `409`。
+    - 关键事件：`fl.grc.contract.created.v1`、`approved.v1`、`signed.v1`、
+      `renewal.due.v1`、`terminated.v1`，经事务性 Outbox 投递，消费端按 `eventId` 幂等。
+    - 权限点：`grc:read`、`grc:contract:write`、`grc:contract:approve`、
+      `grc:contract:sign`、`grc:contract:archive`。
+servers:
+  - url: http://localhost:8080
+    description: 本地用户端网关
+tags:
+  - name: 合同主档
+  - name: 生命周期
+  - name: 履约里程碑
+  - name: 到期提醒
+  - name: 合同类型
+  - name: 条款库
+  - name: 合同模板
+  - name: 相对方
+  - name: 元数据
+
+paths:
+  /api/grc/contracts:
+    get:
+      tags: [合同主档]
+      summary: 合同列表
+      operationId: listContracts
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按合同编号或名称模糊匹配
+        - name: typeId
+          in: query
+          schema: { type: string }
+        - name: counterpartyId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ContractStatus' }
+        - name: ownerId
+          in: query
+          schema: { type: string }
+        - name: departmentId
+          in: query
+          schema: { type: string }
+        - name: expiringInDays
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 365 }
+          description: 仅返回指定天数内到期且处于已签署/履约中的合同
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 合同分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContractPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [合同主档]
+      summary: 新增合同（起草）
+      description: 未传 contractNo 时按年度与序号自动生成；创建后状态为 DRAFT 并发布 created.v1。
+      operationId: createContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateContractRequest' }
+      responses:
+        '200':
+          description: 新增的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}:
+    get:
+      tags: [合同主档]
+      summary: 合同详情
+      description: 返回合同主档、审批记录、签署记录、变更/补充、续签、履约里程碑与提醒。
+      operationId: getContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      responses:
+        '200':
+          description: 合同详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContractDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [合同主档]
+      summary: 修改合同
+      description: 仅 DRAFT 状态可修改；未传字段保持原值。
+      operationId: updateContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateContractRequest' }
+      responses:
+        '200':
+          description: 修改后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/submit:
+    post:
+      tags: [生命周期]
+      summary: 提交审批
+      description: DRAFT → PENDING_APPROVAL，并写入提交审批记录。
+      operationId: submitContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitRequest' }
+      responses:
+        '200':
+          description: 提交后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/approve:
+    post:
+      tags: [生命周期]
+      summary: 审批合同
+      description: PENDING_APPROVAL → APPROVED（同意）或 DRAFT（驳回）；同意时发布 approved.v1。
+      operationId: approveContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:approve
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalRequest' }
+      responses:
+        '200':
+          description: 审批后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/sign:
+    post:
+      tags: [生命周期]
+      summary: 签署合同
+      description: APPROVED → SIGNED；支持内部电子签署与线下扫描件元数据，发布 signed.v1。
+      operationId: signContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:sign
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignRequest' }
+      responses:
+        '200':
+          description: 签署后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/perform:
+    post:
+      tags: [生命周期]
+      summary: 开始履约
+      description: SIGNED → PERFORMING。
+      operationId: performContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      responses:
+        '200':
+          description: 履约中的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/changes:
+    post:
+      tags: [生命周期]
+      summary: 合同变更/补充
+      description: 仅已签署或履约中的合同可变更；amountDelta 计入合同金额，返回更新后的合同。
+      operationId: changeContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeRequest' }
+      responses:
+        '200':
+          description: 变更后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/renew:
+    post:
+      tags: [生命周期]
+      summary: 合同续签
+      description: 仅已签署或履约中的合同可续签；原合同置为 RENEWED，生成 DRAFT 新合同并继承相对方与负责人。
+      operationId: renewContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenewRequest' }
+      responses:
+        '200':
+          description: 续签生成的新合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/terminate:
+    post:
+      tags: [生命周期]
+      summary: 终止合同
+      description: APPROVED/SIGNED/PERFORMING → TERMINATED，发布 terminated.v1。
+      operationId: terminateContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TerminateRequest' }
+      responses:
+        '200':
+          description: 终止后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/archive:
+    post:
+      tags: [生命周期]
+      summary: 归档合同
+      description: SIGNED/PERFORMING/RENEWED/TERMINATED → ARCHIVED。
+      operationId: archiveContract
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:archive
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveRequest' }
+      responses:
+        '200':
+          description: 归档后的合同
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Contract' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/milestones:
+    get:
+      tags: [履约里程碑]
+      summary: 履约里程碑列表
+      operationId: listMilestones
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      responses:
+        '200':
+          description: 里程碑列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Milestone' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [履约里程碑]
+      summary: 新增履约里程碑
+      operationId: createMilestone
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MilestoneRequest' }
+      responses:
+        '200':
+          description: 新增的里程碑
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Milestone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/contracts/{contractId}/milestones/{milestoneId}:
+    put:
+      tags: [履约里程碑]
+      summary: 修改履约里程碑
+      operationId: updateMilestone
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+        - $ref: '#/components/parameters/MilestoneId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MilestoneRequest' }
+      responses:
+        '200':
+          description: 修改后的里程碑
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Milestone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/grc/contracts/{contractId}/milestones/{milestoneId}/complete:
+    post:
+      tags: [履约里程碑]
+      summary: 完成履约里程碑
+      operationId: completeMilestone
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ContractId'
+        - $ref: '#/components/parameters/MilestoneId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MilestoneCompleteRequest' }
+      responses:
+        '200':
+          description: 已完成的里程碑
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Milestone' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/reminders:
+    get:
+      tags: [到期提醒]
+      summary: 提醒列表
+      operationId: listReminders
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/ReminderType' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ReminderStatus' }
+        - name: contractId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 提醒列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Reminder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/grc/reminders/scan:
+    post:
+      tags: [到期提醒]
+      summary: 扫描到期与续签提醒
+      description: |
+        扫描指定天数内到期的已签署/履约中合同，按合同与到期日幂等生成续签提醒，
+        并发布 `fl.grc.contract.renewal.due.v1`；同时生成临近到期的履约里程碑提醒。
+      operationId: scanReminders
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReminderScanRequest' }
+      responses:
+        '200':
+          description: 扫描结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ReminderScanResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/grc/reminders/{reminderId}/read:
+    post:
+      tags: [到期提醒]
+      summary: 标记提醒已读
+      operationId: readReminder
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+      responses:
+        '200':
+          description: 已读提醒
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Reminder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/grc/types:
+    get:
+      tags: [合同类型]
+      summary: 合同类型列表
+      operationId: listContractTypes
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 类型列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ContractType' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [合同类型]
+      summary: 新增合同类型
+      operationId: createContractType
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractTypeRequest' }
+      responses:
+        '200':
+          description: 新增的类型
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContractType' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/types/{typeId}:
+    put:
+      tags: [合同类型]
+      summary: 修改合同类型
+      operationId: updateContractType
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/TypeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractTypeRequest' }
+      responses:
+        '200':
+          description: 修改后的类型
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContractType' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/clauses:
+    get:
+      tags: [条款库]
+      summary: 条款库列表
+      operationId: listClauses
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 条款列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Clause' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [条款库]
+      summary: 新增条款
+      operationId: createClause
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClauseRequest' }
+      responses:
+        '200':
+          description: 新增的条款
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Clause' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/clauses/{clauseId}:
+    put:
+      tags: [条款库]
+      summary: 修改条款
+      operationId: updateClause
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/ClauseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClauseRequest' }
+      responses:
+        '200':
+          description: 修改后的条款
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Clause' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/templates:
+    get:
+      tags: [合同模板]
+      summary: 合同模板列表
+      operationId: listTemplates
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: typeId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Template' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [合同模板]
+      summary: 新增合同模板
+      operationId: createTemplate
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateRequest' }
+      responses:
+        '200':
+          description: 新增的模板
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Template' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/templates/{templateId}:
+    get:
+      tags: [合同模板]
+      summary: 合同模板详情
+      operationId: getTemplate
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: 模板详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Template' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [合同模板]
+      summary: 修改合同模板
+      description: 传入 clauseIds 时整组替换模板条款。
+      operationId: updateTemplate
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateRequest' }
+      responses:
+        '200':
+          description: 修改后的模板
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Template' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/counterparties:
+    get:
+      tags: [相对方]
+      summary: 相对方列表
+      operationId: listCounterparties
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/CounterpartyType' }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 相对方列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Counterparty' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [相对方]
+      summary: 新增相对方
+      operationId: createCounterparty
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CounterpartyRequest' }
+      responses:
+        '200':
+          description: 新增的相对方
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Counterparty' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/counterparties/{counterpartyId}:
+    put:
+      tags: [相对方]
+      summary: 修改相对方
+      operationId: updateCounterparty
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:contract:write
+      parameters:
+        - $ref: '#/components/parameters/CounterpartyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CounterpartyRequest' }
+      responses:
+        '200':
+          description: 修改后的相对方
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Counterparty' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/grc/meta/options:
+    get:
+      tags: [元数据]
+      summary: 合同元数据
+      description: 返回类型、相对方、状态、枚举字典与币种，供前端表单下拉使用。
+      operationId: getGrcMetaOptions
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      responses:
+        '200':
+          description: 元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MetaOptions' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ContractId:
+      name: contractId
+      in: path
+      required: true
+      schema: { type: string }
+    MilestoneId:
+      name: milestoneId
+      in: path
+      required: true
+      schema: { type: string }
+    ReminderId:
+      name: reminderId
+      in: path
+      required: true
+      schema: { type: string }
+    TypeId:
+      name: typeId
+      in: path
+      required: true
+      schema: { type: string }
+    ClauseId:
+      name: clauseId
+      in: path
+      required: true
+      schema: { type: string }
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema: { type: string }
+    CounterpartyId:
+      name: counterpartyId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+    BadRequest:
+      description: 参数非法
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+    Conflict:
+      description: 状态机或唯一性冲突
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        code: { type: string, example: OK }
+        message: { type: string, example: success }
+        requestId: { type: string }
+        data: { nullable: true }
+
+    Option:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+
+    NamedRef:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+
+    ContractStatus:
+      type: string
+      enum: [DRAFT, PENDING_APPROVAL, APPROVED, SIGNED, PERFORMING, RENEWED, TERMINATED, ARCHIVED]
+
+    CounterpartyType:
+      type: string
+      enum: [CUSTOMER, SUPPLIER, OTHER]
+
+    ReminderType:
+      type: string
+      enum: [EXPIRY, RENEWAL, MILESTONE]
+
+    ReminderStatus:
+      type: string
+      enum: [PENDING, READ, DISMISSED]
+
+    ContractType:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: CTR-SALES }
+        name: { type: string, example: 销售合同 }
+        category: { type: string, enum: [SALES, PURCHASE, SERVICE, LEASE, OTHER] }
+        categoryLabel: { type: string }
+        defaultTermMonths: { type: integer }
+        description: { type: string }
+        status: { type: string }
+        sortOrder: { type: integer }
+
+    ContractTypeRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 64 }
+        category: { type: string, enum: [SALES, PURCHASE, SERVICE, LEASE, OTHER] }
+        defaultTermMonths: { type: integer, minimum: 1, maximum: 120 }
+        description: { type: string, maxLength: 500 }
+        status: { type: string, enum: [DRAFT, ACTIVE, DISABLED] }
+        sortOrder: { type: integer, minimum: 0, maximum: 9999 }
+
+    Clause:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: CLA-PAYMENT }
+        name: { type: string }
+        category: { type: string }
+        riskLevel: { type: string, enum: [LOW, MEDIUM, HIGH] }
+        riskLevelLabel: { type: string }
+        content: { type: string }
+        status: { type: string }
+
+    ClauseRequest:
+      type: object
+      required: [code, name, content]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 128 }
+        category:
+          type: string
+          enum: [PAYMENT, DELIVERY, LIABILITY, CONFIDENTIALITY, INTELLECTUAL_PROPERTY,
+                 TERMINATION, OTHER]
+        riskLevel: { type: string, enum: [LOW, MEDIUM, HIGH] }
+        content: { type: string, maxLength: 2000 }
+        status: { type: string, enum: [DRAFT, ACTIVE, DISABLED] }
+
+    Template:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        typeId: { type: string }
+        typeCode: { type: string }
+        typeName: { type: string }
+        version: { type: string }
+        status: { type: string }
+        content: { type: string }
+        remark: { type: string }
+        clauses:
+          type: array
+          items: { $ref: '#/components/schemas/Clause' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TemplateRequest:
+      type: object
+      required: [code, name, typeId]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 128 }
+        typeId: { type: string }
+        version: { type: string, maxLength: 16 }
+        status: { type: string, enum: [DRAFT, ACTIVE, DISABLED] }
+        content: { type: string, maxLength: 4000 }
+        remark: { type: string, maxLength: 500 }
+        clauseIds:
+          type: array
+          items: { type: string }
+
+    Counterparty:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: CP-CUST-001 }
+        name: { type: string }
+        type: { type: string, enum: [CUSTOMER, SUPPLIER, OTHER] }
+        typeLabel: { type: string }
+        creditCode: { type: string }
+        contact: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        status: { type: string }
+        remark: { type: string }
+        contractCount: { type: integer }
+
+    CounterpartyRequest:
+      type: object
+      required: [code, name, type]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 128 }
+        type: { type: string, enum: [CUSTOMER, SUPPLIER, OTHER] }
+        creditCode: { type: string, maxLength: 32 }
+        contact: { type: string, maxLength: 64 }
+        phone: { type: string, maxLength: 32 }
+        email: { type: string, maxLength: 128 }
+        address: { type: string, maxLength: 200 }
+        status: { type: string, enum: [DRAFT, ACTIVE, DISABLED] }
+        remark: { type: string, maxLength: 500 }
+
+    Contract:
+      type: object
+      properties:
+        id: { type: string }
+        contractNo: { type: string, example: FL-CT-2026-0001 }
+        name: { type: string }
+        typeId: { type: string }
+        typeCode: { type: string }
+        typeName: { type: string }
+        counterpartyId: { type: string }
+        counterpartyName: { type: string }
+        counterpartyType: { type: string }
+        counterpartyTypeLabel: { type: string }
+        amount: { type: number }
+        currency: { type: string, example: CNY }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        ownerId: { type: string }
+        ownerName: { type: string }
+        departmentId: { type: string }
+        departmentName: { type: string }
+        status: { $ref: '#/components/schemas/ContractStatus' }
+        statusLabel: { type: string }
+        previousContractId: { type: string, nullable: true }
+        signedAt: { type: string, format: date-time, nullable: true }
+        terminatedAt: { type: string, format: date-time, nullable: true }
+        archivedAt: { type: string, format: date-time, nullable: true }
+        remark: { type: string }
+        milestoneCount: { type: integer }
+        pendingMilestoneCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ContractPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Contract' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    CreateContractRequest:
+      type: object
+      required: [name, typeId, counterpartyId, startDate, endDate]
+      properties:
+        contractNo: { type: string, description: 留空自动生成 }
+        name: { type: string, maxLength: 128 }
+        typeId: { type: string }
+        counterpartyId: { type: string }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, default: CNY }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        ownerId: { type: string }
+        ownerName: { type: string }
+        departmentId: { type: string }
+        departmentName: { type: string }
+        remark: { type: string, maxLength: 500 }
+
+    UpdateContractRequest:
+      type: object
+      properties:
+        name: { type: string }
+        typeId: { type: string }
+        counterpartyId: { type: string }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        ownerId: { type: string }
+        ownerName: { type: string }
+        departmentId: { type: string }
+        departmentName: { type: string }
+        remark: { type: string }
+
+    SubmitRequest:
+      type: object
+      properties:
+        comment: { type: string, maxLength: 500 }
+
+    ApprovalRequest:
+      type: object
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT], default: APPROVE }
+        comment: { type: string, maxLength: 500 }
+
+    ApprovalRecord:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        action: { type: string }
+        decision: { type: string, nullable: true }
+        approverId: { type: string }
+        approverName: { type: string }
+        comment: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    SignRequest:
+      type: object
+      properties:
+        signType: { type: string, enum: [INTERNAL, SCAN], default: INTERNAL }
+        signerId: { type: string }
+        signerName: { type: string }
+        signedAt: { type: string, format: date-time, description: 留空取当前时间 }
+        fileName: { type: string, description: 线下扫描件文件名，SCAN 时至少提供 fileName 或 fileRef }
+        fileRef: { type: string }
+        fileHash: { type: string }
+        remark: { type: string }
+
+    SignatureRecord:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        signType: { type: string, enum: [INTERNAL, SCAN] }
+        signTypeLabel: { type: string }
+        signerId: { type: string }
+        signerName: { type: string }
+        signedAt: { type: string, format: date-time }
+        fileName: { type: string }
+        fileRef: { type: string }
+        fileHash: { type: string }
+        remark: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    ChangeRequest:
+      type: object
+      required: [title]
+      properties:
+        changeType: { type: string, enum: [CHANGE, SUPPLEMENT], default: CHANGE }
+        title: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 1000 }
+        amountDelta: { type: number }
+        effectiveDate: { type: string, format: date }
+        remark: { type: string }
+
+    ChangeRecord:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        changeNo: { type: string, example: BG-2026-001 }
+        changeType: { type: string }
+        changeTypeLabel: { type: string }
+        title: { type: string }
+        description: { type: string }
+        amountDelta: { type: number }
+        effectiveDate: { type: string, format: date }
+        status: { type: string }
+        operator: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    RenewRequest:
+      type: object
+      properties:
+        newStartDate: { type: string, format: date, description: 默认原合同结束日次日 }
+        newEndDate: { type: string, format: date, description: 默认按类型默认期限推算 }
+        amount: { type: number, minimum: 0 }
+        remark: { type: string, maxLength: 500 }
+
+    RenewalRecord:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        newContractId: { type: string }
+        renewalNo: { type: string, example: XQ-2026-001 }
+        oldEndDate: { type: string, format: date }
+        newStartDate: { type: string, format: date }
+        newEndDate: { type: string, format: date }
+        amount: { type: number }
+        remark: { type: string }
+        operator: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    TerminateRequest:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 500 }
+        terminatedAt: { type: string, format: date-time, description: 留空取当前时间 }
+
+    ArchiveRequest:
+      type: object
+      properties:
+        remark: { type: string, maxLength: 500 }
+
+    ContractDetail:
+      type: object
+      properties:
+        contract: { $ref: '#/components/schemas/Contract' }
+        approvals:
+          type: array
+          items: { $ref: '#/components/schemas/ApprovalRecord' }
+        signatures:
+          type: array
+          items: { $ref: '#/components/schemas/SignatureRecord' }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/ChangeRecord' }
+        renewals:
+          type: array
+          items: { $ref: '#/components/schemas/RenewalRecord' }
+        milestones:
+          type: array
+          items: { $ref: '#/components/schemas/Milestone' }
+        reminders:
+          type: array
+          items: { $ref: '#/components/schemas/Reminder' }
+
+    Milestone:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        name: { type: string }
+        sequence: { type: integer }
+        dueDate: { type: string, format: date }
+        status: { type: string, enum: [PENDING, DONE, OVERDUE] }
+        statusLabel: { type: string }
+        owner: { type: string }
+        amount: { type: number }
+        completedAt: { type: string, format: date-time, nullable: true }
+        remark: { type: string }
+
+    MilestoneRequest:
+      type: object
+      required: [name, dueDate]
+      properties:
+        name: { type: string, maxLength: 128 }
+        sequence: { type: integer, minimum: 1, maximum: 9999 }
+        dueDate: { type: string, format: date }
+        owner: { type: string, maxLength: 64 }
+        amount: { type: number }
+        remark: { type: string, maxLength: 500 }
+
+    MilestoneCompleteRequest:
+      type: object
+      properties:
+        completedAt: { type: string, format: date-time }
+        remark: { type: string, maxLength: 500 }
+
+    Reminder:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        contractNo: { type: string }
+        contractName: { type: string }
+        reminderType: { $ref: '#/components/schemas/ReminderType' }
+        reminderTypeLabel: { type: string }
+        dueDate: { type: string, format: date }
+        remindAt: { type: string, format: date }
+        status: { $ref: '#/components/schemas/ReminderStatus' }
+        statusLabel: { type: string }
+        message: { type: string }
+        eventId: { type: string, nullable: true, description: renewal.due 事件 ID }
+        createdAt: { type: string, format: date-time }
+
+    ReminderScanRequest:
+      type: object
+      properties:
+        withinDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
+
+    ReminderScanResult:
+      type: object
+      properties:
+        withinDays: { type: integer }
+        contractCount: { type: integer, description: 扫描范围内到期合同数 }
+        generated: { type: integer, description: 本次新生成提醒数 }
+        reminders:
+          type: array
+          items: { $ref: '#/components/schemas/Reminder' }
+
+    MetaOptions:
+      type: object
+      properties:
+        types:
+          type: array
+          items: { $ref: '#/components/schemas/ContractType' }
+        counterparties:
+          type: array
+          items: { $ref: '#/components/schemas/Counterparty' }
+        contractStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        typeCategories:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        counterpartyTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        changeTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        signTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        milestoneStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        reminderTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        reminderStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        riskLevels:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        currencies:
+          type: array
+          items: { type: string }

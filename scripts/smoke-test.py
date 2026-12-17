@@ -15,6 +15,7 @@ WORKBENCH = 'http://localhost:8086'
 HCM_HEALTH = os.environ.get('FL_HCM_HEALTH_URL', 'http://localhost:8087')
 FIN_HEALTH = os.environ.get('FL_FIN_HEALTH_URL', 'http://localhost:8088')
 EAM_HEALTH = os.environ.get('FL_EAM_HEALTH_URL', 'http://localhost:8089')
+GRC_HEALTH = os.environ.get('FL_GRC_HEALTH_URL', 'http://localhost:8091')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -79,6 +80,7 @@ def main():
     health_urls.append(HCM_HEALTH)
     health_urls.append(FIN_HEALTH)
     health_urls.append(EAM_HEALTH)
+    health_urls.append(GRC_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -185,6 +187,12 @@ def main():
           asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'
           and asset_app.get('entryPath') == '/apps/eam',
           str(asset_app))
+    contract_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-ctr'), {})
+    check('合同应用已上线并返回 /apps/grc',
+          contract_app.get('name') == '合同全生命周期'
+          and contract_app.get('availability') == 'READY'
+          and contract_app.get('entryPath') == '/apps/grc',
+          str(contract_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',
@@ -502,12 +510,105 @@ def main():
           and payload['data']['items'][0]['disposeType'] == 'SCRAP',
           f'status={status} body={payload}')
 
+    print('== 合同全生命周期（FL-GRC-01）主链 ==')
+    status, _ = call('GET', f'{USER}/api/grc/contracts', tenant_token)
+    check('员工无合同权限返回 403', status == 403, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/grc/meta/options', manager_token)
+    grc_meta = payload.get('data', {})
+    check('合同元数据', status == 200
+          and len(grc_meta.get('types', [])) >= 5
+          and len(grc_meta.get('counterparties', [])) >= 5,
+          f'status={status} types={len(grc_meta.get("types", []))}')
+
+    status, payload = call('GET', f'{USER}/api/grc/contracts', manager_token)
+    check('合同种子 10 份', status == 200
+          and payload.get('data', {}).get('total') == 10,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    grc_type = grc_meta['types'][0]
+    grc_cp = grc_meta['counterparties'][0]
+    status, payload = call('POST', f'{USER}/api/grc/contracts', manager_token, {
+        'name': '冒烟测试合同全生命周期', 'typeId': grc_type['id'],
+        'counterpartyId': grc_cp['id'], 'amount': 100000, 'currency': 'CNY',
+        'startDate': '2027-01-01', 'endDate': '2027-12-31',
+        'departmentId': 'dept_demo_rd', 'departmentName': '研发中心',
+    })
+    check('起草合同', status == 200 and payload.get('data', {}).get('status') == 'DRAFT',
+          f'status={status} body={payload}')
+    grc_contract_id = payload['data']['id']
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{grc_contract_id}/submit',
+                           manager_token, {'comment': '冒烟提交'})
+    check('提交合同审批', status == 200
+          and payload.get('data', {}).get('status') == 'PENDING_APPROVAL',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{grc_contract_id}/approve',
+                           manager_token, {'decision': 'APPROVE', 'comment': '冒烟审批'})
+    check('合同审批通过', status == 200
+          and payload.get('data', {}).get('status') == 'APPROVED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{grc_contract_id}/sign',
+                           manager_token, {'signType': 'INTERNAL', 'signerName': '租户管理员'})
+    check('合同签署', status == 200 and payload.get('data', {}).get('status') == 'SIGNED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{grc_contract_id}/renew',
+                           manager_token, {
+                               'newStartDate': '2028-01-01', 'newEndDate': '2028-12-31',
+                               'amount': 120000, 'remark': '冒烟续签',
+                           })
+    renewed_contract = payload.get('data', {})
+    check('合同续签生成新合同', status == 200
+          and renewed_contract.get('status') == 'DRAFT'
+          and renewed_contract.get('previousContractId') == grc_contract_id,
+          f'status={status} body={payload}')
+    renewed_id = renewed_contract.get('id')
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{renewed_id}/submit',
+                           manager_token, {'comment': '续签合同提交'})
+    check('续签合同提交审批', status == 200
+          and payload.get('data', {}).get('status') == 'PENDING_APPROVAL',
+          f'status={status} body={payload}')
+    status, _ = call('POST', f'{USER}/api/grc/contracts/{renewed_id}/approve',
+                     manager_token, {'decision': 'APPROVE'})
+    check('续签合同审批通过', status == 200, f'status={status}')
+    status, _ = call('POST', f'{USER}/api/grc/contracts/{renewed_id}/sign',
+                     manager_token, {'signType': 'INTERNAL', 'signerName': '租户管理员'})
+    check('续签合同签署', status == 200, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/grc/contracts/{renewed_id}/terminate',
+                           manager_token, {'reason': '冒烟终止'})
+    check('合同终止', status == 200
+          and payload.get('data', {}).get('status') == 'TERMINATED',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/grc/contracts/{grc_contract_id}', manager_token)
+    grc_detail = payload.get('data', {})
+    check('原合同已续签并留痕', status == 200
+          and grc_detail.get('contract', {}).get('status') == 'RENEWED'
+          and len(grc_detail.get('renewals', [])) >= 1,
+          f'status={status} detail={grc_detail.get("contract", {})}')
+
+    status, payload = call('POST', f'{USER}/api/grc/reminders/scan', manager_token,
+                           {'withinDays': 30})
+    check('到期续签提醒扫描', status == 200
+          and payload.get('data', {}).get('withinDays') == 30,
+          f'status={status} body={payload}')
+
     print('== 租户隔离 ==')
     lisi = login('lisi', 'User@12345')
     second = switch_tenant(lisi, 'tnt_second')
     status, payload = call('GET', f'{USER}/api/expense/reports', second['token'])
     check('第二租户仅见自己的 2 条数据', status == 200 and len(payload['data']) == 2,
           f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('GET', f'{USER}/api/grc/contracts', second['token'])
+    check('第二租户合同数据隔离', status == 200
+          and payload.get('data', {}).get('total') == 0,
+          f'status={status} total={payload.get("data", {}).get("total")}')
 
     status, payload = call('GET', f'{USER}/api/expense/employee/me', second['token'])
     check('第二租户员工组织投影隔离且可提交', status == 200

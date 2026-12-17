@@ -57,6 +57,11 @@
 | --- | --- | --- | --- |
 | `fl.audit.event` | v1 | IAM / 租户 / 费用域 | 审计事件，`payload` 与审计中心 `AuditEvent` 一致 |
 | `fl.expense.report.submitted` | v1 | `fl-biz-expense` | 报销单提交领域事件 |
+| `fl.grc.contract.created` | v1 | `fl-biz-grc` | 合同起草完成事件 |
+| `fl.grc.contract.approved` | v1 | `fl-biz-grc` | 合同审批通过事件 |
+| `fl.grc.contract.signed` | v1 | `fl-biz-grc` | 合同签署完成事件 |
+| `fl.grc.contract.renewal.due` | v1 | `fl-biz-grc` | 合同即将到期/续签提醒事件 |
+| `fl.grc.contract.terminated` | v1 | `fl-biz-grc` | 合同终止事件 |
 
 ## 5. 变更流程
 
