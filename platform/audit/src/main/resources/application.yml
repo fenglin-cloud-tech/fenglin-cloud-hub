@@ -10,10 +10,13 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   sql:
     init:
-      mode: always
-      encoding: UTF-8
+      mode: never
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -24,16 +27,31 @@ management:
       exposure:
         include: health,info
 
+fl:
+  # 审计服务自身不再向下游投递审计，避免回环；Outbox 基础设施保留供后续消费端使用。
+  audit:
+    base-url: ""
+  events:
+    transport: ${FL_EVENTS_TRANSPORT:logging}
+    relay:
+      source: fl-mid-audit
+    kafka:
+      bootstrap-servers: ${FL_KAFKA_BOOTSTRAP:localhost:9092}
+
 ---
 spring:
   config:
     activate:
-      on-profile: docker
+      on-profile: postgres
   datasource:
-    url: jdbc:postgresql://${FL_DB_HOST:postgres}:5432/fl_audit
+    url: jdbc:postgresql://${FL_DB_HOST:localhost}:${FL_DB_PORT:5432}/fl_audit
     driver-class-name: org.postgresql.Driver
     username: ${FL_DB_USER:fenglin}
     password: ${FL_DB_PASSWORD:fenglin_p0}
-  sql:
-    init:
-      mode: never
+  flyway:
+    locations: classpath:db/migration,classpath:db/postgresql
+
+fl:
+  tenancy:
+    rls:
+      enabled: ${FL_RLS_ENABLED:true}

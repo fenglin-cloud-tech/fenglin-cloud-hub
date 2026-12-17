@@ -40,6 +40,23 @@
       <artifactId>fl-common</artifactId>
     </dependency>
     <dependency>
+      <groupId>com.fenglin.cloud</groupId>
+      <artifactId>fl-rls</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fenglin.cloud</groupId>
+      <artifactId>fl-eventbus</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>

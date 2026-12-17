@@ -20,6 +20,8 @@
 
   <modules>
     <module>platform/common</module>
+    <module>platform/rls</module>
+    <module>platform/eventbus</module>
     <module>platform/gateway</module>
     <module>platform/iam</module>
     <module>platform/tenant</module>
@@ -46,6 +48,16 @@
       <dependency>
         <groupId>com.fenglin.cloud</groupId>
         <artifactId>fl-common</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.fenglin.cloud</groupId>
+        <artifactId>fl-rls</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.fenglin.cloud</groupId>
+        <artifactId>fl-eventbus</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

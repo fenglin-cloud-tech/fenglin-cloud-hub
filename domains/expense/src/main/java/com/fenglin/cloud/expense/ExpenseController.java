@@ -6,7 +6,9 @@ import com.fenglin.cloud.common.audit.AuditClient;
 import com.fenglin.cloud.common.audit.AuditEvent;
 import com.fenglin.cloud.common.security.RequirePermission;
 import com.fenglin.cloud.common.tenant.TenantContext;
+import com.fenglin.cloud.event.DomainEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,6 +19,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -27,12 +30,17 @@ import java.util.concurrent.ThreadLocalRandom;
 @RestController
 public class ExpenseController {
 
+    private static final String REPORT_SUBMITTED_TOPIC = "fl.expense.report.submitted";
+
     private final JdbcTemplate jdbc;
     private final AuditClient auditClient;
+    private final DomainEventPublisher domainEventPublisher;
 
-    public ExpenseController(JdbcTemplate jdbc, AuditClient auditClient) {
+    public ExpenseController(JdbcTemplate jdbc, AuditClient auditClient,
+                             DomainEventPublisher domainEventPublisher) {
         this.jdbc = jdbc;
         this.auditClient = auditClient;
+        this.domainEventPublisher = domainEventPublisher;
     }
 
     @GetMapping("/api/expense/meta")
@@ -64,6 +72,7 @@ public class ExpenseController {
 
     @PostMapping("/api/expense/reports")
     @RequirePermission({"expense.report.submit"})
+    @Transactional
     public ApiResponse<ReportView> submit(@RequestBody SubmitRequest request) {
         if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw ApiException.badRequest("金额必须大于 0");
@@ -89,6 +98,19 @@ public class ExpenseController {
                 TenantContext.clientId(), "EXPENSE_REPORT_SUBMIT", "expense_report", id,
                 "SUCCESS", "提交报销单 " + reportNo + "，金额 " + request.amount(), null, null,
                 Instant.now()));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("reportId", id);
+        payload.put("reportNo", reportNo);
+        payload.put("tenantId", tenantId);
+        payload.put("applicant", applicant);
+        payload.put("amount", request.amount());
+        payload.put("currency", request.currency() == null ? "CNY" : request.currency());
+        payload.put("category", request.category());
+        payload.put("status", "PENDING");
+        payload.put("submittedAt", now.toInstant().toString());
+        domainEventPublisher.publish(REPORT_SUBMITTED_TOPIC, REPORT_SUBMITTED_TOPIC, payload);
+
         return ApiResponse.ok(new ReportView(id, reportNo, applicant, request.amount(),
                 request.currency() == null ? "CNY" : request.currency(),
                 request.category(), "PENDING", now.toInstant().toString()));

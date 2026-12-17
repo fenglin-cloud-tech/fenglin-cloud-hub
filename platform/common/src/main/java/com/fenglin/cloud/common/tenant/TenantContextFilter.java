@@ -20,7 +20,12 @@ import java.util.stream.Collectors;
  */
 public class TenantContextFilter extends OncePerRequestFilter {
 
-    private static final Set<String> OPEN_PREFIXES = Set.of("/actuator", "/api/auth/login");
+    private static final Set<String> OPEN_PREFIXES = Set.of(
+            "/actuator",
+            "/api/auth/login",
+            "/api/auth/mfa/verify",
+            "/api/auth/mfa/enroll",
+            "/api/auth/mfa/activate");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,

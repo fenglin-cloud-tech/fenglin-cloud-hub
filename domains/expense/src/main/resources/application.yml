@@ -10,10 +10,13 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   sql:
     init:
-      mode: always
-      encoding: UTF-8
+      mode: never
 
 management:
   endpoints:
@@ -24,17 +27,27 @@ management:
 fl:
   audit:
     base-url: ${FL_AUDIT_URI:http://localhost:8084}
+  events:
+    transport: ${FL_EVENTS_TRANSPORT:logging}
+    relay:
+      source: fl-biz-expense
+    kafka:
+      bootstrap-servers: ${FL_KAFKA_BOOTSTRAP:localhost:9092}
 
 ---
 spring:
   config:
     activate:
-      on-profile: docker
+      on-profile: postgres
   datasource:
-    url: jdbc:postgresql://${FL_DB_HOST:postgres}:5432/fl_expense
+    url: jdbc:postgresql://${FL_DB_HOST:localhost}:${FL_DB_PORT:5432}/fl_expense
     driver-class-name: org.postgresql.Driver
     username: ${FL_DB_USER:fenglin}
     password: ${FL_DB_PASSWORD:fenglin_p0}
-  sql:
-    init:
-      mode: never
+  flyway:
+    locations: classpath:db/migration,classpath:db/postgresql
+
+fl:
+  tenancy:
+    rls:
+      enabled: ${FL_RLS_ENABLED:true}

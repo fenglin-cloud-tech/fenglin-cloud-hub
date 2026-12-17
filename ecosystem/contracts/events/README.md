@@ -1,0 +1,65 @@
+# 事件契约（Event Contracts）
+
+本目录定义丰麟云枢跨服务事件的公共信封与业务负载契约，是后端服务、数据平台与开放 API 消费者之间的稳定接口。
+
+## 1. 命名与版本
+
+| 项 | 规则 | 示例 |
+| --- | --- | --- |
+| topic | `fl.<域>.<聚合>.<动作>`，小写点分 | `fl.expense.report.submitted` |
+| eventType | 与 topic 同名，语义化过去式 | `fl.expense.report.submitted` |
+| schemaVersion | 破坏性变更时 +1，旧版本至少保留一个大版本 | `1` |
+| 文件名 | `<topic>.v<版本>.schema.json` | `fl.expense.report.submitted.v1.schema.json` |
+
+兼容性规则：
+
+- 只允许新增可选字段，不得删除、重命名或改变既有字段类型/含义；破坏性变更必须发布新版本 topic。
+- 金额统一 `DECIMAL(20,4)`，JSON 中为字符串或数字（消费端按 decimal 解析，禁止用浮点累加）。
+- 时间统一 ISO-8601 UTC（`2026-12-17T00:00:00Z`）。
+
+## 2. 信封结构
+
+所有事件统一包裹在 `event-envelope.schema.json` 定义的信封中，公共字段由平台填充：
+
+```json
+{
+  "eventId": "evt_5f1c2a9b8d7e4c6a1b23",
+  "eventType": "fl.expense.report.submitted",
+  "schemaVersion": 1,
+  "source": "fl-biz-expense",
+  "tenantId": "tnt_demo",
+  "actorId": "u_zhangsan",
+  "actorName": "张三",
+  "clientId": "fl-work",
+  "requestId": "b4f17812-fc2a-4a50-a2ba-890080b1ad51",
+  "occurredAt": "2026-12-17T02:03:04Z",
+  "payload": { }
+}
+```
+
+- `eventId` 为幂等键：消费端按 `(consumer, eventId)` 去重，重复投递不得产生副作用。
+- `tenantId` 为租户路由与 RLS 依据；平台级事件可为 `null`。
+- `requestId` 串联网关、服务日志与审计。
+
+## 3. 投递语义
+
+| 环节 | 机制 |
+| --- | --- |
+| 生产 | 业务写入与 `outbox_event` 同库同事务提交（事务性 Outbox） |
+| 投递 | 提交后内联尽力投递 + 定时轮询补偿；失败按指数退避重试 |
+| 传输 | `logging`（本地内存/日志）或 `kafka`（幂等生产者，acks=all） |
+| 消费 | 至少一次投递，消费端必须实现幂等（`consumed_event` 去重） |
+| 死信 | 超过最大重试次数置为 `DEAD`，保留原负载供人工重放 |
+
+## 4. 现有事件
+
+| topic | 版本 | 生产者 | 说明 |
+| --- | --- | --- | --- |
+| `fl.audit.event` | v1 | IAM / 租户 / 费用域 | 审计事件，`payload` 与审计中心 `AuditEvent` 一致 |
+| `fl.expense.report.submitted` | v1 | `fl-biz-expense` | 报销单提交领域事件 |
+
+## 5. 变更流程
+
+1. 修改本目录 schema 并发起评审（平台架构师 + 消费方）。
+2. 破坏性变更新建 `<topic>.v2.schema.json`，生产端双写过渡。
+3. 同步更新 README 的能力清单与 ADR。

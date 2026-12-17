@@ -45,7 +45,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
 
         if ("OPTIONS".equalsIgnoreCase(exchange.getRequest().getMethod().name())
                 || path.startsWith("/actuator")
-                || path.equals("/api/auth/login")) {
+                || path.equals("/api/auth/login")
+                || path.equals("/api/auth/mfa/verify")
+                || path.equals("/api/auth/mfa/enroll")
+                || path.equals("/api/auth/mfa/activate")) {
             return chain.filter(sanitized);
         }
 

@@ -55,6 +55,36 @@ public class JwtService {
                 stringList(payload.get("perms")));
     }
 
+    /**
+     * 签发 MFA 挑战令牌：只用于完成二次认证 / 绑定，不能访问业务接口。
+     */
+    public String issueMfaChallenge(String userId, String userName, String clientId,
+                                    long challengeTtlSeconds) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(userId)
+                .claim("name", userName)
+                .claim("cid", clientId)
+                .claim("scope", "mfa")
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(challengeTtlSeconds)))
+                .signWith(key)
+                .compact();
+    }
+
+    public MfaChallenge parseMfaChallenge(String token) {
+        Claims payload = Jwts.parser().verifyWith(key).build()
+                .parseSignedClaims(token).getPayload();
+        if (!"mfa".equals(payload.get("scope", String.class))) {
+            throw new IllegalArgumentException("不是 MFA 挑战令牌");
+        }
+        return new MfaChallenge(payload.getSubject(), payload.get("name", String.class),
+                payload.get("cid", String.class));
+    }
+
+    public record MfaChallenge(String userId, String userName, String clientId) {
+    }
+
     private static List<String> stringList(Object value) {
         if (value instanceof List<?> list) {
             return list.stream().map(String::valueOf).toList();

@@ -56,6 +56,10 @@ management:
 fl:
   gateway:
     mode: user
+    rate-limit:
+      enabled: ${FL_RATE_LIMIT_ENABLED:false}
+      capacity: ${FL_RATE_LIMIT_CAPACITY:120}
+      refill-per-second: ${FL_RATE_LIMIT_REFILL:20}
   jwt:
     secret: ${FL_JWT_SECRET:fenglin-cloud-hub-p0-dev-secret-change-me-0123456789}
     ttl-seconds: ${FL_JWT_TTL_SECONDS:1800}
