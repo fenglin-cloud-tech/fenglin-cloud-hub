@@ -49,6 +49,10 @@ spring:
           uri: ${FL_FIN_URI:http://localhost:8088}
           predicates:
             - Path=/api/fin/**
+        - id: eam
+          uri: ${FL_EAM_URI:http://localhost:8089}
+          predicates:
+            - Path=/api/eam/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

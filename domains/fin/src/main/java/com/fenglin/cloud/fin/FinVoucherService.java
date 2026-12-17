@@ -394,6 +394,87 @@ public class FinVoucherService {
     }
 
     /**
+     * 固定资产折旧计提凭证：按费用科目汇总借方、累计折旧科目贷方，直接记账。
+     *
+     * <p>来源固定为 {@code EAM_DEPRECIATION}、来源单号取折旧批次 ID，
+     * 由唯一索引 {@code uk_fin_voucher_source} 保证同一批次只生成一张凭证，
+     * 重复事件投递返回已有凭证。</p>
+     */
+    @Transactional
+    public Voucher createDepreciationVoucher(String tenantId, String runId, String periodNo,
+                                             String currency, List<DepreciationEntry> entries,
+                                             LocalDate businessDate) {
+        Optional<Voucher> existing = findBySource(tenantId, "EAM_DEPRECIATION", runId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        if (entries == null || entries.isEmpty()) {
+            throw ApiException.unprocessable("折旧计提批次没有可入账的明细");
+        }
+        Map<String, BigDecimal> expenseAmounts = new LinkedHashMap<>();
+        String accumulatedCode = null;
+        BigDecimal total = FinSupport.ZERO;
+        for (DepreciationEntry entry : entries) {
+            BigDecimal amount = FinSupport.money(entry.amount());
+            if (amount.signum() <= 0) {
+                continue;
+            }
+            String expenseCode = entry.expenseAccountCode() == null
+                    || entry.expenseAccountCode().isBlank()
+                    ? "660206" : entry.expenseAccountCode().trim();
+            expenseAmounts.merge(expenseCode, amount, FinSupport::sum);
+            if (accumulatedCode == null && entry.accumulatedAccountCode() != null
+                    && !entry.accumulatedAccountCode().isBlank()) {
+                accumulatedCode = entry.accumulatedAccountCode().trim();
+            }
+            total = FinSupport.sum(total, amount);
+        }
+        if (total.signum() <= 0) {
+            throw ApiException.unprocessable("折旧计提金额必须大于 0，无法生成凭证");
+        }
+        String accumulated = accumulatedCode == null ? "1602" : accumulatedCode;
+        String summary = "固定资产折旧计提 " + periodNo;
+        List<LineRow> lines = new ArrayList<>();
+        for (Map.Entry<String, BigDecimal> entry : expenseAmounts.entrySet()) {
+            FinAccountService.AccountRow account = accountService.requirePostableAccount(
+                    tenantId, null, entry.getKey());
+            lines.add(new LineRow(FinSupport.id("vln"), account.id(), account.code(),
+                    account.name(), summary, entry.getValue(), FinSupport.ZERO, null, null, null,
+                    null));
+        }
+        FinAccountService.AccountRow accumulatedAccount = accountService.requirePostableAccount(
+                tenantId, null, accumulated);
+        lines.add(new LineRow(FinSupport.id("vln"), accumulatedAccount.id(),
+                accumulatedAccount.code(), accumulatedAccount.name(), summary, FinSupport.ZERO,
+                total, null, null, null, null));
+        FinCalendar.PostingPeriod posting = calendar.resolveForEvent(tenantId, businessDate);
+        String memo = "来源固定资产折旧批次 " + runId + "，期间 " + periodNo
+                + (posting.adjusted() ? "；跨期：原期间 " + posting.original().periodNo()
+                + " 已关账，按期间规则记入 " + posting.period().periodNo() : "");
+        String id = FinSupport.id("vch");
+        Timestamp now = Timestamp.from(Instant.now());
+        try {
+            insertVoucher(tenantId, id, posting.period(), businessDate, "EAM_DEPRECIATION", runId,
+                    summary, memo, currency(currency), new ValidatedLines(lines, total, total),
+                    "POSTED", FinSupport.SYSTEM_ACTOR, "折旧自动计提", FinSupport.SYSTEM_ACTOR,
+                    "系统自动审核", now, FinSupport.SYSTEM_ACTOR, "系统自动记账", null,
+                    posting.adjusted(), null, now);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            return findBySource(tenantId, "EAM_DEPRECIATION", runId)
+                    .orElseThrow(() -> ApiException.conflict("折旧凭证生成冲突，请重试"));
+        }
+        VoucherRow row = requireRow(tenantId, id);
+        publishPosted(tenantId, row);
+        audit(tenantId, "FIN_VOUCHER_CREATE", id, "固定资产折旧计提生成凭证 " + row.voucherNo()
+                + "，批次=" + runId + "，金额=" + total);
+        return detail(id);
+    }
+
+    record DepreciationEntry(String expenseAccountCode, String accumulatedAccountCode,
+                             BigDecimal amount) {
+    }
+
+    /**
      * 期末结转损益：系统生成的已记账凭证，按科目净额结转至本年利润。
      */
     @Transactional

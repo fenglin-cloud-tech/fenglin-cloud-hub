@@ -49,6 +49,9 @@ class AttSummaryCloseTest {
         assertEquals(2.0, zhang.path("leaveDays").asDouble(), 0.001);
         assertEquals(4.0, zhang.path("overtimeHours").asDouble(), 0.001);
         assertEquals(1, zhang.path("lateCount").asInt());
+        // 缺勤按「截至当天的应出勤 − 已出勤 − 请假」计算，随自然日推进而变化，
+        // 故与月结前的同一口径快照比对，验证月结前后统计一致而非固定常量。
+        double openAbsentDays = open.path("data").path("totals").path("absentDays").asDouble();
 
         mockMvc.perform(as(post("/api/hcm/attendance/summary/2026-12/close"), "tnt_demo",
                         "u_hradmin", "HR_ADMIN", "att:read", "att:summary:close")
@@ -62,7 +65,7 @@ class AttSummaryCloseTest {
                 .andExpect(jsonPath("$.data.totals.overtimeHours").value(4.0))
                 .andExpect(jsonPath("$.data.totals.lateCount").value(2))
                 .andExpect(jsonPath("$.data.totals.earlyCount").value(1))
-                .andExpect(jsonPath("$.data.totals.absentDays").value(121.0));
+                .andExpect(jsonPath("$.data.totals.absentDays").value(openAbsentDays));
 
         assertEquals(1, monthClosedEvents("2026-12"));
 
