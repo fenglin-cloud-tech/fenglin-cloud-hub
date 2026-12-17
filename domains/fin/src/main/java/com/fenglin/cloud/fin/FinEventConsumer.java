@@ -15,9 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -67,11 +70,21 @@ public class FinEventConsumer {
         if (FinTopics.EXPENSE_REPORT_APPROVED.equals(eventType)) {
             handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
                     payload -> generated.set(applyExpenseApproved(tenantId, envelope, payload)));
+        } else if (FinTopics.EAM_DEPRECIATION_RUN.equals(eventType)) {
+            handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
+                    payload -> generated.set(applyDepreciationRun(tenantId, envelope, payload)));
         } else {
             log.debug("忽略财务会计不关心的事件：{}", eventType);
         }
 
         Voucher voucher = generated.get();
+        if (voucher == null && FinTopics.EAM_DEPRECIATION_RUN.equals(eventType)) {
+            Object runId = envelope.payload() == null ? null : envelope.payload().get("runId");
+            if (runId != null && !String.valueOf(runId).isBlank()) {
+                voucher = voucherService.findBySource(tenantId, "EAM_DEPRECIATION",
+                        String.valueOf(runId)).orElse(null);
+            }
+        }
         if (voucher == null) {
             Object reportId = envelope.payload() == null
                     ? null : envelope.payload().get("reportId");
@@ -111,6 +124,46 @@ public class FinEventConsumer {
         LocalDate businessDate = businessDate(payload, envelope);
         return voucherService.createExpenseVoucher(tenantId, reportId, reportNo, applicant,
                 amount, currency, category, businessDate);
+    }
+
+    /**
+     * 固定资产月度折旧事件：按折旧批次幂等生成折旧凭证（借费用科目、贷累计折旧）。
+     */
+    private Voucher applyDepreciationRun(String tenantId, EventEnvelope envelope,
+                                         Map<String, Object> payload) {
+        String runId = FinSupport.text(payload == null ? null : payload.get("runId"));
+        if (runId.isBlank()) {
+            throw new IllegalArgumentException("折旧计提事件缺少 runId");
+        }
+        String payloadTenant = FinSupport.nullableText(payload.get("tenantId"));
+        if (payloadTenant != null && !payloadTenant.equals(tenantId)) {
+            throw ApiException.badRequest("折旧计提事件租户与投递租户不一致，已拒绝消费");
+        }
+        String period = FinSupport.nullableText(payload.get("period"));
+        if (period == null) {
+            throw new IllegalArgumentException("折旧计提事件缺少 period");
+        }
+        LocalDate businessDate;
+        try {
+            businessDate = YearMonth.parse(period).atEndOfMonth();
+        } catch (DateTimeParseException ex) {
+            throw ApiException.badRequest("折旧计提事件的期间格式非 yyyy-MM：" + period);
+        }
+        List<FinVoucherService.DepreciationEntry> entries = new ArrayList<>();
+        Object lineValue = payload.get("lines");
+        if (lineValue instanceof List<?> lines) {
+            for (Object item : lines) {
+                if (!(item instanceof Map<?, ?> line)) {
+                    continue;
+                }
+                entries.add(new FinVoucherService.DepreciationEntry(
+                        FinSupport.nullableText(line.get("expenseAccountCode")),
+                        FinSupport.nullableText(line.get("accumulatedAccountCode")),
+                        FinSupport.decimal(line.get("amount"), "折旧金额")));
+            }
+        }
+        return voucherService.createDepreciationVoucher(tenantId, runId, period,
+                FinSupport.nullableText(payload.get("currency")), entries, businessDate);
     }
 
     private LocalDate businessDate(Map<String, Object> payload, EventEnvelope envelope) {

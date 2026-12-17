@@ -35,8 +35,8 @@ class WorkbenchAppTest {
     void catalogReturnsSubscribedAndAvailableApps() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(10))
-                .andExpect(jsonPath("$.data.availableCount").value(3))
+                .andExpect(jsonPath("$.data.subscribedCount").value(11))
+                .andExpect(jsonPath("$.data.availableCount").value(2))
                 .andExpect(jsonPath("$.data.items.length()").value(13))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-exp"))
                 .andExpect(jsonPath("$.data.subscribed[0].availability").value("READY"))
@@ -56,7 +56,9 @@ class WorkbenchAppTest {
         mockMvc.perform(as(get("/api/workbench/apps?keyword=资产"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.available[0].appId").value("fl-asset"));
+                .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-asset"))
+                .andExpect(jsonPath("$.data.subscribed[0].name").value("固定资产"))
+                .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/eam"));
     }
 
     @Test
@@ -71,7 +73,7 @@ class WorkbenchAppTest {
     @Test
     @Order(4)
     void launchRejectsUnsubscribedAppAndOpensHcmEntry() throws Exception {
-        mockMvc.perform(as(post("/api/workbench/apps/fl-asset/launch"), "tnt_demo", "workbench:read"))
+        mockMvc.perform(as(post("/api/workbench/apps/fl-mkt/launch"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FL100403"));
 
@@ -84,23 +86,23 @@ class WorkbenchAppTest {
     @Test
     @Order(5)
     void subscribeCreatesMockActivationRecord() throws Exception {
-        mockMvc.perform(as(post("/api/workbench/apps/fl-asset/subscribe"), "tnt_demo",
+        mockMvc.perform(as(post("/api/workbench/apps/fl-mkt/subscribe"), "tnt_demo",
                         "workbench:app:subscribe"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.appId").value("fl-asset"))
+                .andExpect(jsonPath("$.data.appId").value("fl-mkt"))
                 .andExpect(jsonPath("$.data.subscription").value("SUBSCRIBED"))
                 .andExpect(jsonPath("$.data.availability").value("PLANNED"));
 
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(11))
-                .andExpect(jsonPath("$.data.availableCount").value(2));
+                .andExpect(jsonPath("$.data.subscribedCount").value(12))
+                .andExpect(jsonPath("$.data.availableCount").value(1));
     }
 
     @Test
     @Order(6)
     void subscribingTwiceReturnsConflict() throws Exception {
-        mockMvc.perform(as(post("/api/workbench/apps/fl-asset/subscribe"), "tnt_demo",
+        mockMvc.perform(as(post("/api/workbench/apps/fl-mkt/subscribe"), "tnt_demo",
                         "workbench:app:subscribe"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("FL100409"));

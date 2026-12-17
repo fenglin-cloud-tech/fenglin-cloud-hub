@@ -1,0 +1,1762 @@
+openapi: 3.0.3
+info:
+  title: 丰麟云枢 · 丰麟云资产·固定资产（FL-EAM-01）API
+  version: 0.1.0
+  description: |
+    固定资产 P0 接口：资产分类、存放地点、资产来源、资产卡片、附属设备、资产变更时间线、
+    生命周期流转（购置/领用/退库/调拨/借用/归还/维修/报废处置）、折旧（直线法与双倍余额递减法）、
+    折旧计提与明细、盘点计划/任务/盘盈盘亏与差异处理。
+
+    统一约定：
+    - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
+      域内按 `@RequirePermission` 二次校验（纵深防御）。
+    - 响应体统一为 `{ code, message, requestId, data }`；成功时 `code=OK`。
+    - 金额为 DECIMAL(20,2)，JSON 中为数字；日期为 `yyyy-MM-dd`，期间为 `yyyy-MM`，
+      时间为 ISO-8601 UTC 字符串。
+    - 资产状态机：`IDLE`（在库）→ `IN_USE`（在用）→ `BORROWED`（借出）/ `REPAIRING`（维修中）；
+      `LOST`（盘亏待处置）与 `DISPOSED`（已处置）为终态（`LOST` 仍可继续处置）。
+    - 折旧口径：当月增加的固定资产下月起计提；已处置/盘亏资产停止计提；
+      直线法按 `(原值 × (1 − 残值率)) ÷ 使用月数` 计提，双倍余额递减法按
+      `期初净值 × 2 ÷ 使用年数 ÷ 12` 计提，最后 24 个月改为剩余可折旧金额均摊；
+      任何方法都不会使净值低于预计净残值。
+    - 月度计提完成后发布事件 `fl.eam.depreciation.run.v1`，财务会计消费后按
+      `source=EAM_DEPRECIATION`、`sourceRef=runId` 幂等生成折旧凭证（借折旧费、贷累计折旧）。
+    - 权限点：`eam:read`、`eam:asset:write`、`eam:asset:dispose`、`eam:depreciation:run`、
+      `eam:inventory:write`。
+servers:
+  - url: http://localhost:8080
+    description: 本地用户端网关
+tags:
+  - name: 资产分类
+  - name: 存放地点
+  - name: 资产卡片
+  - name: 生命周期
+  - name: 折旧
+  - name: 盘点
+  - name: 元数据
+
+paths:
+  /api/eam/categories:
+    get:
+      tags: [资产分类]
+      summary: 资产分类列表
+      description: 返回分类及其默认折旧方法、使用年限、残值率与折旧入账科目映射；`assetCount` 为在用卡片数。
+      operationId: listAssetCategories
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按分类编码或名称模糊匹配
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/Status' }
+      responses:
+        '200':
+          description: 分类列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [资产分类]
+      summary: 新增资产分类
+      operationId: createAssetCategory
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryRequest' }
+      responses:
+        '200':
+          description: 新增的分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/categories/{categoryId}:
+    put:
+      tags: [资产分类]
+      summary: 修改资产分类
+      description: 仅传需要修改的字段；未传字段保持原值。
+      operationId: updateAssetCategory
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryRequest' }
+      responses:
+        '200':
+          description: 修改后的分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/locations:
+    get:
+      tags: [存放地点]
+      summary: 存放地点列表
+      operationId: listLocations
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 地点列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Location' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [存放地点]
+      summary: 新增存放地点
+      operationId: createLocation
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationRequest' }
+      responses:
+        '200':
+          description: 新增的地点
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Location' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/locations/{locationId}:
+    put:
+      tags: [存放地点]
+      summary: 修改存放地点
+      operationId: updateLocation
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationRequest' }
+      responses:
+        '200':
+          description: 修改后的地点
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Location' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/sources:
+    get:
+      tags: [资产卡片]
+      summary: 资产来源列表
+      description: 返回采购入账、在建工程转入、投资者投入等来源字典。
+      operationId: listAssetSources
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      responses:
+        '200':
+          description: 来源列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AssetSource' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/eam/assets:
+    get:
+      tags: [资产卡片]
+      summary: 资产列表
+      description: 分页返回资产卡片，列表项不含 `accessories`（详情接口返回）。
+      operationId: listAssets
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按资产编码、名称或规格模糊匹配
+        - name: categoryId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AssetStatus' }
+        - name: departmentId
+          in: query
+          schema: { type: string }
+        - name: locationId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 资产分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AssetPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [资产卡片]
+      summary: 购置入账（新增资产卡片）
+      description: |
+        生成资产卡片并写入「购置入账」时间线，初始状态为 `IDLE`。
+        `assetNo` 缺省按 `FL-{购置年份}-{四位序号}` 生成；分类缺省折旧方法、使用年限、残值率。
+      operationId: createAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAssetRequest' }
+      responses:
+        '200':
+          description: 新建的资产卡片
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}:
+    get:
+      tags: [资产卡片]
+      summary: 资产详情
+      description: 返回资产卡片与完整资产变更时间线。
+      operationId: getAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: 资产详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [资产卡片]
+      summary: 修改资产卡片
+      description: |
+        已处置资产不允许修改；原值不得小于已计提折旧，修改后按
+        `净值 = 原值 − 累计折旧` 重算。未传字段保持原值。
+      operationId: updateAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAssetRequest' }
+      responses:
+        '200':
+          description: 修改后的资产卡片
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/eam/assets/{assetId}/timeline:
+    get:
+      tags: [生命周期]
+      summary: 资产变更时间线
+      operationId: getAssetTimeline
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: 时间线（按发生日期升序）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/TimelineEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/eam/assets/{assetId}/issue:
+    post:
+      tags: [生命周期]
+      summary: 领用
+      description: 仅 `IDLE` 资产可领用，状态流转为 `IN_USE`；未传责任人时取当前登录人。
+      operationId: issueAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueRequest' }
+      responses:
+        '200':
+          description: 领用后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/return:
+    post:
+      tags: [生命周期]
+      summary: 退库
+      description: 仅 `IN_USE` 资产可退库，状态流转为 `IDLE` 并清空责任人。
+      operationId: returnAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReturnRequest' }
+      responses:
+        '200':
+          description: 退库后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/transfer:
+    post:
+      tags: [生命周期]
+      summary: 调拨
+      description: 在用或在库资产可跨部门调拨，状态保持不变，时间线记录「调出部门 → 调入部门」。
+      operationId: transferAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferRequest' }
+      responses:
+        '200':
+          description: 调拨后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/borrow:
+    post:
+      tags: [生命周期]
+      summary: 借用
+      description: 在用或在库资产可借出，状态流转为 `BORROWED`。
+      operationId: borrowAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BorrowRequest' }
+      responses:
+        '200':
+          description: 借出后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/give-back:
+    post:
+      tags: [生命周期]
+      summary: 归还
+      description: 仅 `BORROWED` 资产可归还；有责任人的回到 `IN_USE`，否则回到 `IDLE`。
+      operationId: giveBackAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GiveBackRequest' }
+      responses:
+        '200':
+          description: 归还后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/repair:
+    post:
+      tags: [生命周期]
+      summary: 维修送修与完成
+      description: |
+        `action=START`：在用或在库资产转 `REPAIRING`，记录维修厂商与预估费用；
+        `action=FINISH`：维修完成，按是否有责任人回到 `IN_USE` 或 `IDLE`。
+      operationId: repairAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RepairRequest' }
+      responses:
+        '200':
+          description: 维修后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/dispose:
+    post:
+      tags: [生命周期]
+      summary: 报废/处置
+      description: |
+        状态流转为 `DISPOSED` 并记录处置方式、处置日期与处置收入；
+        已处置资产重复处置返回 409；需 `eam:asset:dispose` 权限。
+      operationId: disposeAsset
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:dispose
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisposeRequest' }
+      responses:
+        '200':
+          description: 处置后的资产
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Asset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/accessories:
+    get:
+      tags: [资产卡片]
+      summary: 附属设备列表
+      operationId: listAccessories
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: 附属设备列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Accessory' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [资产卡片]
+      summary: 新增附属设备
+      operationId: createAccessory
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessoryRequest' }
+      responses:
+        '200':
+          description: 新增的附属设备
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Accessory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/assets/{assetId}/accessories/{accessoryId}:
+    put:
+      tags: [资产卡片]
+      summary: 修改附属设备
+      operationId: updateAccessory
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+        - $ref: '#/components/parameters/AccessoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessoryRequest' }
+      responses:
+        '200':
+          description: 修改后的附属设备
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Accessory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [资产卡片]
+      summary: 删除附属设备
+      operationId: deleteAccessory
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:asset:write
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+        - $ref: '#/components/parameters/AccessoryId'
+      responses:
+        '200':
+          description: 被删除的附属设备 ID
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/eam/depreciation/preview:
+    get:
+      tags: [折旧]
+      summary: 折旧预览
+      description: 按期间试算应计提折旧，不落库、不更新资产净值；可用于计提前核对。
+      operationId: previewDepreciation
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodQuery'
+      responses:
+        '200':
+          description: 折旧预览
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DepreciationPreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/eam/depreciation/runs:
+    get:
+      tags: [折旧]
+      summary: 折旧批次列表
+      operationId: listDepreciationRuns
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodFilter'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 折旧批次分页（列表项不含明细行）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DepreciationRunPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [折旧]
+      summary: 月度折旧计提
+      description: |
+        按期间计算并落库折旧明细，更新资产累计折旧、净值与已提月数，
+        随后发布 `fl.eam.depreciation.run.v1` 事件供财务会计生成折旧凭证。
+        同一期间重复计提取返回 409；期间无可计提资产返回 422。
+      operationId: runDepreciation
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:depreciation:run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepreciationRunRequest' }
+      responses:
+        '200':
+          description: 计提结果与明细
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DepreciationRun' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/eam/depreciation/runs/{runId}:
+    get:
+      tags: [折旧]
+      summary: 折旧批次详情
+      operationId: getDepreciationRun
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: 批次与明细
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DepreciationRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/eam/depreciation/details:
+    get:
+      tags: [折旧]
+      summary: 折旧明细
+      description: 按期间或资产查询折旧明细，按期间倒序、资产编码升序。
+      operationId: listDepreciationDetails
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodFilter'
+        - name: assetId
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 折旧明细分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DepreciationDetailPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/eam/inventory/plans:
+    get:
+      tags: [盘点]
+      summary: 盘点计划列表
+      operationId: listInventoryPlans
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/InventoryPlanStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 盘点计划分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryPlanPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [盘点]
+      summary: 新建盘点计划
+      description: |
+        未指定 `assetIds` 时按 `scopeDepartmentId` 取范围内全部未处置资产生成盘点任务；
+        计划初始状态为 `DRAFT`，调用 `/start` 后进入 `IN_PROGRESS`。
+      operationId: createInventoryPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePlanRequest' }
+      responses:
+        '200':
+          description: 计划与任务
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryPlanDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/eam/inventory/plans/{planId}:
+    get:
+      tags: [盘点]
+      summary: 盘点计划详情
+      operationId: getInventoryPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: 计划与任务
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryPlanDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/eam/inventory/plans/{planId}/tasks:
+    get:
+      tags: [盘点]
+      summary: 盘点任务列表
+      operationId: listInventoryTasks
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/InventoryTask' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/eam/inventory/plans/{planId}/start:
+    post:
+      tags: [盘点]
+      summary: 开始盘点
+      description: 仅 `DRAFT` 计划可开始，状态流转为 `IN_PROGRESS`。
+      operationId: startInventoryPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: 开始后的计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryPlanDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/inventory/plans/{planId}/close:
+    post:
+      tags: [盘点]
+      summary: 结束盘点
+      description: 全部任务已录入结果且差异全部处理后才允许结束，状态流转为 `COMPLETED`。
+      operationId: closeInventoryPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: 结束后的计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryPlanDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/eam/inventory/tasks/{taskId}/check:
+    post:
+      tags: [盘点]
+      summary: 录入盘点结果
+      description: |
+        仅盘点中计划的待盘点任务可录入；`FOUND` 表示账实相符并自动完成，
+        `MISSING` 表示盘亏，需通过差异处理核销。
+      operationId: checkInventoryTask
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckTaskRequest' }
+      responses:
+        '200':
+          description: 更新后的任务
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryTask' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/inventory/plans/{planId}/surplus:
+    post:
+      tags: [盘点]
+      summary: 登记盘盈
+      description: 盘点中发现账外实物资产时登记为盘盈差异，等待差异处理入账。
+      operationId: registerInventorySurplus
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckTaskRequest' }
+      responses:
+        '200':
+          description: 新建的盘盈任务
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InventoryTask' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/eam/inventory/plans/{planId}/differences:
+    post:
+      tags: [盘点]
+      summary: 差异处理
+      description: |
+        `CONFIRM_LOSS`：盘亏资产转入 `LOST`，写入「盘亏核销」时间线；
+        `CONFIRM_GAIN`：按盘盈信息自动生成固定资产卡片并写入「盘盈入账」时间线。
+      operationId: handleInventoryDifferences
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DifferenceRequest' }
+      responses:
+        '200':
+          description: 差异处理结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DifferenceResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/eam/meta/options:
+    get:
+      tags: [元数据]
+      summary: 元数据字典
+      description: 返回分类、地点、来源、使用部门与折旧方法/资产状态/处置方式/事件类型/盘点结果下拉项。
+      operationId: getEamMetaOptions
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      responses:
+        '200':
+          description: 元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MetaOptions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    CategoryId:
+      name: categoryId
+      in: path
+      required: true
+      schema: { type: string }
+    LocationId:
+      name: locationId
+      in: path
+      required: true
+      schema: { type: string }
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema: { type: string }
+    AccessoryId:
+      name: accessoryId
+      in: path
+      required: true
+      schema: { type: string }
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string }
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema: { type: string }
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string }
+    PeriodQuery:
+      name: period
+      in: query
+      required: true
+      schema: { type: string, example: '2026-12' }
+      description: 折旧期间 YYYY-MM
+    PeriodFilter:
+      name: period
+      in: query
+      schema: { type: string, example: '2026-12' }
+      description: 折旧期间 YYYY-MM，缺省返回全部期间
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthorized:
+      description: 未认证或缺少租户上下文
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: 资源不存在或不属于当前租户
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    BadRequest:
+      description: 参数非法
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: 状态冲突（状态机不允许的流转、重复计提、重复处置等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unprocessable:
+      description: 业务前置条件不满足（无资产可计提、存在未处理差异等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: OK }
+        message: { type: string, example: success }
+        requestId: { type: string }
+        data: { nullable: true }
+    ErrorEnvelope:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: FL100409 }
+        message: { type: string, example: 只有状态为在库的资产可以领用，当前状态：在用 }
+        requestId: { type: string }
+        data: { nullable: true }
+
+    Status:
+      type: string
+      enum: [ACTIVE, DISABLED]
+    AssetStatus:
+      type: string
+      enum: [IDLE, IN_USE, BORROWED, REPAIRING, LOST, DISPOSED]
+    DepreciationMethod:
+      type: string
+      enum: [STRAIGHT_LINE, DOUBLE_DECLINING]
+    DisposeType:
+      type: string
+      enum: [SCRAP, SALE, TRANSFER_OUT]
+    InventoryPlanStatus:
+      type: string
+      enum: [DRAFT, IN_PROGRESS, COMPLETED, CANCELLED]
+    InventoryResult:
+      type: string
+      enum: [PENDING, FOUND, MISSING, SURPLUS]
+    DifferenceType:
+      type: string
+      enum: [NONE, LOSS, GAIN]
+
+    Option:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+    NamedRef:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+
+    Category:
+      type: object
+      required: [id, code, name, depreciationMethod, usefulLifeMonths, residualRate, status]
+      properties:
+        id: { type: string }
+        code: { type: string, example: AST-IT }
+        name: { type: string, example: 电子设备 }
+        parentId: { type: string, nullable: true }
+        depreciationMethod: { $ref: '#/components/schemas/DepreciationMethod' }
+        depreciationMethodLabel: { type: string, example: 直线法 }
+        usefulLifeMonths: { type: integer, example: 36 }
+        residualRate: { type: number, example: 0.05 }
+        expenseAccountCode: { type: string, nullable: true, example: '660206' }
+        accumulatedAccountCode: { type: string, nullable: true, example: '1602' }
+        status: { $ref: '#/components/schemas/Status' }
+        sortOrder: { type: integer }
+        assetCount: { type: integer }
+    CategoryRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: AST-IT }
+        name: { type: string, example: 电子设备 }
+        parentId: { type: string, nullable: true }
+        depreciationMethod: { $ref: '#/components/schemas/DepreciationMethod' }
+        usefulLifeMonths: { type: integer, example: 36 }
+        residualRate: { type: number, example: 0.05 }
+        expenseAccountCode: { type: string, nullable: true, example: '660206' }
+        accumulatedAccountCode: { type: string, nullable: true, example: '1602' }
+        status: { $ref: '#/components/schemas/Status' }
+        sortOrder: { type: integer }
+
+    Location:
+      type: object
+      required: [id, code, name, status]
+      properties:
+        id: { type: string }
+        code: { type: string, example: LOC-HQ }
+        name: { type: string, example: 上海总部 5F }
+        address: { type: string, nullable: true }
+        manager: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/Status' }
+        assetCount: { type: integer }
+    LocationRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: LOC-HQ }
+        name: { type: string, example: 上海总部 5F }
+        address: { type: string, nullable: true }
+        manager: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/Status' }
+
+    AssetSource:
+      type: object
+      required: [id, code, name, sourceType, status]
+      properties:
+        id: { type: string }
+        code: { type: string, example: SRC-PURCHASE }
+        name: { type: string, example: 采购入账 }
+        sourceType: { type: string, enum: [PURCHASE, CONSTRUCTION, INVESTMENT] }
+        status: { $ref: '#/components/schemas/Status' }
+
+    Accessory:
+      type: object
+      required: [id, name, quantity]
+      properties:
+        id: { type: string }
+        name: { type: string, example: 电源适配器 }
+        spec: { type: string, nullable: true, example: 65W USB-C }
+        quantity: { type: integer, example: 1 }
+        unit: { type: string, nullable: true, example: 个 }
+        amount: { type: number, example: 399.00 }
+        remark: { type: string, nullable: true }
+    AccessoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: 电源适配器 }
+        spec: { type: string, nullable: true }
+        quantity: { type: integer, minimum: 1, default: 1 }
+        unit: { type: string, nullable: true }
+        amount: { type: number, default: 0 }
+        remark: { type: string, nullable: true }
+
+    Asset:
+      type: object
+      required: [id, assetNo, name, categoryId, status, originalCost, netValue]
+      properties:
+        id: { type: string }
+        assetNo: { type: string, example: FL-2026-0001 }
+        name: { type: string, example: ThinkPad X1 Carbon 笔记本 }
+        categoryId: { type: string }
+        categoryCode: { type: string, example: AST-IT }
+        categoryName: { type: string, example: 电子设备 }
+        spec: { type: string, nullable: true }
+        purchaseDate: { type: string, format: date }
+        originalCost: { type: number, example: 12999.00 }
+        residualRate: { type: number, example: 0.05 }
+        usefulLifeMonths: { type: integer, example: 36 }
+        depreciationMethod: { $ref: '#/components/schemas/DepreciationMethod' }
+        depreciationMethodLabel: { type: string, example: 直线法 }
+        departmentId: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true }
+        locationId: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        sourceId: { type: string, nullable: true }
+        sourceName: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/AssetStatus' }
+        statusLabel: { type: string, example: 在用 }
+        accumulatedDepreciation: { type: number, example: 343.03 }
+        netValue: { type: number, example: 12655.97 }
+        depreciatedMonths: { type: integer, example: 1 }
+        lastDepreciationPeriod: { type: string, nullable: true, example: '2026-01' }
+        disposedAt: { type: string, format: date, nullable: true }
+        disposeType: { $ref: '#/components/schemas/DisposeType' }
+        remark: { type: string, nullable: true }
+        accessories:
+          type: array
+          nullable: true
+          description: 列表接口不返回，详情接口返回
+          items: { $ref: '#/components/schemas/Accessory' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AssetPage:
+      type: object
+      required: [items, total, page, size, statusCounts]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Asset' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+          example: { IDLE: 1, IN_USE: 19, BORROWED: 0, REPAIRING: 0, LOST: 0, DISPOSED: 0 }
+    AssetDetail:
+      type: object
+      required: [asset, timeline]
+      properties:
+        asset: { $ref: '#/components/schemas/Asset' }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineEvent' }
+    CreateAssetRequest:
+      type: object
+      required: [name, categoryId, purchaseDate, originalCost]
+      properties:
+        assetNo: { type: string, description: "缺省按 FL-年份-四位序号 生成" }
+        name: { type: string }
+        categoryId: { type: string }
+        spec: { type: string, nullable: true }
+        purchaseDate: { type: string, format: date }
+        originalCost: { type: number, minimum: 0.01 }
+        residualRate: { type: number, nullable: true, description: 缺省取分类残值率 }
+        usefulLifeMonths: { type: integer, nullable: true, description: 缺省取分类使用月数 }
+        depreciationMethod: { $ref: '#/components/schemas/DepreciationMethod' }
+        departmentId: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true }
+        locationId: { type: string, nullable: true }
+        sourceId: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        accessories:
+          type: array
+          items: { $ref: '#/components/schemas/AccessoryRequest' }
+    UpdateAssetRequest:
+      type: object
+      properties:
+        name: { type: string }
+        categoryId: { type: string }
+        spec: { type: string, nullable: true }
+        purchaseDate: { type: string, format: date }
+        originalCost: { type: number }
+        residualRate: { type: number }
+        usefulLifeMonths: { type: integer }
+        depreciationMethod: { $ref: '#/components/schemas/DepreciationMethod' }
+        departmentId: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true }
+        locationId: { type: string, nullable: true }
+        sourceId: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+
+    IssueRequest:
+      type: object
+      properties:
+        departmentId: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true, description: 缺省取当前登录人 }
+        locationId: { type: string, nullable: true }
+        date: { type: string, format: date, description: 缺省为当天 }
+        remark: { type: string, nullable: true }
+    ReturnRequest:
+      type: object
+      properties:
+        locationId: { type: string, nullable: true }
+        date: { type: string, format: date }
+        remark: { type: string, nullable: true }
+    TransferRequest:
+      type: object
+      required: [departmentId]
+      properties:
+        departmentId: { type: string }
+        departmentName: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true }
+        locationId: { type: string, nullable: true }
+        date: { type: string, format: date }
+        reason: { type: string, nullable: true }
+    BorrowRequest:
+      type: object
+      required: [borrower]
+      properties:
+        borrower: { type: string, example: 上海云创科技有限公司 }
+        borrowerDepartment: { type: string, nullable: true }
+        date: { type: string, format: date }
+        remark: { type: string, nullable: true }
+    GiveBackRequest:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        remark: { type: string, nullable: true }
+    RepairRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [START, FINISH] }
+        vendor: { type: string, nullable: true }
+        cost: { type: number, nullable: true }
+        date: { type: string, format: date }
+        remark: { type: string, nullable: true }
+    DisposeRequest:
+      type: object
+      required: [disposeType]
+      properties:
+        disposeType: { $ref: '#/components/schemas/DisposeType' }
+        disposeDate: { type: string, format: date, description: 缺省为当天，不得早于购置日期 }
+        income: { type: number, nullable: true, description: 处置收入 }
+        reason: { type: string, nullable: true }
+    TimelineEvent:
+      type: object
+      required: [id, eventType, eventDate]
+      properties:
+        id: { type: string }
+        eventType:
+          type: string
+          enum: [PURCHASE, ISSUE, RETURN, TRANSFER, BORROW, GIVE_BACK, REPAIR_START,
+                 REPAIR_FINISH, DISPOSE, INVENTORY_GAIN, INVENTORY_LOSS]
+        eventTypeLabel: { type: string, example: 领用 }
+        eventDate: { type: string, format: date }
+        fromStatus: { $ref: '#/components/schemas/AssetStatus' }
+        toStatus: { $ref: '#/components/schemas/AssetStatus' }
+        departmentName: { type: string, nullable: true }
+        custodianName: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        counterpart: { type: string, nullable: true, description: 供应商、借用方、调入部门或处置方式 }
+        amount: { type: number, nullable: true }
+        operator: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    DepreciationLine:
+      type: object
+      required: [assetId, assetNo, method, originalCost, netBefore, amount, netAfter]
+      properties:
+        assetId: { type: string }
+        assetNo: { type: string }
+        assetName: { type: string }
+        categoryCode: { type: string }
+        method: { $ref: '#/components/schemas/DepreciationMethod' }
+        methodLabel: { type: string, example: 双倍余额递减法 }
+        originalCost: { type: number }
+        netBefore: { type: number }
+        amount: { type: number, description: 本期计提金额 }
+        accumulatedAfter: { type: number }
+        netAfter: { type: number }
+    DepreciationPreview:
+      type: object
+      required: [period, assetCount, totalAmount, items]
+      properties:
+        period: { type: string, example: '2026-12' }
+        assetCount: { type: integer }
+        totalAmount: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DepreciationLine' }
+    DepreciationRun:
+      type: object
+      required: [id, period, status, assetCount, totalAmount]
+      properties:
+        id: { type: string }
+        period: { type: string, example: '2026-12' }
+        status: { type: string, enum: [POSTED] }
+        assetCount: { type: integer }
+        totalAmount: { type: number }
+        eventId: { type: string, nullable: true, description: 折旧事件 ID，供财务会计对账 }
+        operator: { type: string, nullable: true }
+        runAt: { type: string, format: date-time }
+        remark: { type: string, nullable: true }
+        items:
+          type: array
+          nullable: true
+          description: 列表接口不返回，详情与计提结果返回
+          items: { $ref: '#/components/schemas/DepreciationLine' }
+    DepreciationRunPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DepreciationRun' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    DepreciationDetailPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DepreciationLine' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    DepreciationRunRequest:
+      type: object
+      required: [period]
+      properties:
+        period: { type: string, example: '2026-12' }
+        remark: { type: string, nullable: true }
+
+    InventoryPlan:
+      type: object
+      required: [id, planNo, name, status, taskCount]
+      properties:
+        id: { type: string }
+        planNo: { type: string, example: PD-2026-001 }
+        name: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        scopeDepartmentId: { type: string, nullable: true }
+        scopeDepartmentName: { type: string, nullable: true }
+        owner: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/InventoryPlanStatus' }
+        taskCount: { type: integer }
+        checkedCount: { type: integer }
+        gainCount: { type: integer }
+        lossCount: { type: integer }
+        closedAt: { type: string, format: date-time, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InventoryTask:
+      type: object
+      required: [id, planId, assetNo, result, handled]
+      properties:
+        id: { type: string }
+        planId: { type: string }
+        assetId: { type: string }
+        assetNo: { type: string }
+        assetName: { type: string }
+        departmentName: { type: string, nullable: true }
+        expectedLocationId: { type: string, nullable: true }
+        expectedLocationName: { type: string, nullable: true }
+        actualLocationId: { type: string, nullable: true }
+        actualLocationName: { type: string, nullable: true }
+        result: { $ref: '#/components/schemas/InventoryResult' }
+        differenceType: { $ref: '#/components/schemas/DifferenceType' }
+        surplusName: { type: string, nullable: true }
+        surplusSpec: { type: string, nullable: true }
+        surplusCategoryId: { type: string, nullable: true }
+        surplusOriginalCost: { type: number, nullable: true }
+        handled: { type: boolean }
+        handler: { type: string, nullable: true }
+        handledAt: { type: string, format: date-time, nullable: true }
+        remark: { type: string, nullable: true }
+        checkedAt: { type: string, format: date-time, nullable: true }
+    InventoryPlanDetail:
+      type: object
+      required: [plan, tasks]
+      properties:
+        plan: { $ref: '#/components/schemas/InventoryPlan' }
+        tasks:
+          type: array
+          items: { $ref: '#/components/schemas/InventoryTask' }
+    InventoryPlanPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InventoryPlan' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    CreatePlanRequest:
+      type: object
+      required: [name, startDate, endDate]
+      properties:
+        name: { type: string, example: 2026 年度固定资产盘点 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        scopeDepartmentId: { type: string, nullable: true, description: 按部门圈定盘点范围 }
+        scopeDepartmentName: { type: string, nullable: true }
+        owner: { type: string, nullable: true, description: 缺省取当前登录人 }
+        assetIds:
+          type: array
+          nullable: true
+          description: 指定资产范围；缺省按部门范围内全部未处置资产生成任务
+          items: { type: string }
+        remark: { type: string, nullable: true }
+    CheckTaskRequest:
+      type: object
+      properties:
+        result:
+          type: string
+          enum: [FOUND, MISSING]
+          description: 录入盘点结果时必填；盘盈登记忽略
+        actualLocationId: { type: string, nullable: true }
+        surplusName: { type: string, nullable: true, description: 盘盈登记必填 }
+        surplusSpec: { type: string, nullable: true }
+        surplusCategoryId: { type: string, nullable: true }
+        surplusOriginalCost: { type: number, nullable: true, description: 盘盈登记必填且大于 0 }
+        remark: { type: string, nullable: true }
+    DifferenceItem:
+      type: object
+      required: [taskId, action]
+      properties:
+        taskId: { type: string }
+        action: { type: string, enum: [CONFIRM_LOSS, CONFIRM_GAIN] }
+        remark: { type: string, nullable: true }
+    DifferenceRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DifferenceItem' }
+    DifferenceResult:
+      type: object
+      required: [planId, handledCount, gainCount, lossCount]
+      properties:
+        planId: { type: string }
+        handledCount: { type: integer }
+        gainCount: { type: integer }
+        lossCount: { type: integer }
+        assetIds:
+          type: array
+          description: 受影响的资产 ID（盘亏原资产、盘盈新卡片）
+          items: { type: string }
+
+    MetaOptions:
+      type: object
+      required: [categories, locations, sources, depreciationMethods, assetStatuses]
+      properties:
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/NamedRef' }
+        locations:
+          type: array
+          items: { $ref: '#/components/schemas/NamedRef' }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/NamedRef' }
+        departments:
+          type: array
+          description: 由已有资产的使用部门去重得到，供筛选与表单下拉
+          items: { $ref: '#/components/schemas/NamedRef' }
+        depreciationMethods:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        assetStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        disposeTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        eventTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        inventoryResults:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }

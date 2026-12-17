@@ -869,7 +869,11 @@ components:
       enum: [DRAFT, SUBMITTED, REVIEWED, POSTED, REVERSED]
     VoucherSource:
       type: string
-      enum: [MANUAL, EXPENSE, PERIOD_CLOSE]
+      enum: [MANUAL, EXPENSE, EAM_DEPRECIATION, PERIOD_CLOSE]
+      description: |
+        凭证来源。`EXPENSE` 为费用报销自动凭证，`EAM_DEPRECIATION` 为固定资产折旧自动凭证
+        （消费 `fl.eam.depreciation.run.v1`，来源单号取折旧批次 runId，重复事件不重复生成），
+        `PERIOD_CLOSE` 为期末结转损益凭证。
 
     Option:
       type: object

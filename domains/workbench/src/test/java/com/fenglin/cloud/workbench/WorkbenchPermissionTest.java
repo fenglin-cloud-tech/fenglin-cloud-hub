@@ -69,11 +69,11 @@ class WorkbenchPermissionTest {
 
     @Test
     void subscribeRequiresAppSubscribePermission() throws Exception {
-        mockMvc.perform(as(post("/api/workbench/apps/fl-asset/subscribe"), "tnt_demo",
+        mockMvc.perform(as(post("/api/workbench/apps/fl-mkt/subscribe"), "tnt_demo",
                         "workbench:read"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(as(post("/api/workbench/apps/fl-asset/subscribe"), "tnt_demo",
+        mockMvc.perform(as(post("/api/workbench/apps/fl-mkt/subscribe"), "tnt_demo",
                         "workbench:read", "workbench:app:subscribe"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.subscription").value("SUBSCRIBED"));

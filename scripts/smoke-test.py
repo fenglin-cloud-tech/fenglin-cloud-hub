@@ -14,6 +14,7 @@ ADMIN = 'http://localhost:8090'
 WORKBENCH = 'http://localhost:8086'
 HCM_HEALTH = os.environ.get('FL_HCM_HEALTH_URL', 'http://localhost:8087')
 FIN_HEALTH = os.environ.get('FL_FIN_HEALTH_URL', 'http://localhost:8088')
+EAM_HEALTH = os.environ.get('FL_EAM_HEALTH_URL', 'http://localhost:8089')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -77,6 +78,7 @@ def main():
                    for port in (8080, 8081, 8082, 8083, 8084, 8085, 8086, 8090)]
     health_urls.append(HCM_HEALTH)
     health_urls.append(FIN_HEALTH)
+    health_urls.append(EAM_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -123,8 +125,8 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 10
-          and summary.get('availableAppCount') == 3
+          and summary.get('subscribedAppCount') == 11
+          and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
 
@@ -165,9 +167,9 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 10 已订阅 + 3 未开通', status == 200
-          and apps.get('subscribedCount') == 10
-          and apps.get('availableCount') == 3
+    check('应用清单 11 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 11
+          and apps.get('availableCount') == 2
           and len(apps.get('items', [])) == 13,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
@@ -178,25 +180,30 @@ def main():
           fin_app.get('name') == '财务会计' and fin_app.get('availability') == 'READY'
           and fin_app.get('entryPath') == '/apps/fin',
           str(fin_app))
+    asset_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-asset'), {})
+    check('固定资产应用已上线并返回 /apps/eam',
+          asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'
+          and asset_app.get('entryPath') == '/apps/eam',
+          str(asset_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',
           f'status={status} body={payload}')
 
-    status, _ = call('POST', f'{USER}/api/workbench/apps/fl-asset/launch', tenant_token)
+    status, _ = call('POST', f'{USER}/api/workbench/apps/fl-mkt/launch', tenant_token)
     check('未订阅应用禁止启动', status == 403, f'status={status}')
 
-    status, payload = call('POST', f'{USER}/api/workbench/apps/fl-asset/subscribe', tenant_token)
+    status, payload = call('POST', f'{USER}/api/workbench/apps/fl-mkt/subscribe', tenant_token)
     check('订阅开通未开通应用', status == 200
           and payload.get('data', {}).get('subscription') == 'SUBSCRIBED',
           f'status={status} body={payload}')
 
-    status, _ = call('POST', f'{USER}/api/workbench/apps/fl-asset/subscribe', tenant_token)
+    status, _ = call('POST', f'{USER}/api/workbench/apps/fl-mkt/subscribe', tenant_token)
     check('重复订阅返回 409', status == 409, f'status={status}')
 
     status, payload = call('GET', f'{USER}/api/workbench/summary', tenant_token)
-    check('订阅后可开通数量更新为 2', status == 200
-          and payload.get('data', {}).get('availableAppCount') == 2,
+    check('订阅后可开通数量更新为 1', status == 200
+          and payload.get('data', {}).get('availableAppCount') == 1,
           f'status={status} data={payload.get("data")}')
 
     print('== 事件驱动：报销提交 → 工作台待办 ==')
@@ -379,6 +386,121 @@ def main():
         ],
     })
     check('关账后禁止录入凭证', status == 422, f'status={status} body={payload}')
+
+    print('== 固定资产（FL-EAM-01）主链 ==')
+    status, _ = call('GET', f'{USER}/api/eam/assets', tenant_token)
+    check('员工无固定资产权限返回 403', status == 403, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/eam/meta/options', manager_token)
+    meta = payload.get('data', {})
+    check('固定资产元数据', status == 200
+          and len(meta.get('categories', [])) == 5
+          and len(meta.get('locations', [])) == 3,
+          f'status={status} categories={len(meta.get("categories", []))}')
+
+    status, payload = call('GET', f'{USER}/api/eam/assets', manager_token)
+    check('种子资产卡 20 张', status == 200 and payload['data']['total'] == 20,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    category = meta['categories'][0]
+    location = meta['locations'][0]
+    status, payload = call('POST', f'{USER}/api/eam/assets', manager_token, {
+        'name': '冒烟测试服务器', 'categoryId': category['id'], 'spec': '2U 机架式',
+        'purchaseDate': '2025-01-10', 'originalCost': 60000,
+        'departmentId': 'dept_demo_rd', 'departmentName': '研发中心',
+        'locationId': location['id'], 'custodianName': '张三',
+    })
+    check('购置入账生成资产卡片', status == 200
+          and payload['data']['status'] == 'IDLE'
+          and payload['data']['assetNo'].endswith('-0021'),
+          f'status={status} body={payload}')
+    asset_id = payload['data']['id']
+    asset_no = payload['data']['assetNo']
+
+    status, payload = call('POST', f'{USER}/api/eam/assets/{asset_id}/issue', manager_token,
+                           {'departmentName': '研发中心', 'custodianName': '张三'})
+    check('领用资产流转为在用', status == 200 and payload['data']['status'] == 'IN_USE',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/eam/assets/{asset_id}/timeline', manager_token)
+    check('资产变更时间线含购置与领用', status == 200
+          and [e['eventType'] for e in payload['data']][:2] == ['PURCHASE', 'ISSUE'],
+          f'status={status} timeline={payload.get("data")}')
+
+    status, payload = call('GET', f'{USER}/api/eam/depreciation/preview?period=2026-12',
+                           manager_token)
+    preview = payload.get('data', {})
+    check('折旧预览覆盖全部在用资产', status == 200 and preview.get('assetCount', 0) >= 21
+          and float(preview.get('totalAmount') or 0) > 0,
+          f'status={status} preview={preview.get("assetCount")}/{preview.get("totalAmount")}')
+
+    status, payload = call('POST', f'{USER}/api/eam/depreciation/runs', manager_token,
+                           {'period': '2026-12', 'remark': '冒烟计提'})
+    depreciation = payload.get('data', {})
+    check('月度折旧计提成功', status == 200 and depreciation.get('status') == 'POSTED'
+          and float(depreciation.get('totalAmount') or 0) > 0
+          and depreciation.get('eventId'), f'status={status} body={payload}')
+    run_id = depreciation['id']
+    total_depreciation = float(depreciation['totalAmount'])
+
+    status, _ = call('POST', f'{USER}/api/eam/depreciation/runs', manager_token,
+                     {'period': '2026-12'})
+    check('同期重复计提取返回 409', status == 409, f'status={status}')
+
+    def depreciation_voucher_ready():
+        status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword={run_id}',
+                               manager_fin_token)
+        items = payload.get('data', {}).get('items') or []
+        return status == 200 and len(items) == 1 and items[0]['source'] == 'EAM_DEPRECIATION'
+
+    poll('折旧事件生成财务凭证（账实一致）', depreciation_voucher_ready)
+
+    status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword={run_id}', manager_fin_token)
+    depreciation_voucher = (payload.get('data', {}).get('items') or [{}])[0]
+    check('折旧凭证借贷与金额正确', depreciation_voucher.get('status') == 'POSTED'
+          and depreciation_voucher.get('sourceRef') == run_id
+          and abs(float(depreciation_voucher.get('totalDebit') or 0)
+                  - total_depreciation) < 0.01,
+          str(depreciation_voucher))
+
+    status, payload = call('POST', f'{USER}/api/eam/inventory/plans', manager_token, {
+        'name': '冒烟盘点计划', 'startDate': '2026-12-20', 'endDate': '2026-12-25',
+        'owner': '赵六', 'assetIds': [asset_id],
+    })
+    plan = payload.get('data', {})
+    check('新建盘点计划生成任务', status == 200 and plan.get('plan', {}).get('status') == 'DRAFT'
+          and len(plan.get('tasks', [])) == 1, f'status={status} body={payload}')
+    plan_id = plan['plan']['id']
+    task_id = plan['tasks'][0]['id']
+
+    status, _ = call('POST', f'{USER}/api/eam/inventory/plans/{plan_id}/start', manager_token)
+    check('开始盘点计划', status == 200, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/eam/inventory/tasks/{task_id}/check',
+                           manager_token, {'result': 'FOUND', 'remark': '账实相符'})
+    check('录入盘点结果', status == 200 and payload['data']['result'] == 'FOUND',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/eam/inventory/plans/{plan_id}/close',
+                           manager_token)
+    check('结束盘点计划', status == 200
+          and payload['data']['plan']['status'] == 'COMPLETED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/eam/assets/{asset_id}/dispose', manager_token,
+                           {'disposeType': 'SCRAP', 'disposeDate': '2026-12-26',
+                            'income': 800, 'reason': '冒烟报废'})
+    check('资产报废处置', status == 200 and payload['data']['status'] == 'DISPOSED',
+          f'status={status} body={payload}')
+
+    status, _ = call('POST', f'{USER}/api/eam/assets/{asset_id}/dispose', manager_token,
+                     {'disposeType': 'SCRAP'})
+    check('重复处置返回 409', status == 409, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/eam/assets?keyword={asset_no}', manager_token)
+    check('处置资产可追溯', status == 200 and payload['data']['total'] == 1
+          and payload['data']['items'][0]['disposeType'] == 'SCRAP',
+          f'status={status} body={payload}')
 
     print('== 租户隔离 ==')
     lisi = login('lisi', 'User@12345')
