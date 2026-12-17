@@ -1,9 +1,10 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
 > 本仓库在 P0 可运行骨架之上完成底座加固：Flyway 迁移与 PostgreSQL profile、租户 RLS、事务性 Outbox 与事件总线、管理端 MFA、网关租户限流；
 > 同时在 `web/workbench` 内交付 P1 统一工作台前端（统一待办、消息中心、应用中心与工作台首页），接口契约见 `ecosystem/contracts/openapi/workbench.yaml`。
+> P3 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·组织人事」业务域：法人/部门/岗位/编制、组织树、员工花名册、入职（同步开通 IAM 账号）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据与通讯录，契约见 `ecosystem/contracts/openapi/hcm.yaml`。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -26,6 +27,8 @@
 | 统一待办（P1） | 聚合费用审批与系统待办，类型/状态/优先级/关键词筛选、详情抽屉、通过/驳回、头部未读角标 |
 | 消息中心（P1） | 四类消息分类、已读/未读、展开即已读、全部已读、空态与加载/错误态 |
 | 应用中心（P1） | 已订阅应用宫格（费用 + 人力/财务/供应链/客户/项目/协同/合同/数据占位）、搜索、最近使用、启动、未开通订阅 CTA（mock） |
+| 组织人事（P3） | 丰麟云人力·组织人事独立微应用：法人/部门/岗位/编制、组织架构树、员工花名册（关键词/部门/状态/分页）、入职（同事务开通 IAM 账号并绑定 `employee_id`）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据、通讯录；数据范围按 HR 管理员/HR 经理/员工自助三级收敛 |
+| HCM 事件与契约 | `ecosystem/contracts/openapi/hcm.yaml`；`fl.hcm.employee.onboarded/changed/offboarded.v1`、`fl.hcm.org.changed.v1` 事件 schema 与后端 `HcmTopics` 一一对应 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -77,8 +80,10 @@ scripts/stop-local.sh
 | 用户端统一工作台 | http://localhost:5173 | 单一工作入口 |
 | 管理端 | http://localhost:5174 | 独立部署单元 |
 | 费用微应用（独立） | http://localhost:5175 | 独立构建的 ESM 模块 |
+| 组织人事微应用（独立） | http://localhost:5176 | 独立构建的 ESM 模块，由工作台 `/apps/hcm` 动态装载 |
 | 用户端网关 | http://localhost:8080 | `/api/**` |
 | 管理端网关 | http://localhost:8090 | `/api/admin/**`、`/api/audit/**` |
+| 组织人事服务 | http://localhost:8087 | `/api/hcm/**`（端口被占用时用 `FL_HCM_PORT=18087` 覆盖，脚本会同步设置网关 `FL_HCM_URI`） |
 
 ### 2.3 演示账号
 
@@ -87,6 +92,8 @@ scripts/stop-local.sh
 | `zhangsan` | `User@12345` | 员工（tnt_demo） | 用户端 |
 | `tenantadmin` | `Tenant@12345` | 租户管理员（tnt_demo） | 用户端 |
 | `lisi` | `User@12345` | 员工（tnt_second） | 用户端，用于验证租户隔离 |
+| `hradmin` | `User@12345` | HR 管理员（tnt_demo） | 用户端，组织人事全量权限（含组织维护与离职） |
+| `hrmanager` | `User@12345` | HR 经理（tnt_demo） | 用户端，组织人事员工写权限、无组织维护 |
 | `platformadmin` | `Admin@12345` | 平台管理员 | 管理端 |
 
 > 本地默认 `FL_MFA_ENABLED=false`，管理端登录不弹二次认证；需要验证 MFA 时以 `FL_MFA_ENABLED=true` 启动 IAM，按第 9 节 ADR-P1-004 的接口完成绑定与挑战。
@@ -98,6 +105,7 @@ scripts/stop-local.sh
 3. 点击「丰麟云财务·费用报销」→ 微应用加载 4 条 mock 报销单 → 提交一笔报销。
 4. 打开 http://localhost:5174 → 使用 `platformadmin / Admin@12345` 登录 → 查看租户清单与审计事件（应包含 `EXPENSE_REPORT_SUBMIT`、`AUTH_LOGIN`）。
 5. 用 `lisi` 登录并进入「丰麟云创制造示范」→ 报销单只有 2 条，验证租户隔离。
+6. 用 `tenantadmin`（或 `hradmin`）登录 → 应用中心 → 「丰麟云人力·组织人事」→ 组织架构 / 员工花名册 / 通讯录；依次办理入职（自动开通 IAM 账号）、转正、调岗、离职（自动停用 IAM 账号），员工详情与时间线应与列表一致。
 
 也可直接运行：
 
@@ -105,7 +113,7 @@ scripts/stop-local.sh
 python3 scripts/smoke-test.py
 ```
 
-覆盖：7 个服务健康、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401。
+覆盖：8 个服务健康、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，以及组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离）。
 
 ### 2.5 统一工作台（P1）与 mock 预览
 
@@ -138,7 +146,7 @@ open http://localhost:5173/login?mock=1
 ## 3. 测试与构建
 
 ```bash
-# 后端：单元 + 集成测试（41 个用例）
+# 后端：单元 + 集成测试（94 个用例，其中组织人事 18 个）
 mvn -B test
 
 # 后端打包
@@ -150,6 +158,9 @@ npm run build
 
 # 工作台组件与 mock 接口测试（Vitest + Testing Library）
 npm test -w @fl/workbench
+
+# 组织人事微应用组件与 mock 接口测试
+npm test -w @fl/hcm-app
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
@@ -174,6 +185,12 @@ python3 scripts/smoke-test.py
 | `TodoDrawer.spec.js` | 详情渲染、通过二次确认与意见回传、驳回必填校验、已处理态 |
 | `AppTile.spec.js` | 可启动/即将上线/未开通订阅 CTA 三种状态 |
 | `MessageCenterView.spec.js` | 分类渲染、展开标记已读、全部已读后空态 |
+| `HcmEmployeeLifecycleTest` | 入职（含 IAM 账号开通与 `employee_id` 绑定）→ 转正 → 调岗（IAM 组织同步）→ 离职（IAM 停用）→ 时间线 |
+| `HcmPermissionTest` / `HcmTenantIsolationTest` | `hcm:*` 权限点校验、跨租户员工与组织数据隔离 |
+| `HcmAccountLinkTest` / `HcmAccountFailureTest` | IAM 账号绑定落库；IAM 不可用时入职整体回滚并返回 503 |
+| `HcmEventIdempotencyTest` | 组织人事领域事件幂等消费 |
+| `transport.spec.js`（hcm-app） | 演示数据层路由、入转调离状态流转与查询 |
+| `OrgView/RosterView/EmployeeDetail/EmployeeForm.spec.js` | 组织树与编制、花名册筛选分页、员工档案与时间线、入职/转正/调岗/离职表单校验与提交 |
 
 ### 3.1 数据库迁移说明
 
@@ -209,13 +226,16 @@ fenglin-cloud-hub/
 │   ├── authz/                       # 权限判定
 │   └── audit/                       # 审计写入与查询（幂等 ingest）
 ├── domains/
-│   └── expense/                     # 示例业务域：丰麟云财务·费用报销
+│   ├── expense/                     # 示例业务域：丰麟云财务·费用报销
+│   ├── workbench/                   # 工作台聚合服务（待办/消息/应用清单）
+│   └── hcm/                         # 组织人事业务域：法人/部门/岗位/编制/员工全生命周期/通讯录
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
-│   └── expense-app/                 # 费用微应用（独立 ESM 产物）
+│   ├── expense-app/                 # 费用微应用（独立 ESM 产物）
+│   └── hcm-app/                     # 组织人事微应用（独立 ESM 产物，经 /apps/hcm 装载）
 ├── ecosystem/
-│   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench）
+│   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
 │   └── contracts/adr/               # P1 关键架构决策记录
 ├── deploy/                          # Dockerfile、docker-compose、PostgreSQL 初始化（仅建库）
@@ -304,7 +324,7 @@ platform/iam|tenant|audit、domains/expense
 | `FL_JWT_SECRET` | 本地开发默认值 | 所有服务必须一致，生产改 KMS/HSM |
 | `FL_JWT_TTL_SECONDS` | `1800` | 令牌有效期 |
 | `FL_AUDIT_URI` | `http://localhost:8084` | 审计服务地址 |
-| `FL_IAM_URI` / `FL_TENANT_URI` / `FL_AUTHZ_URI` / `FL_EXPENSE_URI` | 各服务本地端口 | 网关路由目标 |
+| `FL_IAM_URI` / `FL_TENANT_URI` / `FL_AUTHZ_URI` / `FL_EXPENSE_URI` / `FL_HCM_URI` | 各服务本地端口 | 网关路由目标；`FL_HCM_PORT` 可单独覆盖 HCM 端口（脚本自动设置 `FL_HCM_URI`） |
 | `FL_DB_HOST` / `FL_DB_USER` / `FL_DB_PASSWORD` | — | `postgres` profile 使用 |
 | `FL_RLS_ENABLED` | `true`（postgres profile） | 是否启用 RLS 会话注入 |
 | `FL_MFA_ENABLED` | H2 本地 `false`，postgres `true` | 管理端 TOTP 开关 |
@@ -316,6 +336,9 @@ platform/iam|tenant|audit、domains/expense
 | `VITE_API_BASE` | 空 | 前端 API 前缀，空表示同源代理 |
 | `VITE_USE_MOCK` | 空 | 设为 `1` 时工作台启用本地 mock 层（演示/截图/测试用） |
 | `VITE_EXPENSE_APP_URL` | `http://localhost:5175/expense-app.js` | 微应用模块地址 |
+| `VITE_HCM_APP_URL` | `http://localhost:5176/hcm-app.js` | 组织人事微应用模块地址 |
+| `VITE_HCM_MOCK` | 空 | 组织人事演示数据开关；工作台内嵌且已登录时默认走真实 `/api/hcm/**`，`=1` 强制演示数据 |
+| `FL_HCM_PORT` | `8087` | 组织人事服务端口覆盖（8087 被占用时使用） |
 
 样例见 [.env.example](.env.example)。
 
@@ -427,3 +450,33 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 应用中心 | 移动端响应式 |
 | --- | --- |
 | ![应用中心](docs/screenshots/14-app-center.png) | ![移动端](docs/screenshots/15-workbench-mobile.png) |
+
+### 12.3 P3 组织人事（真实接口 `/api/hcm/**`）
+
+| 组织架构与编制 | 员工花名册 |
+| --- | --- |
+| ![组织架构](docs/screenshots/17-hcm-org-tree.png) | ![花名册](docs/screenshots/18-hcm-roster.png) |
+
+| 员工档案与时间线 | 入职办理 |
+| --- | --- |
+| ![员工档案](docs/screenshots/19-hcm-employee-detail.png) | ![入职](docs/screenshots/20-hcm-onboard-form.png) |
+
+| 调岗确认 | 离职办理结果 |
+| --- | --- |
+| ![调岗](docs/screenshots/21-hcm-transfer-confirm.png) | ![离职](docs/screenshots/22-hcm-offboard-success.png) |
+
+| 通讯录（移动端） | 应用中心入口 |
+| --- | --- |
+| ![通讯录移动端](docs/screenshots/23-hcm-directory-mobile.png) | ![应用中心](docs/screenshots/16-hcm-app-center.png) |
+
+### 12.4 组织人事联调已知差异
+
+| # | 差异 | 说明 / 处理 |
+| --- | --- | --- |
+| 1 | 状态枚举 | 契约用 `PROBATION/ACTIVE/LEFT`，前端标签用 `OFFBOARDED`；`web/hcm-app/src/backend.js` 做双向映射，`PENDING_ONBOARD` 后端无对应状态，筛选回落为全部 |
+| 2 | 通讯录接口 | 前端原用 `/api/hcm/employees` 复用花名册；已改为契约中的 `/api/hcm/directory`（`size` 上限 100），条目字段 `mobile → phone`、`employeeId → id` 由适配层转换 |
+| 3 | 字段命名与 `{data}` 包装 | 后端统一 `{code,message,requestId,data}`；前端 `unwrap()` 取 `data`；员工出参为嵌套 `department/position/manager`，前端视图需要扁平 `departmentName/positionName/managerName`，由适配层摊平 |
+| 4 | 入参字段 | 前端表单用 `phone/toDepartmentId/comment/result` 等展示字段，适配层翻译为契约 `mobile/departmentId/positionId/remark`；入职工号契约必填，前端默认生成可编辑 |
+| 5 | 岗位职级 | `headcount` 契约未暴露 `jobLevel`，组织树岗位表的「职级」列为空，不影响编制口径 |
+| 6 | 组织写操作 | 部门新建/编辑仅落 `code/name/parentId`，负责人、编制、办公地点无对应契约字段（编制走 `/headcount`），前端表单多余字段被忽略 |
+| 7 | 事件 topic | `fl.hcm.employee.onboarded/changed/offboarded.v1`、`fl.hcm.org.changed.v1` 与既有 `fl.expense.report.submitted.v1` 命名风格一致，消费方按 `topic` 订阅，无差异 |

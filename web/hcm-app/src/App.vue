@@ -32,7 +32,7 @@ const basePermissions = computed(() =>
   (Array.isArray(props.permissions) ? props.permissions : []).filter(Boolean)
 )
 
-const mockEnabled = ref(props.mock ? true : isMockEnabled())
+const mockEnabled = ref(props.mock ? true : isMockEnabled(Boolean(props.token)))
 
 const personaKey = ref(
   basePermissions.value.some(item => item.startsWith('hcm:'))
@@ -237,7 +237,7 @@ async function loadDirectory() {
   directory.loading = true
   directory.error = ''
   try {
-    const data = await client.value.employees({ page: 1, size: 200 })
+    const data = await client.value.directory({ page: 1, size: 100 })
     directory.items = data?.items || []
   } catch (e) {
     directory.error = e.message || '通讯录加载失败'

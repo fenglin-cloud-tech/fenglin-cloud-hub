@@ -92,7 +92,8 @@ unset FL_WORKBENCH_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
 unset FL_EXPENSE_EVENT_SUBSCRIBERS
-start_service fl-biz-hcm 8087 "$ROOT/domains/hcm/target/fl-biz-hcm-0.1.0-SNAPSHOT.jar"
+HCM_PORT="${FL_HCM_PORT:-8087}"
+start_service fl-biz-hcm "$HCM_PORT" "$ROOT/domains/hcm/target/fl-biz-hcm-0.1.0-SNAPSHOT.jar"
 unset FL_EVENTS_TRANSPORT
 
 wait_health fl-mid-audit 8084
@@ -101,18 +102,20 @@ wait_health fl-mid-tenant 8082
 wait_health fl-mid-authz 8083
 wait_health fl-biz-workbench 8086
 wait_health fl-biz-expense 8085
-wait_health fl-biz-hcm 8087
+wait_health fl-biz-hcm "$HCM_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
+export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
 wait_health fl-gateway-admin 8090
 
-echo "==> 启动前端（工作台 / 管理端 / 费用微应用）"
+echo "==> 启动前端（工作台 / 管理端 / 费用微应用 / 组织人事微应用）"
 start_web fl-workbench "$ROOT/web/workbench/dist" 5173 "http://localhost:8080"
 start_web fl-admin "$ROOT/web/admin/dist" 5174 "http://localhost:8090"
 start_web fl-expense-app "$ROOT/web/expense-app/dist" 5175 ""
+start_web fl-hcm-app "$ROOT/web/hcm-app/dist" 5176 ""
 sleep 1
 
 cat <<EOF
@@ -121,10 +124,11 @@ cat <<EOF
   用户端统一工作台   http://localhost:5173
   管理端（独立）     http://localhost:5174
   费用微应用（独立） http://localhost:5175
+  组织人事微应用     http://localhost:5176
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086
-  组织人事服务       http://localhost:8087
+  组织人事服务       http://localhost:${HCM_PORT}
   日志目录           $LOGS
 
 演示账号：

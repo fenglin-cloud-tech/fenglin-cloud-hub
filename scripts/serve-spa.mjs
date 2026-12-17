@@ -89,11 +89,15 @@ const server = http.createServer(async (req, res) => {
     await sendFile(res, filePath)
   } catch {
     if (path.extname(url.pathname) === '') {
-      await sendFile(res, path.join(root, 'index.html'))
-    } else {
-      res.writeHead(404)
-      res.end('not found')
+      try {
+        await sendFile(res, path.join(root, 'index.html'))
+        return
+      } catch {
+        // 微应用产物（如组织人事 ESM）没有 index.html，按 404 返回而不是让进程退出
+      }
     }
+    res.writeHead(404)
+    res.end('not found')
   }
 })
 

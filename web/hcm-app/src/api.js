@@ -1,4 +1,20 @@
 import { createMockTransport } from './mock/transport'
+import {
+  toDepartmentRequest,
+  toDepartmentUpdate,
+  toDirectoryPage,
+  toEmployeeDetail,
+  toEmployeePage,
+  toMetaView,
+  toOffboardRequest,
+  toOnboardRequest,
+  toOrgView,
+  toPositionRequest,
+  toPositionUpdate,
+  toRegularizeRequest,
+  toRosterQuery,
+  toTransferRequest
+} from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
 const MOCK_STORAGE_KEY = 'fl.hcm.mock'
@@ -9,10 +25,13 @@ const MOCK_STORAGE_KEY = 'fl.hcm.mock'
  * - URL ?hcmMock=0 / ?mock=0 关闭，=1 开启
  * - 界面右上角「演示数据 / 真实接口」写入 localStorage
  */
-export function isMockEnabled() {
+export function isMockEnabled(hasToken = false) {
   const env = import.meta.env.VITE_HCM_MOCK
   if (env === '0' || env === 'false') {
     return false
+  }
+  if (env === '1' || env === 'true') {
+    return true
   }
   if (typeof window === 'undefined') {
     return true
@@ -30,10 +49,14 @@ export function isMockEnabled() {
     if (stored === '0') {
       return false
     }
+    if (stored === '1') {
+      return true
+    }
   } catch {
     return true
   }
-  return true
+  // 未显式指定时：由工作台嵌入且已有登录态 → 真实接口；独立预览无令牌 → 演示数据
+  return !hasToken
 }
 
 export function persistMockEnabled(enabled) {
@@ -97,22 +120,79 @@ export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnable
     return unwrap(payload)
   }
 
+  // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段
+  if (mockTransport) {
+    return {
+      mock: true,
+      orgTree: () => request('/api/hcm/org/tree'),
+      departments: (params = {}) => request(withQuery('/api/hcm/departments', params)),
+      createDepartment: body => request('/api/hcm/departments', { method: 'POST', body }),
+      updateDepartment: (id, body) => request(`/api/hcm/departments/${id}`, { method: 'PUT', body }),
+      positions: (params = {}) => request(withQuery('/api/hcm/positions', params)),
+      createPosition: body => request('/api/hcm/positions', { method: 'POST', body }),
+      updatePosition: (id, body) => request(`/api/hcm/positions/${id}`, { method: 'PUT', body }),
+      employees: (params = {}) => request(withQuery('/api/hcm/employees', params)),
+      employee: id => request(`/api/hcm/employees/${id}`),
+      createEmployee: body => request('/api/hcm/employees', { method: 'POST', body }),
+      regularize: (id, body) => request(`/api/hcm/employees/${id}/regularize`, { method: 'POST', body }),
+      transfer: (id, body) => request(`/api/hcm/employees/${id}/transfer`, { method: 'POST', body }),
+      offboard: (id, body) => request(`/api/hcm/employees/${id}/offboard`, { method: 'POST', body }),
+      timeline: id => request(`/api/hcm/employees/${id}/timeline`),
+      directory: (params = {}) => request(withQuery('/api/hcm/employees', { ...params, size: params.size || 100 })),
+      metaOptions: () => request('/api/hcm/meta/options')
+    }
+  }
+
   return {
-    mock: Boolean(mockTransport),
-    orgTree: () => request('/api/hcm/org/tree'),
+    mock: false,
+    orgTree: async () => {
+      const [tree, headcounts] = await Promise.all([
+        request('/api/hcm/org/tree'),
+        request('/api/hcm/headcount').catch(() => [])
+      ])
+      return toOrgView(tree, headcounts || [])
+    },
     departments: (params = {}) => request(withQuery('/api/hcm/departments', params)),
-    createDepartment: body => request('/api/hcm/departments', { method: 'POST', body }),
-    updateDepartment: (id, body) => request(`/api/hcm/departments/${id}`, { method: 'PUT', body }),
+    createDepartment: body =>
+      request('/api/hcm/departments', { method: 'POST', body: toDepartmentRequest(body) }),
+    updateDepartment: (id, body) =>
+      request(`/api/hcm/departments/${id}`, { method: 'PUT', body: toDepartmentUpdate(body) }),
     positions: (params = {}) => request(withQuery('/api/hcm/positions', params)),
-    createPosition: body => request('/api/hcm/positions', { method: 'POST', body }),
-    updatePosition: (id, body) => request(`/api/hcm/positions/${id}`, { method: 'PUT', body }),
-    employees: (params = {}) => request(withQuery('/api/hcm/employees', params)),
-    employee: id => request(`/api/hcm/employees/${id}`),
-    createEmployee: body => request('/api/hcm/employees', { method: 'POST', body }),
-    regularize: (id, body) => request(`/api/hcm/employees/${id}/regularize`, { method: 'POST', body }),
-    transfer: (id, body) => request(`/api/hcm/employees/${id}/transfer`, { method: 'POST', body }),
-    offboard: (id, body) => request(`/api/hcm/employees/${id}/offboard`, { method: 'POST', body }),
+    createPosition: body =>
+      request('/api/hcm/positions', { method: 'POST', body: toPositionRequest(body) }),
+    updatePosition: (id, body) =>
+      request(`/api/hcm/positions/${id}`, { method: 'PUT', body: toPositionUpdate(body) }),
+    employees: async (params = {}) =>
+      toEmployeePage(await request(withQuery('/api/hcm/employees', toRosterQuery(params)))),
+    employee: async id => {
+      const [detail, timeline] = await Promise.all([
+        request(`/api/hcm/employees/${id}`),
+        request(`/api/hcm/employees/${id}/timeline`).catch(() => ({ items: [] }))
+      ])
+      return toEmployeeDetail(detail, timeline?.items || [])
+    },
+    createEmployee: async body =>
+      toEmployeeDetail(await request('/api/hcm/employees', { method: 'POST', body: toOnboardRequest(body) })),
+    regularize: async (id, body) =>
+      toEmployeeDetail(await request(`/api/hcm/employees/${id}/regularize`, {
+        method: 'POST',
+        body: toRegularizeRequest(body)
+      })),
+    transfer: async (id, body) =>
+      toEmployeeDetail(await request(`/api/hcm/employees/${id}/transfer`, {
+        method: 'POST',
+        body: toTransferRequest(body)
+      })),
+    offboard: async (id, body) =>
+      toEmployeeDetail(await request(`/api/hcm/employees/${id}/offboard`, {
+        method: 'POST',
+        body: toOffboardRequest(body)
+      })),
     timeline: id => request(`/api/hcm/employees/${id}/timeline`),
-    metaOptions: () => request('/api/hcm/meta/options')
+    directory: async (params = {}) => toDirectoryPage(await request(withQuery('/api/hcm/directory', params))),
+    metaOptions: async () => {
+      await request('/api/hcm/meta/options').catch(() => null)
+      return toMetaView()
+    }
   }
 }

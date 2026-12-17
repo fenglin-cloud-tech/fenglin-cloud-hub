@@ -276,7 +276,7 @@ async function submitPosition() {
         <div><span>在职</span><b>{{ totals.headcount }}</b></div>
         <div><span>编制</span><b>{{ totals.establishment }}</b></div>
         <div><span>空缺</span><b>{{ totals.vacancy }}</b></div>
-        <div><span>试用期</span><b>{{ totals.probation }}</b></div>
+        <div v-if="totals.probation !== undefined"><span>试用期</span><b>{{ totals.probation }}</b></div>
       </div>
 
       <StatusState v-if="loading" state="loading" title="正在加载组织架构…" />

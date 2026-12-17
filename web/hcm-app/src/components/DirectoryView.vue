@@ -21,8 +21,15 @@ const filtered = computed(() => {
     if (item.status === 'OFFBOARDED') {
       return false
     }
-    if (departmentId.value && item.departmentId !== departmentId.value) {
-      return false
+    if (departmentId.value) {
+      // 真实接口的通讯录条目只带部门名称，按 id 或名称任一匹配
+      const target = props.departments.find(dept => dept.id === departmentId.value)
+      const matched = item.departmentId
+        ? item.departmentId === departmentId.value
+        : item.departmentName === (target?.name || '')
+      if (!matched) {
+        return false
+      }
     }
     if (!text) {
       return true

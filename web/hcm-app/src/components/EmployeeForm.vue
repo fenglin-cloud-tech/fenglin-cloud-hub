@@ -9,6 +9,7 @@ import {
   OFFBOARD_TYPES,
   REGULARIZE_RESULTS
 } from '../constants'
+import { defaultEmployeeNo } from '../backend'
 
 const props = defineProps({
   mode: { type: String, required: true },
@@ -26,6 +27,7 @@ const today = new Date().toISOString().slice(0, 10)
 const meta = computed(() => FORM_MODES[props.mode] || FORM_MODES.onboard)
 
 const values = reactive({
+  employeeNo: props.mode === 'onboard' ? defaultEmployeeNo() : '',
   name: '',
   gender: '男',
   phone: '',
@@ -77,10 +79,12 @@ const regularizeResults = computed(() => props.options.regularizeResults || REGU
 const offboardTypes = computed(() => props.options.offboardTypes || OFFBOARD_TYPES)
 
 const positionsForDepartment = computed(() =>
-  props.positions.filter(item => !values.departmentId || item.departmentId === values.departmentId)
+  props.positions.filter(item =>
+    !values.departmentId || !item.departmentId || item.departmentId === values.departmentId
+  )
 )
 const transferPositions = computed(() =>
-  props.positions.filter(item => item.departmentId === values.toDepartmentId)
+  props.positions.filter(item => !item.departmentId || item.departmentId === values.toDepartmentId)
 )
 
 const currentDepartmentName = computed(() => {
@@ -97,6 +101,9 @@ function clearErrors() {
 function validate() {
   clearErrors()
   if (props.mode === 'onboard') {
+    if (!values.employeeNo.trim()) {
+      errors.employeeNo = '请输入工号'
+    }
     if (!values.name.trim()) {
       errors.name = '请输入员工姓名'
     }
@@ -176,6 +183,7 @@ function positionName(id) {
 const summary = computed(() => {
   if (props.mode === 'onboard') {
     return [
+      { label: '工号', value: values.employeeNo },
       { label: '姓名', value: values.name },
       { label: '手机号', value: values.phone },
       { label: '邮箱', value: values.email },
@@ -217,6 +225,7 @@ const summary = computed(() => {
 function buildPayload() {
   if (props.mode === 'onboard') {
     return {
+      employeeNo: values.employeeNo.trim(),
       name: values.name.trim(),
       gender: values.gender,
       phone: values.phone,
@@ -280,6 +289,7 @@ function restart() {
   submitError.value = ''
   result.value = null
   step.value = 'edit'
+  values.employeeNo = defaultEmployeeNo()
   values.name = ''
   values.phone = ''
   values.email = ''
@@ -346,6 +356,15 @@ function onDepartmentChange() {
       <div v-else class="hcm-modal-body">
         <template v-if="mode === 'onboard'">
           <div class="hcm-form-grid">
+            <label class="hcm-field">
+              <span>工号 *</span>
+              <input
+                v-model="values.employeeNo"
+                placeholder="如：FL2026001"
+                :aria-invalid="Boolean(errors.employeeNo)"
+              />
+              <small v-if="errors.employeeNo" class="hcm-field-error">{{ errors.employeeNo }}</small>
+            </label>
             <label class="hcm-field">
               <span>姓名 *</span>
               <input v-model="values.name" placeholder="请输入员工姓名" :aria-invalid="Boolean(errors.name)" />
