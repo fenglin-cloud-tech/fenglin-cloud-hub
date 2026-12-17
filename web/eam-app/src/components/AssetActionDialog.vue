@@ -17,12 +17,6 @@ const emit = defineEmits(['close', 'submitted'])
 
 const config = computed(() => ACTION_MAP[props.action] || { label: '业务办理', description: '' })
 
-function afterDays(days) {
-  const date = new Date()
-  date.setDate(date.getDate() + days)
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
 const form = reactive({
   userName: props.asset.userName || '',
   userEmployeeNo: props.asset.userEmployeeNo || '',
@@ -30,12 +24,11 @@ const form = reactive({
   locationId: props.asset.locationId || props.locations[0]?.id || '',
   date: today(),
   borrowedBy: '',
-  borrowDueDate: afterDays(30),
-  repairVendor: props.asset.repairVendor || '',
+  repairVendor: '',
   repairReason: '',
-  repairDueDate: afterDays(14),
-  scrapReason: props.asset.scrapReason || '',
+  scrapReason: '',
   scrapDate: today(),
+  income: 0,
   remark: ''
 })
 
@@ -43,7 +36,7 @@ const saving = ref(false)
 const error = ref('')
 
 function validate() {
-  if (props.action === 'requisition') {
+  if (props.action === 'issue') {
     if (!form.userName.trim()) {
       return '请填写使用人'
     }
@@ -62,13 +55,8 @@ function validate() {
       return '请选择调入地点'
     }
   }
-  if (props.action === 'borrow') {
-    if (!form.borrowedBy.trim()) {
-      return '请填写借用方'
-    }
-    if (!form.borrowDueDate) {
-      return '请选择预计归还日期'
-    }
+  if (props.action === 'borrow' && !form.borrowedBy.trim()) {
+    return '请填写借用方'
   }
   if (props.action === 'repair') {
     if (!form.repairVendor.trim()) {
@@ -77,11 +65,8 @@ function validate() {
     if (!form.repairReason.trim()) {
       return '请填写维修原因'
     }
-    if (!form.repairDueDate) {
-      return '请选择预计完成日期'
-    }
   }
-  if (props.action === 'scrap' && !form.scrapReason.trim()) {
+  if (props.action === 'dispose' && !form.scrapReason.trim()) {
     return '请填写报废原因'
   }
   return ''
@@ -148,20 +133,20 @@ async function submit() {
         </div>
 
         <div class="eam-form-grid">
-          <template v-if="action === 'requisition'">
+          <template v-if="action === 'issue'">
             <label class="eam-field">
               <span class="eam-field-label eam-required">使用人</span>
               <input v-model="form.userName" class="eam-input" type="text" placeholder="员工姓名" />
-            </label>
-            <label class="eam-field">
-              <span class="eam-field-label">员工编号</span>
-              <input v-model="form.userEmployeeNo" class="eam-input" type="text" placeholder="如 FL20210018" />
             </label>
             <label class="eam-field">
               <span class="eam-field-label eam-required">使用部门</span>
               <select v-model="form.departmentId" class="eam-select">
                 <option v-for="item in departments" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
+            </label>
+            <label class="eam-field">
+              <span class="eam-field-label">员工编号</span>
+              <input v-model="form.userEmployeeNo" class="eam-input" type="text" placeholder="如 FL20210018（选填）" />
             </label>
             <label class="eam-field">
               <span class="eam-field-label">使用地点</span>
@@ -179,9 +164,7 @@ async function submit() {
             <label class="eam-field span-2">
               <span class="eam-field-label eam-required">退库地点</span>
               <select v-model="form.locationId" class="eam-select">
-                <option v-for="item in locations" :key="item.id" :value="item.id">
-                  {{ item.name }}（{{ item.company }}）
-                </option>
+                <option v-for="item in locations" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
             </label>
             <label class="eam-field">
@@ -189,7 +172,7 @@ async function submit() {
               <input v-model="form.date" class="eam-input" type="date" />
             </label>
             <div class="eam-field" style="justify-content: flex-end;">
-              <span class="eam-form-hint">退库后资产转为「闲置」，使用人信息清空。</span>
+              <span class="eam-form-hint">退库后资产转为「在库」，使用人信息清空。</span>
             </div>
           </template>
 
@@ -221,27 +204,18 @@ async function submit() {
               <span class="eam-field-label">借出日期</span>
               <input v-model="form.date" class="eam-input" type="date" />
             </label>
-            <label class="eam-field">
-              <span class="eam-field-label eam-required">预计归还日期</span>
-              <input v-model="form.borrowDueDate" class="eam-input" type="date" />
-            </label>
+            <div class="eam-field" style="justify-content: flex-end;">
+              <span class="eam-form-hint">借用归还后资产恢复在用或在库状态。</span>
+            </div>
           </template>
 
-          <template v-else-if="action === 'return-borrow'">
-            <label class="eam-field span-2">
-              <span class="eam-field-label">归还地点</span>
-              <select v-model="form.locationId" class="eam-select">
-                <option v-for="item in locations" :key="item.id" :value="item.id">{{ item.name }}</option>
-              </select>
-            </label>
+          <template v-else-if="action === 'give-back'">
             <label class="eam-field">
               <span class="eam-field-label">归还日期</span>
               <input v-model="form.date" class="eam-input" type="date" />
             </label>
-            <div class="eam-field" style="justify-content: flex-end;">
-              <span class="eam-form-hint">
-                借用方：{{ asset.borrowedBy || '—' }}，预计 {{ asset.borrowDueDate || '—' }} 归还
-              </span>
+            <div class="eam-field span-2" style="justify-content: flex-end;">
+              <span class="eam-form-hint">借用方：{{ asset.borrowedBy || '—' }}</span>
             </div>
           </template>
 
@@ -258,13 +232,9 @@ async function submit() {
               <span class="eam-field-label">送修日期</span>
               <input v-model="form.date" class="eam-input" type="date" />
             </label>
-            <label class="eam-field">
-              <span class="eam-field-label eam-required">预计完成日期</span>
-              <input v-model="form.repairDueDate" class="eam-input" type="date" />
-            </label>
           </template>
 
-          <template v-else-if="action === 'scrap'">
+          <template v-else-if="action === 'dispose'">
             <label class="eam-field span-2">
               <span class="eam-field-label eam-required">报废原因</span>
               <textarea
@@ -274,11 +244,17 @@ async function submit() {
               ></textarea>
             </label>
             <label class="eam-field">
-              <span class="eam-field-label">申请日期</span>
+              <span class="eam-field-label">处置日期</span>
               <input v-model="form.scrapDate" class="eam-input" type="date" />
             </label>
-            <div class="eam-field" style="justify-content: flex-end;">
-              <span class="eam-form-hint">报废需具备 eam:asset:dispose 权限，提交后进入待报废。</span>
+            <label class="eam-field">
+              <span class="eam-field-label">处置收入（元）</span>
+              <input v-model="form.income" class="eam-input" type="number" min="0" step="0.01" />
+            </label>
+            <div class="eam-field span-2" style="justify-content: flex-end;">
+              <span class="eam-form-hint">
+                报废需具备 eam:asset:dispose 权限，提交后资产直接转为「已处置」并写入时间线。
+              </span>
             </div>
           </template>
 
@@ -295,7 +271,7 @@ async function submit() {
           <button class="eam-btn" type="button" @click="emit('close')">取消</button>
           <button
             class="eam-btn"
-            :class="action === 'scrap' ? 'danger' : 'primary'"
+            :class="action === 'dispose' ? 'danger' : 'primary'"
             type="button"
             :disabled="saving"
             @click="submit"

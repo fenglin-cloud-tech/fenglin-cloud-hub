@@ -71,17 +71,17 @@ function denied(reason) {
 }
 
 const STATUS_TEXT = {
-  IN_USE: '使用中',
-  IDLE: '闲置',
+  IDLE: '在库',
+  IN_USE: '在用',
   BORROWED: '借出',
   REPAIRING: '维修中',
-  PENDING_SCRAP: '待报废',
-  SCRAPPED: '已报废'
+  LOST: '盘亏待处置',
+  DISPOSED: '已处置'
 }
 
 /**
  * 单个资产的业务动作可用性。
- * 返回 { requisition: {visible, allowed, reason}, ... }，scrap 额外要求 eam:asset:dispose。
+ * 返回 { issue: {visible, allowed, reason}, ... }，dispose 额外要求 eam:asset:dispose。
  */
 export function assetActionState(asset, { can } = {}) {
   const status = asset?.status || 'IDLE'
@@ -99,16 +99,16 @@ export function assetActionState(asset, { can } = {}) {
       result[action.key] = { visible: false, allowed: false, reason: missing(action.key) }
       return
     }
-    if (status === 'SCRAPPED') {
-      result[action.key] = blocked('资产已报废，不可再办理业务')
+    if (status === 'DISPOSED') {
+      result[action.key] = blocked('资产已处置，不可再办理业务')
       return
     }
     switch (action.key) {
-      case 'requisition':
-        result[action.key] = status === 'IDLE' ? ALLOWED : blocked(`仅闲置资产可领用，当前为${label}`)
+      case 'issue':
+        result[action.key] = status === 'IDLE' ? ALLOWED : blocked(`仅在库资产可领用，当前为${label}`)
         break
       case 'return':
-        result[action.key] = status === 'IN_USE' ? ALLOWED : blocked(`仅使用中的资产可退库，当前为${label}`)
+        result[action.key] = status === 'IN_USE' ? ALLOWED : blocked(`仅在用的资产可退库，当前为${label}`)
         break
       case 'transfer':
         result[action.key] = ['IN_USE', 'IDLE'].includes(status)
@@ -118,9 +118,9 @@ export function assetActionState(asset, { can } = {}) {
       case 'borrow':
         result[action.key] = ['IN_USE', 'IDLE'].includes(status)
           ? ALLOWED
-          : blocked(`仅使用中或闲置资产可借用，当前为${label}`)
+          : blocked(`仅在用或在库资产可借用，当前为${label}`)
         break
-      case 'return-borrow':
+      case 'give-back':
         result[action.key] = status === 'BORROWED' ? ALLOWED : blocked('当前资产不在借出状态')
         break
       case 'repair':
@@ -128,14 +128,12 @@ export function assetActionState(asset, { can } = {}) {
           ? blocked('资产已在维修中')
           : status === 'BORROWED'
             ? blocked('借出中的资产不可发起维修，请先办理归还')
-            : status === 'PENDING_SCRAP'
-              ? blocked('待报废资产不可发起维修')
+            : status === 'LOST'
+              ? blocked('盘亏待处置资产不可发起维修')
               : ALLOWED
         break
-      case 'scrap':
-        result[action.key] = status === 'PENDING_SCRAP'
-          ? blocked('资产已提交报废申请')
-          : ALLOWED
+      case 'dispose':
+        result[action.key] = ALLOWED
         break
       default:
         result[action.key] = ALLOWED

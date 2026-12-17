@@ -42,21 +42,21 @@ const statusNote = computed(() => {
     return ''
   }
   if (props.asset.status === 'BORROWED') {
-    return `借出至 ${props.asset.borrowedBy || '—'}，预计 ${dateText(props.asset.borrowDueDate)} 归还`
+    return `借出至 ${props.asset.borrowedBy || '—'}，归还后恢复在用或在库`
   }
   if (props.asset.status === 'REPAIRING') {
-    return `${props.asset.repairVendor || '服务商'} 维修中，预计 ${dateText(props.asset.repairDueDate)} 完成`
+    return `${props.asset.repairVendor || '服务商'} 维修中`
   }
-  if (props.asset.status === 'PENDING_SCRAP') {
-    return `报废原因：${props.asset.scrapReason || '—'}`
+  if (props.asset.status === 'LOST') {
+    return '盘点盘亏已核销，资产转为「盘亏待处置」，可继续办理报废处置'
   }
-  if (props.asset.status === 'SCRAPPED') {
-    return `已于 ${dateText(props.asset.scrapDate)} 完成报废处置`
+  if (props.asset.status === 'DISPOSED') {
+    return `已于 ${dateText(props.asset.scrapDate || props.asset.disposedAt)} 完成${props.asset.disposeType === 'SALE' ? '出售' : '报废'}处置`
   }
   if (props.asset.status === 'IDLE') {
-    return '资产闲置，可办理领用、调拨或借用'
+    return '资产在库，可办理领用、调拨或借用'
   }
-  return '资产正常使用中'
+  return '资产正常在用'
 })
 </script>
 
@@ -98,7 +98,7 @@ const statusNote = computed(() => {
           v-for="action in visibleActions"
           :key="action.key"
           class="eam-btn small"
-          :class="{ danger: action.key === 'scrap' }"
+          :class="{ danger: action.key === 'dispose' }"
           type="button"
           :disabled="!action.allowed"
           :title="action.allowed ? action.description : action.reason"

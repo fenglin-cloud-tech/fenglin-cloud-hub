@@ -137,7 +137,7 @@ public final class EamDtos {
     }
 
     public record DepreciationPreview(String period, int assetCount, BigDecimal totalAmount,
-                                      List<DepreciationLine> items) {
+                                      List<DepreciationLine> items, boolean alreadyRun) {
     }
 
     public record DepreciationRun(String id, String period, String status, int assetCount,
@@ -198,6 +198,43 @@ public final class EamDtos {
 
     public record DifferenceResult(String planId, int handledCount, int gainCount, int lossCount,
                                    List<String> assetIds) {
+    }
+
+    // ---------------------------------------------------------------- 总览
+
+    public record OverviewTotals(int count, BigDecimal originalValue, BigDecimal netValue,
+                                 BigDecimal accumulatedDepreciation, BigDecimal monthlyDepreciation,
+                                 int idleCount, int repairingCount, int borrowedCount, int lostCount,
+                                 int disposedCount) {
+    }
+
+    public record OverviewCategory(String categoryId, String name, int count,
+                                   BigDecimal originalValue, BigDecimal netValue,
+                                   BigDecimal ratio) {
+    }
+
+    public record OverviewDepartment(String departmentId, String name, int count,
+                                     BigDecimal originalValue, BigDecimal netValue) {
+    }
+
+    public record OverviewStatus(String status, String name, int count, BigDecimal ratio) {
+    }
+
+    public record OverviewMovement(String id, String assetId, String assetNo, String assetName,
+                                   String at, String type, String title, String operator,
+                                   String detail) {
+    }
+
+    public record OverviewDepreciation(boolean posted) {
+    }
+
+    public record OverviewInventory(int activePlanCount, int pendingTaskCount) {
+    }
+
+    public record Overview(String period, OverviewTotals totals, List<OverviewCategory> byCategory,
+                           List<OverviewDepartment> byDepartment, List<OverviewStatus> byStatus,
+                           List<OverviewMovement> recentMovements,
+                           OverviewDepreciation depreciation, OverviewInventory inventory) {
     }
 
     // ---------------------------------------------------------------- 元数据

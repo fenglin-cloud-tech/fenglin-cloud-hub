@@ -463,7 +463,7 @@ const RAW_ASSETS = [
     categoryId: 'cat_it',
     departmentId: 'd_admin',
     locationId: 'loc_sh_wh',
-    status: 'PENDING_SCRAP',
+    status: 'LOST',
     spec: 'Ricoh MP C3004 / 月印量超 6 万页',
     brand: 'Ricoh',
     unit: '台',
@@ -485,7 +485,7 @@ const RAW_ASSETS = [
     categoryId: 'cat_it',
     departmentId: 'd_rd',
     locationId: 'loc_sh_wh',
-    status: 'SCRAPPED',
+    status: 'DISPOSED',
     spec: 'Dell OptiPlex 7050 / i5 / 8G',
     brand: 'Dell',
     unit: '批',
@@ -636,7 +636,7 @@ function buildTimeline(raw, extra = []) {
       detail: `${raw.repairVendor}：${raw.repairReason}`
     })
   }
-  if (raw.status === 'PENDING_SCRAP') {
+  if (raw.status === 'LOST') {
     items.push({
       id: `${raw.id}_tl_scrap`,
       at: '2026-12-10T16:00:00',
@@ -646,7 +646,7 @@ function buildTimeline(raw, extra = []) {
       detail: raw.scrapReason
     })
   }
-  if (raw.status === 'SCRAPPED') {
+  if (raw.status === 'DISPOSED') {
     items.push({
       id: `${raw.id}_tl_scrapped`,
       at: `${raw.scrapDate}T15:00:00`,
@@ -687,7 +687,7 @@ export function buildAssetRecord(raw, { categories, locations, departments, curr
   const usedMonths = Math.min(usefulLifeMonths, monthsBetween(raw.startDate, now))
   let accumulated = Math.min(round2(monthly * usedMonths), depreciable)
   let netValue = round2(raw.originalValue - accumulated)
-  if (raw.status === 'SCRAPPED') {
+  if (raw.status === 'DISPOSED') {
     accumulated = depreciable
     netValue = 0
   }
@@ -731,7 +731,7 @@ export function createSeed(now = new Date()) {
 
   const postedPeriods = [periodBefore(currentPeriod, 2), periodBefore(currentPeriod, 1)]
   const depreciationRuns = postedPeriods.map((period, index) => {
-    const items = assets.filter(asset => !['SCRAPPED'].includes(asset.status))
+    const items = assets.filter(asset => !['DISPOSED'].includes(asset.status))
     const total = round2(items.reduce((sum, asset) => sum + asset.monthlyDepreciation, 0))
     return {
       id: `dep_run_${period.replace('-', '')}`,
@@ -753,7 +753,7 @@ export function createSeed(now = new Date()) {
     }
   })
 
-  const taskSource = assets.filter(asset => asset.status !== 'SCRAPPED').slice(0, 10)
+  const taskSource = assets.filter(asset => asset.status !== 'DISPOSED').slice(0, 10)
   const inventoryPlans = [
     {
       id: 'inv_202612',
@@ -768,8 +768,10 @@ export function createSeed(now = new Date()) {
       status: 'IN_PROGRESS',
       remark: '覆盖上海、北京、深圳、武汉四地资产，重点核对高价值设备',
       tasks: taskSource.map((asset, index) => {
-        const results = ['NORMAL', 'NORMAL', 'LOCATION_MISMATCH', 'NORMAL', 'SURPLUS', 'DEFICIT', 'NORMAL', 'PENDING', 'PENDING', 'PENDING']
+        // 第 3 项演示「账实地点不一致」，契约里仍记为 FOUND，只是实盘地点与台账不同
+        const results = ['FOUND', 'FOUND', 'FOUND', 'FOUND', 'SURPLUS', 'MISSING', 'FOUND', 'PENDING', 'PENDING', 'PENDING']
         const result = results[index] || 'PENDING'
+        const moved = index === 2
         return {
           id: `inv_202612_t${index + 1}`,
           assetId: asset.id,
@@ -779,11 +781,11 @@ export function createSeed(now = new Date()) {
           departmentName: asset.departmentName,
           expectedLocationId: asset.locationId,
           expectedLocationName: asset.locationName,
-          actualLocationId: result === 'LOCATION_MISMATCH' ? 'loc_sh_wh' : asset.locationId,
-          actualLocationName: result === 'LOCATION_MISMATCH' ? '上海中心仓' : asset.locationName,
+          actualLocationId: moved ? 'loc_sh_wh' : asset.locationId,
+          actualLocationName: moved ? '上海中心仓' : asset.locationName,
           result,
-          handled: result === 'NORMAL',
-          remark: result === 'LOCATION_MISMATCH' ? '实物在上海中心仓，台账未及时更新' : '',
+          handled: result === 'FOUND',
+          remark: moved ? '实物在上海中心仓，台账未及时更新' : '',
           checkedBy: result === 'PENDING' ? '' : '盘点小组 · 吴倩',
           checkedAt: result === 'PENDING' ? '' : '2026-12-16T15:20:00'
         }
@@ -812,7 +814,7 @@ export function createSeed(now = new Date()) {
         expectedLocationName: asset.locationName,
         actualLocationId: asset.locationId,
         actualLocationName: asset.locationName,
-        result: index === 0 ? 'SURPLUS' : 'NORMAL',
+        result: index === 0 ? 'SURPLUS' : 'FOUND',
         handled: true,
         remark: index === 0 ? '账外设备已补录' : '',
         checkedBy: '盘点小组 · 陈涛',
@@ -845,16 +847,16 @@ export function createSeed(now = new Date()) {
     inventoryPlans,
     meta: {
       statuses: [
-        { value: 'IN_USE', label: '使用中' },
-        { value: 'IDLE', label: '闲置' },
+        { value: 'IDLE', label: '在库' },
+        { value: 'IN_USE', label: '在用' },
         { value: 'BORROWED', label: '借出' },
         { value: 'REPAIRING', label: '维修中' },
-        { value: 'PENDING_SCRAP', label: '待报废' },
-        { value: 'SCRAPPED', label: '已报废' }
+        { value: 'LOST', label: '盘亏待处置' },
+        { value: 'DISPOSED', label: '已处置' }
       ],
       methods: [
-        { value: 'STRAIGHT_LINE', label: '年限平均法' },
-        { value: 'NO_DEPRECIATION', label: '不计提折旧' }
+        { value: 'STRAIGHT_LINE', label: '直线法' },
+        { value: 'DOUBLE_DECLINING', label: '双倍余额递减法' }
       ]
     }
   }

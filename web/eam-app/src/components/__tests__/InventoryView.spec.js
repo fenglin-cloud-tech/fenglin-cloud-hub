@@ -50,7 +50,7 @@ const plan = {
       departmentName: '平台研发部',
       expectedLocationName: '上海张江总部',
       actualLocationName: '上海张江总部',
-      result: 'NORMAL',
+      result: 'FOUND',
       handled: true
     },
     {
@@ -74,7 +74,7 @@ const plan = {
       departmentName: '制造中心',
       expectedLocationName: '武汉制造基地',
       actualLocationName: '上海中心仓',
-      result: 'LOCATION_MISMATCH',
+      result: 'MISSING',
       handled: false
     },
     {
@@ -114,7 +114,7 @@ describe('资产盘点视图', () => {
 
     expect(screen.getByText('账实相符')).toBeInTheDocument()
     expect(screen.getByText('盘盈')).toBeInTheDocument()
-    expect(screen.getByText('位置不符')).toBeInTheDocument()
+    expect(screen.getByText('盘亏')).toBeInTheDocument()
     expect(screen.getByText('待盘点')).toBeInTheDocument()
     expect(screen.getAllByText('已处理').length).toBe(1)
     expect(screen.getAllByText('待处理').length).toBe(2)

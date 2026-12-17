@@ -38,12 +38,12 @@ export const NAV_GROUPS = [
 export const TABS = NAV_GROUPS.flatMap(group => group.tabs)
 
 export const ASSET_STATUSES = [
-  { value: 'IN_USE', label: '使用中', tone: 'ok' },
-  { value: 'IDLE', label: '闲置', tone: 'info' },
+  { value: 'IDLE', label: '在库', tone: 'info' },
+  { value: 'IN_USE', label: '在用', tone: 'ok' },
   { value: 'BORROWED', label: '借出', tone: 'warn' },
   { value: 'REPAIRING', label: '维修中', tone: 'warn' },
-  { value: 'PENDING_SCRAP', label: '待报废', tone: 'danger' },
-  { value: 'SCRAPPED', label: '已报废', tone: 'gray' }
+  { value: 'LOST', label: '盘亏待处置', tone: 'danger' },
+  { value: 'DISPOSED', label: '已处置', tone: 'gray' }
 ]
 
 export const ASSET_STATUS_MAP = ASSET_STATUSES.reduce((result, item) => {
@@ -56,11 +56,10 @@ export const ASSET_STATUS_LABELS = ASSET_STATUSES.reduce((result, item) => {
   return result
 }, {})
 
+// 折旧方法取后端 EamSupport.METHODS 支持的两类，前端不再展示未实现的算法
 export const DEPRECIATION_METHODS = [
-  { value: 'STRAIGHT_LINE', label: '年限平均法' },
-  { value: 'SUM_OF_YEARS', label: '年数总和法' },
-  { value: 'DOUBLE_DECLINING', label: '双倍余额递减法' },
-  { value: 'NO_DEPRECIATION', label: '不计提折旧' }
+  { value: 'STRAIGHT_LINE', label: '直线法' },
+  { value: 'DOUBLE_DECLINING', label: '双倍余额递减法' }
 ]
 
 export const DEPRECIATION_METHOD_LABELS = DEPRECIATION_METHODS.reduce((result, item) => {
@@ -74,12 +73,12 @@ export const INVENTORY_STATUSES = [
   { value: 'COMPLETED', label: '已完成', tone: 'ok' }
 ]
 
+// 盘点结果与后端 EamSupport.INVENTORY_RESULTS 一致；差异处理动作见 DIFFERENCE_ACTIONS
 export const INVENTORY_TASK_RESULTS = [
   { value: 'PENDING', label: '待盘点', tone: 'gray' },
-  { value: 'NORMAL', label: '账实相符', tone: 'ok' },
-  { value: 'SURPLUS', label: '盘盈', tone: 'info' },
-  { value: 'DEFICIT', label: '盘亏', tone: 'danger' },
-  { value: 'LOCATION_MISMATCH', label: '位置不符', tone: 'warn' }
+  { value: 'FOUND', label: '账实相符', tone: 'ok' },
+  { value: 'MISSING', label: '盘亏', tone: 'danger' },
+  { value: 'SURPLUS', label: '盘盈', tone: 'info' }
 ]
 
 export const INVENTORY_RESULT_MAP = INVENTORY_TASK_RESULTS.reduce((result, item) => {
@@ -87,19 +86,25 @@ export const INVENTORY_RESULT_MAP = INVENTORY_TASK_RESULTS.reduce((result, item)
   return result
 }, {})
 
-// 业务动作：form 为弹窗形态，permission 决定入口是否渲染
+/** 盘点差异处理动作：盘亏核销 / 盘盈入账，与 /inventory/plans/{id}/differences 一致 */
+export const DIFFERENCE_ACTIONS = [
+  { value: 'CONFIRM_LOSS', label: '盘亏核销', result: 'MISSING' },
+  { value: 'CONFIRM_GAIN', label: '盘盈入账', result: 'SURPLUS' }
+]
+
+// 业务动作：key 即后端 /api/eam/assets/{id}/{action} 的动作名，form 为弹窗形态
 export const ASSET_ACTIONS = [
   {
-    key: 'requisition',
+    key: 'issue',
     label: '领用',
     permission: EAM_PERMISSIONS.ASSET_WRITE,
-    description: '登记使用人、使用部门与领用日期，资产由闲置转为使用中。'
+    description: '登记使用人、使用部门与领用日期，资产由在库转为在用。'
   },
   {
     key: 'return',
     label: '退库',
     permission: EAM_PERMISSIONS.ASSET_WRITE,
-    description: '使用人归还资产至指定地点，资产转为闲置。'
+    description: '使用人归还资产至指定地点，资产转为在库。'
   },
   {
     key: 'transfer',
@@ -111,25 +116,25 @@ export const ASSET_ACTIONS = [
     key: 'borrow',
     label: '借用',
     permission: EAM_PERMISSIONS.ASSET_WRITE,
-    description: '临时借出资产并登记预计归还日期。'
+    description: '临时借出资产并登记借用方。'
   },
   {
-    key: 'return-borrow',
+    key: 'give-back',
     label: '归还',
     permission: EAM_PERMISSIONS.ASSET_WRITE,
-    description: '借用归还后资产恢复使用中或闲置状态。'
+    description: '借用归还后资产恢复在用或在库状态。'
   },
   {
     key: 'repair',
     label: '维修',
     permission: EAM_PERMISSIONS.ASSET_WRITE,
-    description: '登记维修原因、服务商与预计完成日期。'
+    description: '登记维修服务商与维修原因，资产转为维修中。'
   },
   {
-    key: 'scrap',
-    label: '报废',
+    key: 'dispose',
+    label: '报废处置',
     permission: EAM_PERMISSIONS.ASSET_DISPOSE,
-    description: '资产处置需具备处置权限，提交后进入待报废状态。'
+    description: '处置需具备处置权限，提交后资产直接转为已处置并写入时间线。'
   }
 ]
 

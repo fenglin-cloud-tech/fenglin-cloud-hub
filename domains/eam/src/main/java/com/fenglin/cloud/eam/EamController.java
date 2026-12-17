@@ -30,6 +30,7 @@ import com.fenglin.cloud.eam.EamDtos.IssueRequest;
 import com.fenglin.cloud.eam.EamDtos.Location;
 import com.fenglin.cloud.eam.EamDtos.LocationRequest;
 import com.fenglin.cloud.eam.EamDtos.MetaOptions;
+import com.fenglin.cloud.eam.EamDtos.Overview;
 import com.fenglin.cloud.eam.EamDtos.RepairRequest;
 import com.fenglin.cloud.eam.EamDtos.ReturnRequest;
 import com.fenglin.cloud.eam.EamDtos.TimelineEvent;
@@ -59,13 +60,24 @@ public class EamController {
     private final EamAssetService assetService;
     private final EamDepreciationService depreciationService;
     private final EamInventoryService inventoryService;
+    private final EamOverviewService overviewService;
 
     public EamController(EamAssetService assetService,
                          EamDepreciationService depreciationService,
-                         EamInventoryService inventoryService) {
+                         EamInventoryService inventoryService,
+                         EamOverviewService overviewService) {
         this.assetService = assetService;
         this.depreciationService = depreciationService;
         this.inventoryService = inventoryService;
+        this.overviewService = overviewService;
+    }
+
+    // ---------------------------------------------------------------- 总览
+
+    @GetMapping("/overview")
+    @RequirePermission({"eam:read"})
+    public ApiResponse<Overview> overview(@RequestParam(required = false) String period) {
+        return ApiResponse.ok(overviewService.overview(period));
     }
 
     // ---------------------------------------------------------------- 分类与地点

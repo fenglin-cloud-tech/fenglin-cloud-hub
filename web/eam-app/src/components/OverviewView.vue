@@ -50,8 +50,8 @@ const maxDeptValue = computed(() =>
         <p class="eam-stat-label">在册资产</p>
         <p class="eam-stat-value">{{ integer(totals.count) }} <span style="font-size: 12px; color: #6d7f84;">项</span></p>
         <div class="eam-stat-foot">
-          <span>闲置 {{ integer(totals.idleCount) }} · 借出 {{ integer(totals.borrowedCount) }}</span>
-          <span class="eam-stat-trend">已报废 {{ integer(totals.scrappedCount) }}</span>
+          <span>在库 {{ integer(totals.idleCount) }} · 借出 {{ integer(totals.borrowedCount) }}</span>
+          <span class="eam-stat-trend">已处置 {{ integer(totals.disposedCount) }}</span>
         </div>
       </article>
 
@@ -115,7 +115,7 @@ const maxDeptValue = computed(() =>
       <section class="eam-card">
         <header class="eam-card-head">
           <h2>状态分布</h2>
-          <span class="eam-head-note">含已报废资产</span>
+          <span class="eam-head-note">含已处置资产</span>
         </header>
         <div class="eam-card-body">
           <div class="eam-status-grid">
@@ -127,7 +127,7 @@ const maxDeptValue = computed(() =>
           <div class="eam-inline-note" style="margin-top: 12px;">
             <span aria-hidden="true">◆</span>
             <span>
-              待报废 {{ integer(totals.pendingScrapCount) }} 项、维修中 {{ integer(totals.repairingCount) }} 项；
+              盘亏待处置 {{ integer(totals.lostCount) }} 项、维修中 {{ integer(totals.repairingCount) }} 项；
               {{ inventoryInfo.activePlanCount ? `${inventoryInfo.activePlanCount} 个盘点计划进行中，${inventoryInfo.pendingTaskCount} 项待盘` : '当前无进行中的盘点计划' }}。
             </span>
           </div>

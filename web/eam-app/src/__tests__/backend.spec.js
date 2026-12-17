@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   toActionRequest,
   toAsset,
+  toAssetDetail,
   toAssetPage,
   toDepreciationPreview,
   toInventoryPlan,
@@ -84,15 +85,25 @@ describe('真实接口适配层', () => {
       })
     ).toEqual({
       departmentId: 'd_rd',
+      departmentName: null,
+      custodianId: null,
+      custodianName: null,
       locationId: 'loc_sh',
       date: '2026-12-18',
-      remark: '组织调整'
+      reason: '组织调整'
     })
 
-    expect(toActionRequest('scrap', { scrapReason: '老化', scrapDate: '2026-12-18' })).toEqual({
-      scrapReason: '老化',
-      scrapDate: '2026-12-18',
-      remark: null
+    expect(
+      toActionRequest('dispose', {
+        scrapReason: '老化',
+        scrapDate: '2026-12-18',
+        income: 800
+      })
+    ).toEqual({
+      disposeType: 'SCRAP',
+      disposeDate: '2026-12-18',
+      income: 800,
+      reason: '老化'
     })
   })
 
@@ -110,14 +121,17 @@ describe('真实接口适配层', () => {
     const plan = toInventoryPlan(
       {
         id: 'p1',
-        code: 'INV-1',
+        planNo: 'INV-2026-001',
         status: 'IN_PROGRESS',
+        startDate: '2026-12-20',
+        gainCount: 1,
+        lossCount: 2,
         tasks: [
           {
             id: 't1',
             assetNo: 'FA-1',
             assetName: '资产 A',
-            checkResult: 'DEFICIT',
+            result: 'MISSING',
             handled: false,
             expectedLocationName: '上海张江'
           }
@@ -125,17 +139,43 @@ describe('真实接口适配层', () => {
       },
       { withTasks: true }
     )
-    expect(plan.tasks[0].result).toBe('DEFICIT')
+    expect(plan.code).toBe('INV-2026-001')
+    expect(plan.plannedDate).toBe('2026-12-20')
+    expect(plan.surplusCount).toBe(1)
+    expect(plan.deficitCount).toBe(2)
+    expect(plan.tasks[0].result).toBe('MISSING')
     expect(plan.tasks[0].name).toBe('资产 A')
     expect(plan.tasks[0].expectedLocationName).toBe('上海张江')
 
     const preview = toDepreciationPreview({
       period: '2026-12',
       assetCount: 1,
-      amount: 100,
-      items: [{ assetId: 'a1', assetNo: 'FA-1', name: '资产 A', amount: 100, status: 'NORMAL' }]
+      totalAmount: 100,
+      items: [{ assetId: 'a1', assetNo: 'FA-1', assetName: '资产 A', amount: 100, netBefore: 1000 }]
     })
-    expect(preview.items[0].amount).toBe(100)
+    expect(preview.amount).toBe(100)
+    expect(preview.items[0].name).toBe('资产 A')
+    expect(preview.items[0].accumulatedBefore).toBe(1000)
     expect(preview.items[0].status).toBe('NORMAL')
+  })
+
+  it('详情接口 { asset, timeline } 包装被展开', () => {
+    const detail = toAssetDetail({
+      asset: { id: 'a1', assetNo: 'FA-1', name: '资产 A', status: 'IN_USE' },
+      timeline: [
+        {
+          id: 'e1',
+          eventType: 'PURCHASE',
+          eventTypeLabel: '购置入账',
+          eventDate: '2026-01-01',
+          operator: '资产管理员',
+          remark: '验收入账'
+        }
+      ]
+    })
+    expect(detail.assetNo).toBe('FA-1')
+    expect(detail.timeline[0].title).toBe('购置入账')
+    expect(detail.timeline[0].at).toBe('2026-01-01')
+    expect(detail.timeline[0].detail).toBe('验收入账')
   })
 })

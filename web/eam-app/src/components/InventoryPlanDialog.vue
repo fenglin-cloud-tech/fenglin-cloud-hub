@@ -13,9 +13,6 @@ const emit = defineEmits(['close', 'submitted'])
 
 const form = reactive({
   name: '',
-  scope: '全公司',
-  categoryId: '',
-  locationId: '',
   departmentId: '',
   owner: '周敏',
   plannedDate: today(),
@@ -26,14 +23,8 @@ const saving = ref(false)
 const error = ref('')
 
 const scopeText = computed(() => {
-  const parts = []
-  const category = props.categories.find(item => item.id === form.categoryId)
-  const location = props.locations.find(item => item.id === form.locationId)
   const department = props.departments.find(item => item.id === form.departmentId)
-  if (category) parts.push(category.name)
-  if (department) parts.push(department.name)
-  if (location) parts.push(location.name)
-  return parts.length ? parts.join(' / ') : '全公司范围'
+  return department ? `${department.name}（部门范围内资产）` : '全公司未处置资产'
 })
 
 async function submit() {
@@ -48,7 +39,12 @@ async function submit() {
   saving.value = true
   error.value = ''
   try {
-    const plan = await props.submitHandler({ ...form, name: form.name.trim() })
+    const department = props.departments.find(item => item.id === form.departmentId)
+    const plan = await props.submitHandler({
+      ...form,
+      name: form.name.trim(),
+      departmentName: department?.name || ''
+    })
     emit('submitted', plan)
   } catch (e) {
     error.value = e.message || '盘点计划创建失败'
@@ -79,35 +75,15 @@ async function submit() {
           </label>
 
           <label class="eam-field">
-            <span class="eam-field-label">盘点范围</span>
-            <input v-model="form.scope" class="eam-input" type="text" placeholder="全公司 / 指定区域" />
-          </label>
-          <label class="eam-field">
-            <span class="eam-field-label">计划日期</span>
-            <input v-model="form.plannedDate" class="eam-input" type="date" />
-          </label>
-
-          <label class="eam-field">
-            <span class="eam-field-label">资产分类</span>
-            <select v-model="form.categoryId" class="eam-select">
-              <option value="">全部分类</option>
-              <option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option>
-            </select>
-          </label>
-          <label class="eam-field">
-            <span class="eam-field-label">使用部门</span>
+            <span class="eam-field-label">盘点范围（部门）</span>
             <select v-model="form.departmentId" class="eam-select">
               <option value="">全部部门</option>
               <option v-for="item in departments" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
-
-          <label class="eam-field span-2">
-            <span class="eam-field-label">存放地点</span>
-            <select v-model="form.locationId" class="eam-select">
-              <option value="">全部地点</option>
-              <option v-for="item in locations" :key="item.id" :value="item.id">{{ item.name }}</option>
-            </select>
+          <label class="eam-field">
+            <span class="eam-field-label">计划日期</span>
+            <input v-model="form.plannedDate" class="eam-input" type="date" />
           </label>
 
           <label class="eam-field">

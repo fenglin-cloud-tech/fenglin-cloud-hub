@@ -106,7 +106,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
   }
 
   function overview(period) {
-    const active = state.assets.filter(item => item.status !== 'SCRAPPED')
+    const active = state.assets.filter(item => item.status !== 'DISPOSED')
     const categoryTotal = sum(active, item => item.originalValue)
     const byCategory = state.categories.map(category => {
       const items = active.filter(item => item.categoryId === category.id)
@@ -171,8 +171,8 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         idleCount: state.assets.filter(item => item.status === 'IDLE').length,
         repairingCount: state.assets.filter(item => item.status === 'REPAIRING').length,
         borrowedCount: state.assets.filter(item => item.status === 'BORROWED').length,
-        pendingScrapCount: state.assets.filter(item => item.status === 'PENDING_SCRAP').length,
-        scrappedCount: state.assets.filter(item => item.status === 'SCRAPPED').length
+        lostCount: state.assets.filter(item => item.status === 'LOST').length,
+        disposedCount: state.assets.filter(item => item.status === 'DISPOSED').length
       },
       byCategory,
       byDepartment,
@@ -298,13 +298,13 @@ export function createMockTransport(seed = createSeed(), options = {}) {
   }
 
   const ACTION_STATUS = {
-    requisition: 'IN_USE',
+    issue: 'IN_USE',
     return: 'IDLE',
     transfer: null,
     borrow: 'BORROWED',
-    'return-borrow': 'IN_USE',
+    'give-back': 'IN_USE',
     repair: 'REPAIRING',
-    scrap: 'PENDING_SCRAP'
+    dispose: 'DISPOSED'
   }
 
   function runAssetAction(id, action, payload) {
@@ -312,22 +312,23 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     if (!(action in ACTION_STATUS)) {
       throw fail(404, 'FL300404', `未实现的资产动作：${action}`)
     }
-    if (asset.status === 'SCRAPPED') {
+    if (asset.status === 'DISPOSED') {
       throw fail(409, 'FL300409', '资产已报废，不可再办理业务')
     }
-    if (action === 'requisition') {
+    if (action === 'issue') {
       if (asset.status !== 'IDLE') {
-        throw fail(409, 'FL300409', '仅闲置资产可领用')
+        throw fail(409, 'FL300409', '仅在库资产可领用')
       }
       const department = state.departments.find(item => item.id === payload.departmentId)
       if (!department) {
         throw fail(400, 'FL300400', '请选择使用部门')
       }
-      requireText(payload.userName, '请填写使用人')
+      const custodianName = payload.custodianName || payload.userName
+      requireText(custodianName, '请填写使用人')
       asset.departmentId = department.id
       asset.departmentName = department.name
-      asset.userName = String(payload.userName).trim()
-      asset.userEmployeeNo = payload.userEmployeeNo || ''
+      asset.userName = String(custodianName).trim()
+      asset.userEmployeeNo = payload.custodianId || payload.userEmployeeNo || ''
       if (payload.locationId) {
         asset.locationId = payload.locationId
         attachNames(asset)
@@ -384,23 +385,20 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       })
     } else if (action === 'borrow') {
       if (!['IN_USE', 'IDLE'].includes(asset.status)) {
-        throw fail(409, 'FL300409', '仅使用中或闲置资产可借用')
+        throw fail(409, 'FL300409', '仅在用或在库资产可借用')
       }
-      requireText(payload.borrowedBy, '请填写借用方')
-      if (!payload.borrowDueDate) {
-        throw fail(400, 'FL300400', '请选择预计归还日期')
-      }
+      const borrower = payload.borrower || payload.borrowedBy
+      requireText(borrower, '请填写借用方')
       asset.status = 'BORROWED'
-      asset.borrowedBy = String(payload.borrowedBy).trim()
+      asset.borrowedBy = String(borrower).trim()
       asset.borrowDate = payload.date || todayText()
-      asset.borrowDueDate = payload.borrowDueDate
       appendTimeline(asset, {
         at: `${asset.borrowDate}T14:00:00`,
         type: 'BORROW',
         title: `借出至${asset.borrowedBy}`,
-        detail: `预计归还日期 ${asset.borrowDueDate}${payload.remark ? `；${payload.remark}` : ''}`
+        detail: payload.remark || '资产借出'
       })
-    } else if (action === 'return-borrow') {
+    } else if (action === 'give-back') {
       if (asset.status !== 'BORROWED') {
         throw fail(409, 'FL300409', '当前资产不在借出状态')
       }
@@ -424,35 +422,32 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       if (asset.status === 'REPAIRING') {
         throw fail(409, 'FL300409', '资产已在维修中')
       }
-      requireText(payload.repairVendor, '请填写维修服务商')
-      requireText(payload.repairReason, '请填写维修原因')
-      if (!payload.repairDueDate) {
-        throw fail(400, 'FL300400', '请选择预计完成日期')
-      }
+      const vendor = payload.vendor || payload.repairVendor
+      const reason = payload.remark || payload.repairReason
+      requireText(vendor, '请填写维修服务商')
+      requireText(reason, '请填写维修原因')
       asset.previousStatus = asset.status
       asset.status = 'REPAIRING'
-      asset.repairVendor = String(payload.repairVendor).trim()
-      asset.repairReason = String(payload.repairReason).trim()
-      asset.repairDueDate = payload.repairDueDate
+      asset.repairVendor = String(vendor).trim()
+      asset.repairReason = String(reason).trim()
       appendTimeline(asset, {
         at: `${payload.date || todayText()}T11:00:00`,
-        type: 'REPAIR',
+        type: 'REPAIR_START',
         title: '送修登记',
         detail: `${asset.repairVendor}：${asset.repairReason}`
       })
-    } else if (action === 'scrap') {
-      if (asset.status === 'PENDING_SCRAP') {
-        throw fail(409, 'FL300409', '资产已提交报废申请')
-      }
-      requireText(payload.scrapReason, '请填写报废原因')
-      asset.status = 'PENDING_SCRAP'
-      asset.scrapReason = String(payload.scrapReason).trim()
-      asset.scrapDate = payload.scrapDate || ''
+    } else if (action === 'dispose') {
+      const reason = payload.reason || payload.scrapReason
+      requireText(reason, '请填写报废原因')
+      asset.status = 'DISPOSED'
+      asset.disposeType = payload.disposeType || 'SCRAP'
+      asset.scrapReason = String(reason).trim()
+      asset.scrapDate = payload.disposeDate || payload.scrapDate || ''
       appendTimeline(asset, {
-        at: `${payload.scrapDate || todayText()}T16:00:00`,
-        type: 'SCRAP',
-        title: '提交报废申请',
-        detail: asset.scrapReason
+        at: `${asset.scrapDate || todayText()}T16:00:00`,
+        type: 'DISPOSE',
+        title: '报废处置完成',
+        detail: `${asset.scrapReason}，处置收入 ${payload.income || 0}`
       })
     }
     return clone(asset)
@@ -463,7 +458,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     const run = state.depreciationRuns.find(item => item.period === target)
     const items = []
     state.assets.forEach(asset => {
-      if (asset.status === 'SCRAPPED') {
+      if (asset.status === 'DISPOSED') {
         return
       }
       const remaining = round2(asset.originalValue - asset.accumulatedDepreciation - asset.residualValue)
@@ -535,7 +530,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     if (!preview.assetCount) {
       throw fail(409, 'FL300409', '本期没有需要计提折旧的资产')
     }
-    preview.items.filter(item => item.status === 'NORMAL').forEach(item => {
+    preview.items.filter(item => item.status === 'FOUND').forEach(item => {
       const asset = requireAsset(item.assetId)
       asset.accumulatedDepreciation = item.accumulatedAfter
       asset.netValue = item.netValueAfter
@@ -569,7 +564,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       assetCount: preview.assetCount,
       amount: preview.amount,
       status: 'POSTED',
-      items: preview.items.filter(item => item.status === 'NORMAL')
+      items: preview.items.filter(item => item.status === 'FOUND')
     }
     state.depreciationRuns.unshift(run)
     return clone(run)
@@ -582,8 +577,8 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       taskCount: tasks.length,
       checkedCount: tasks.filter(item => item.result !== 'PENDING').length,
       surplusCount: tasks.filter(item => item.result === 'SURPLUS').length,
-      deficitCount: tasks.filter(item => item.result === 'DEFICIT').length,
-      pendingHandleCount: tasks.filter(item => item.result !== 'PENDING' && item.result !== 'NORMAL' && !item.handled).length,
+      deficitCount: tasks.filter(item => item.result === 'MISSING').length,
+      pendingHandleCount: tasks.filter(item => item.result !== 'PENDING' && item.result !== 'FOUND' && !item.handled).length,
       tasks: undefined
     }
   }
@@ -617,8 +612,8 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     if (plan.status === 'COMPLETED') {
       throw fail(409, 'FL300409', '盘点计划已完成，不可继续录入')
     }
-    const result = payload.result || 'NORMAL'
-    if (!['PENDING', 'NORMAL', 'SURPLUS', 'DEFICIT', 'LOCATION_MISMATCH'].includes(result)) {
+    const result = payload.result || 'FOUND'
+    if (!['PENDING', 'FOUND', 'SURPLUS', 'MISSING', 'FOUND'].includes(result)) {
       throw fail(400, 'FL300400', '盘点结果不合法')
     }
     const location = payload.actualLocationId ? requireLocation(payload.actualLocationId) : null
@@ -628,7 +623,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     task.remark = payload.remark || task.remark || ''
     task.checkedBy = payload.checkedBy || '盘点小组'
     task.checkedAt = result === 'PENDING' ? '' : nowText()
-    task.handled = result === 'NORMAL'
+    task.handled = result === 'FOUND'
     if (result === 'PENDING') {
       task.checkedBy = ''
       task.checkedAt = ''
@@ -646,27 +641,15 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     if (!task) {
       throw fail(404, 'FL300404', '盘点任务不存在')
     }
-    if (task.result === 'NORMAL' || task.result === 'PENDING') {
+    if (task.result === 'FOUND' || task.result === 'PENDING') {
       throw fail(409, 'FL300409', '该盘点任务无差异需要处理')
     }
     if (task.handled) {
       throw fail(409, 'FL300409', '差异已处理，请勿重复提交')
     }
-    if (task.result === 'LOCATION_MISMATCH') {
+    if (task.result === 'MISSING') {
       const asset = requireAsset(task.assetId)
-      const location = requireLocation(payload.actualLocationId || task.actualLocationId)
-      const from = asset.locationName
-      asset.locationId = location.id
-      asset.locationName = location.name
-      asset.company = location.company || ''
-      appendTimeline(asset, {
-        type: 'INVENTORY',
-        title: '盘点位置调整',
-        detail: `${from} → ${location.name}${payload.remark ? `；${payload.remark}` : ''}`
-      })
-    } else if (task.result === 'DEFICIT') {
-      const asset = requireAsset(task.assetId)
-      asset.status = 'PENDING_SCRAP'
+      asset.status = 'LOST'
       asset.scrapReason = payload.remark || '盘点盘亏，待核实处置'
       appendTimeline(asset, {
         type: 'INVENTORY',
@@ -674,29 +657,33 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         detail: asset.scrapReason
       })
     } else if (task.result === 'SURPLUS') {
-      const category = requireCategory(payload.categoryId || task.categoryId || state.categories[0]?.id)
-      const location = requireLocation(payload.locationId || task.actualLocationId || task.expectedLocationId)
+      const category = requireCategory(
+        payload.surplusCategoryId || payload.categoryId || task.surplusCategoryId || state.categories[0]?.id
+      )
+      const locationId = payload.actualLocationId || payload.locationId
+        || task.actualLocationId || task.expectedLocationId
+      const location = requireLocation(locationId)
       const department = state.departments.find(item => item.id === payload.departmentId) || state.departments[0]
       const year = todayText().slice(0, 4)
       const seq = String(state.assets.length + 1).padStart(4, '0')
       const raw = {
         id: nextId('ast'),
         assetNo: `FA-${year}-${seq}`,
-        name: payload.name || `${task.name}（盘盈补录）`,
+        name: payload.surplusName || payload.name || task.surplusName || `${task.name}（盘盈补录）`,
         categoryId: category.id,
         departmentId: department?.id || '',
         locationId: location.id,
-        status: 'IN_USE',
-        spec: payload.spec || '盘点盘盈补录',
+        status: 'IDLE',
+        spec: payload.surplusSpec || payload.spec || '盘点盘盈补录',
         brand: '',
         unit: '台',
         quantity: 1,
-        originalValue: Number(payload.originalValue) || 5000,
+        originalValue: Number(payload.surplusOriginalCost ?? payload.originalValue) || 5000,
         purchaseDate: todayText(),
         startDate: todayText(),
         supplier: '',
         keeperName: payload.operator || '盘点小组',
-        userName: department?.name || '',
+        userName: '',
         userEmployeeNo: '',
         warrantyEnd: '',
         remark: payload.remark || '盘盈补录'
@@ -730,10 +717,49 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     return clone(task)
   }
 
+  function registerSurplusTask(planId, payload) {
+    const plan = requirePlan(planId)
+    if (plan.status !== 'IN_PROGRESS') {
+      throw fail(409, 'FL300409', '盘点计划未开始或已结束，不能登记盘盈')
+    }
+    const name = requireText(payload.surplusName || payload.name, '请填写盘盈资产名称')
+    const cost = Number(payload.surplusOriginalCost ?? payload.originalValue)
+    if (!(cost > 0)) {
+      throw fail(400, 'FL300400', '盘盈资产原值必须大于 0')
+    }
+    const location = payload.actualLocationId ? requireLocation(payload.actualLocationId) : null
+    const category = payload.surplusCategoryId ? requireCategory(payload.surplusCategoryId) : null
+    const task = {
+      id: nextId('inv_t'),
+      assetId: '',
+      assetNo: '',
+      name,
+      categoryId: category?.id || '',
+      categoryName: category?.name || '',
+      departmentName: '',
+      expectedLocationId: '',
+      expectedLocationName: '',
+      actualLocationId: location?.id || '',
+      actualLocationName: location?.name || '',
+      result: 'SURPLUS',
+      handled: false,
+      remark: payload.remark || '',
+      surplusName: name,
+      surplusSpec: payload.surplusSpec || '',
+      surplusCategoryId: category?.id || '',
+      surplusOriginalCost: cost,
+      checkedBy: '盘点小组',
+      checkedAt: nowText()
+    }
+    plan.tasks = [...(plan.tasks || []), task]
+    refreshPlanStatus(plan)
+    return clone(task)
+  }
+
   function createInventoryPlan(payload) {
     const name = requireText(payload.name, '请填写盘点计划名称')
     const scope = payload.scope || '全公司'
-    let candidates = state.assets.filter(item => item.status !== 'SCRAPPED')
+    let candidates = state.assets.filter(item => item.status !== 'DISPOSED')
     if (payload.categoryId) {
       candidates = candidates.filter(item => item.categoryId === payload.categoryId)
     }
@@ -865,7 +891,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       await delay(latency)
     }
 
-    if (pathname === '/api/eam/meta' && verb === 'GET') {
+    if (pathname === '/api/eam/meta/options' && verb === 'GET') {
       return {
         currentPeriod: state.currentPeriod || currentPeriod(),
         statuses: state.meta.statuses,
@@ -895,7 +921,8 @@ export function createMockTransport(seed = createSeed(), options = {}) {
 
     const assetMatch = pathname.match(/^\/api\/eam\/assets\/([^/]+)$/)
     if (assetMatch && verb === 'GET') {
-      return clone(requireAsset(assetMatch[1]))
+      const asset = clone(requireAsset(assetMatch[1]))
+      return { asset, timeline: asset.timeline || [] }
     }
 
     const actionMatch = pathname.match(/^\/api\/eam\/assets\/([^/]+)\/([a-z-]+)$/)
@@ -903,11 +930,11 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       return runAssetAction(actionMatch[1], actionMatch[2], payload)
     }
 
-    if (pathname === '/api/eam/depreciations/preview' && verb === 'GET') {
+    if (pathname === '/api/eam/depreciation/preview' && verb === 'GET') {
       return depreciationPreview(query.period)
     }
 
-    if (pathname === '/api/eam/depreciations' && verb === 'GET') {
+    if (pathname === '/api/eam/depreciation/runs' && verb === 'GET') {
       const period = query.period
       const items = state.depreciationRuns
         .filter(run => !period || run.period === period)
@@ -917,55 +944,139 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           runAt: run.runAt,
           operator: run.operator,
           assetCount: run.assetCount,
-          amount: run.amount,
+          totalAmount: run.amount,
           status: run.status
         }))
       return { items: clone(items), total: items.length }
     }
 
-    if (pathname === '/api/eam/depreciations' && verb === 'POST') {
+    if (pathname === '/api/eam/depreciation/runs' && verb === 'POST') {
       return runDepreciation(payload)
     }
 
-    const runMatch = pathname.match(/^\/api\/eam\/depreciations\/([^/]+)$/)
+    if (pathname === '/api/eam/depreciation/details' && verb === 'GET') {
+      const items = state.depreciationRuns
+        .filter(run => !query.period || run.period === query.period)
+        .flatMap(run => (run.items || []).map(item => ({
+          assetId: item.assetId,
+          assetNo: item.assetNo,
+          assetName: item.name,
+          period: run.period,
+          amount: item.amount,
+          accumulatedAfter: item.accumulatedAfter,
+          netAfter: item.netValueAfter
+        })))
+        .filter(item => !query.assetId || item.assetId === query.assetId)
+      return { items: clone(items), total: items.length }
+    }
+
+    const runMatch = pathname.match(/^\/api\/eam\/depreciation\/runs\/([^/]+)$/)
     if (runMatch && verb === 'GET') {
       const run = state.depreciationRuns.find(item => item.id === runMatch[1] || item.period === runMatch[1])
       if (!run) {
         throw fail(404, 'FL300404', '折旧计提记录不存在')
       }
-      return clone(run)
+      return { ...clone(run), totalAmount: run.amount }
     }
 
-    if (pathname === '/api/eam/inventories' && verb === 'GET') {
+    if (pathname === '/api/eam/inventory/plans' && verb === 'GET') {
       const items = state.inventoryPlans.map(planSummary)
       return { items: clone(items), total: items.length }
     }
 
-    if (pathname === '/api/eam/inventories' && verb === 'POST') {
-      return createInventoryPlan(payload)
+    if (pathname === '/api/eam/inventory/plans' && verb === 'POST') {
+      const plan = createInventoryPlan(payload)
+      return { plan, tasks: clone(requirePlan(plan.id).tasks || []) }
     }
 
-    const planMatch = pathname.match(/^\/api\/eam\/inventories\/([^/]+)$/)
+    const planMatch = pathname.match(/^\/api\/eam\/inventory\/plans\/([^/]+)$/)
     if (planMatch && verb === 'GET') {
-      return clone(requirePlan(planMatch[1]))
+      const plan = requirePlan(planMatch[1])
+      return { plan: planSummary(plan), tasks: clone(plan.tasks || []) }
     }
 
-    const checkMatch = pathname.match(/^\/api\/eam\/inventories\/([^/]+)\/tasks\/([^/]+)\/check$/)
+    const startMatch = pathname.match(/^\/api\/eam\/inventory\/plans\/([^/]+)\/start$/)
+    if (startMatch && verb === 'POST') {
+      const plan = requirePlan(startMatch[1])
+      if (plan.status !== 'DRAFT') {
+        throw fail(409, 'FL300409', '只有草稿状态的盘点计划可以开始')
+      }
+      plan.status = 'IN_PROGRESS'
+      return { plan: planSummary(plan), tasks: clone(plan.tasks || []) }
+    }
+
+    const closeMatch = pathname.match(/^\/api\/eam\/inventory\/plans\/([^/]+)\/close$/)
+    if (closeMatch && verb === 'POST') {
+      const plan = requirePlan(closeMatch[1])
+      if (plan.status !== 'IN_PROGRESS') {
+        throw fail(409, 'FL300409', '只有盘点中的计划可以结束')
+      }
+      const pending = (plan.tasks || []).filter(item => item.result === 'PENDING')
+      if (pending.length) {
+        throw fail(422, 'FL300422', `还有 ${pending.length} 项资产未录入盘点结果`)
+      }
+      const unhandled = (plan.tasks || []).filter(item => !item.handled)
+      if (unhandled.length) {
+        throw fail(422, 'FL300422', `还有 ${unhandled.length} 项盘点差异未处理`)
+      }
+      plan.status = 'COMPLETED'
+      plan.closedAt = nowText()
+      return { plan: planSummary(plan), tasks: clone(plan.tasks || []) }
+    }
+
+    const checkMatch = pathname.match(/^\/api\/eam\/inventory\/tasks\/([^/]+)\/check$/)
     if (checkMatch && verb === 'POST') {
-      return checkInventoryTask(checkMatch[1], checkMatch[2], payload)
+      const owner = state.inventoryPlans.find(plan =>
+        (plan.tasks || []).some(item => item.id === checkMatch[1])
+      )
+      if (!owner) {
+        throw fail(404, 'FL300404', '盘点任务不存在')
+      }
+      return checkInventoryTask(owner.id, checkMatch[1], payload)
     }
 
-    const handleMatch = pathname.match(/^\/api\/eam\/inventories\/([^/]+)\/tasks\/([^/]+)\/handle$/)
-    if (handleMatch && verb === 'POST') {
-      return handleInventoryDifference(handleMatch[1], handleMatch[2], payload)
+    const surplusMatch = pathname.match(/^\/api\/eam\/inventory\/plans\/([^/]+)\/surplus$/)
+    if (surplusMatch && verb === 'POST') {
+      return registerSurplusTask(surplusMatch[1], payload)
+    }
+
+    const differencesMatch = pathname.match(/^\/api\/eam\/inventory\/plans\/([^/]+)\/differences$/)
+    if (differencesMatch && verb === 'POST') {
+      const items = payload.items || []
+      if (!items.length) {
+        throw fail(400, 'FL300400', '差异处理明细不能为空')
+      }
+      let handledCount = 0
+      let gainCount = 0
+      let lossCount = 0
+      const assetIds = []
+      items.forEach(item => {
+        const task = (requirePlan(differencesMatch[1]).tasks || []).find(row => row.id === item.taskId)
+        if (!task) {
+          throw fail(404, 'FL300404', '盘点任务不存在')
+        }
+        const expected = task.result === 'MISSING' ? 'CONFIRM_LOSS' : 'CONFIRM_GAIN'
+        if (item.action !== expected) {
+          throw fail(422, 'FL300422', '盘点差异处理动作与盘点结果不匹配')
+        }
+        const updated = handleInventoryDifference(differencesMatch[1], item.taskId, item)
+        assetIds.push(updated.assetId)
+        handledCount += 1
+        if (task.result === 'MISSING') {
+          lossCount += 1
+        } else {
+          gainCount += 1
+        }
+      })
+      return { planId: differencesMatch[1], handledCount, gainCount, lossCount, assetIds }
     }
 
     if (pathname === '/api/eam/categories' && verb === 'GET') {
       const items = state.categories.map(category => ({
         ...category,
-        assetCount: state.assets.filter(asset => asset.categoryId === category.id && asset.status !== 'SCRAPPED').length
+        assetCount: state.assets.filter(asset => asset.categoryId === category.id && asset.status !== 'DISPOSED').length
       }))
-      return { items: clone(items), total: items.length }
+      return clone(items)
     }
 
     if (pathname === '/api/eam/categories' && verb === 'POST') {
@@ -980,9 +1091,9 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     if (pathname === '/api/eam/locations' && verb === 'GET') {
       const items = state.locations.map(location => ({
         ...location,
-        assetCount: state.assets.filter(asset => asset.locationId === location.id && asset.status !== 'SCRAPPED').length
+        assetCount: state.assets.filter(asset => asset.locationId === location.id && asset.status !== 'DISPOSED').length
       }))
-      return { items: clone(items), total: items.length }
+      return clone(items)
     }
 
     if (pathname === '/api/eam/locations' && verb === 'POST') {

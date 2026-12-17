@@ -76,9 +76,21 @@ public class EamDepreciationService {
     public DepreciationPreview preview(String period) {
         String tenantId = EamSupport.requireTenant();
         YearMonth month = EamSupport.period(period);
+        String periodNo = month.toString();
+        List<RunRow> existing = jdbc.query("""
+                SELECT id, period_no, run_at, status, asset_count, total_amount, event_id, operator,
+                       remark FROM eam_depreciation_run WHERE tenant_id = ? AND period_no = ?
+                """, EamRepository.RUN_MAPPER, tenantId, periodNo);
+        // 期间已计提时回放批次明细，保证预览与已过账结果同口径
+        if (!existing.isEmpty()) {
+            RunRow row = existing.get(0);
+            return new DepreciationPreview(periodNo, row.assetCount(),
+                    EamSupport.money(row.totalAmount()),
+                    loadLines(tenantId, " AND run_id = ?", row.id()), true);
+        }
         List<Computed> computed = compute(tenantId, month);
-        return new DepreciationPreview(month.toString(), computed.size(), total(computed),
-                computed.stream().map(this::toLine).toList());
+        return new DepreciationPreview(periodNo, computed.size(), total(computed),
+                computed.stream().map(this::toLine).toList(), false);
     }
 
     @Transactional

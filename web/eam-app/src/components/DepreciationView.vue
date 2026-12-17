@@ -206,8 +206,8 @@ function switchPeriod(offset) {
               <td>{{ item.name }}</td>
               <td>{{ item.categoryName || '—' }}</td>
               <td class="eam-cell-amount eam-num">{{ currency(item.amount ?? item.monthlyDepreciation) }}</td>
-              <td class="eam-cell-amount eam-num">{{ currency(item.accumulated ?? item.accumulatedDepreciation) }}</td>
-              <td class="eam-cell-amount eam-num">{{ currency(item.netValue) }}</td>
+              <td class="eam-cell-amount eam-num">{{ currency(item.accumulatedAfter ?? item.accumulated) }}</td>
+              <td class="eam-cell-amount eam-num">{{ currency(item.netValueAfter ?? item.netValue) }}</td>
             </tr>
             <tr v-if="!(runDetail.items || []).length">
               <td colspan="6" class="eam-muted" style="text-align: center; padding: 20px;">

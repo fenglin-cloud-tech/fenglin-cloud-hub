@@ -52,11 +52,8 @@ function validate() {
   if (!Number.isFinite(value) || value <= 0) {
     return '请输入有效的购置原值'
   }
-  if (!form.purchaseDate || !form.startDate) {
-    return '请选择购置日期与启用日期'
-  }
-  if (form.startDate < form.purchaseDate) {
-    return '启用日期不能早于购置日期'
+  if (!form.purchaseDate) {
+    return '请选择购置日期'
   }
   return ''
 }
@@ -126,7 +123,7 @@ async function submit() {
             <select v-model="form.locationId" class="eam-select">
               <option value="">请选择地点</option>
               <option v-for="item in locations" :key="item.id" :value="item.id">
-                {{ item.name }}（{{ item.company }}）
+                {{ item.name }}
               </option>
             </select>
           </label>
@@ -158,8 +155,9 @@ async function submit() {
             <input v-model="form.purchaseDate" class="eam-input" type="date" />
           </label>
           <label class="eam-field">
-            <span class="eam-field-label eam-required">启用日期</span>
+            <span class="eam-field-label">启用日期</span>
             <input v-model="form.startDate" class="eam-input" type="date" />
+            <span class="eam-form-hint">登记参考，启用按月折旧起始于购置次月</span>
           </label>
 
           <label class="eam-field">
@@ -181,11 +179,9 @@ async function submit() {
           </label>
 
           <label class="eam-field">
-            <span class="eam-field-label">初始状态</span>
-            <select v-model="form.status" class="eam-select">
-              <option value="IN_USE">使用中</option>
-              <option value="IDLE">闲置</option>
-            </select>
+            <span class="eam-field-label">入账状态</span>
+            <input class="eam-input" type="text" value="在库（购置入账）" disabled />
+            <span class="eam-form-hint">购置入账固定为在库，领用后转为在用</span>
           </label>
           <label class="eam-field">
             <span class="eam-field-label">员工编号</span>
@@ -200,7 +196,10 @@ async function submit() {
 
         <div class="eam-inline-note" style="margin-top: 14px;">
           <span aria-hidden="true">◆</span>
-          <span>折旧年限与残值率沿用所选分类的政策，入账后可在折旧计提中预览首月折旧额。</span>
+          <span>
+            折旧年限与残值率沿用所选分类的政策；本期契约落库字段为名称、分类、规格、使用部门、存放地点、
+            原值、购置日期、保管人与备注，品牌/数量/供应商/保修/启用日期待主数据与合同接口就绪后接入。
+          </span>
         </div>
       </div>
 

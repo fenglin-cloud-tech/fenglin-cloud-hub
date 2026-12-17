@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -8,6 +8,7 @@
 > P5 打通「组织人事 × 费用报销」主数据与审批链路：费用域消费 HCM 员工事件并保存员工组织投影，报销单自动带出部门/成本中心/直属上级，审批路由直属上级优先、无上级回退租户管理员/HR 管理员，离职后阻断新报销并在工作台提示。
 > P7 在 `domains/fin` + `web/fin-app` 交付「丰麟云财务·财务会计」（FL-FIN-03）：会计科目、币种汇率、会计期间、核算维度、期初余额、凭证录入/提交/审核/记账/红冲、期末结转关账与反关账、资产负债表/利润表/现金流量表/科目余额表/明细账；费用报销审批通过自动生成凭证，制单/审核/记账三权分离，契约见 `ecosystem/contracts/openapi/fin.yaml`。
 > P8 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·考勤与排班」（FL-HCM-02）：班次与排班模板、员工/部门排班、Web/移动打卡（GPS 定位与手工地点、幂等）、我的考勤月历、请假与加班申请及审批、考勤异常申诉与处理、团队出勤看板、月度汇总与月结锁定；月结发布 `fl.hcm.attendance.monthly_closed.v1` 供薪酬核算消费，契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 attendance 部分。
+> P9 在 `domains/eam` + `web/eam-app` 交付「丰麟云资产·固定资产」（FL-EAM-01）：资产分类与折旧政策、存放地点、资产来源、资产台账（购置登记、领用、退库、调拨、借用、归还、维修、报废处置，全程变更时间线）、折旧试算/计提批次/折旧明细、盘点计划/任务/盘盈盘亏差异处理；计提完成发布 `fl.eam.depreciation.posted.v1`，财务会计消费后生成折旧凭证，契约见 `ecosystem/contracts/openapi/eam.yaml`。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -42,6 +43,9 @@
 | 财务权限点（P7） | `fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、`fin:voucher:post`、`fin:period:close`、`fin:report:read`；制单、审核、记账三权分离，关账与反关账写审计 |
 | 考勤与排班（P8 / FL-HCM-02） | 独立入口 `/apps/hcm?tab=attendance`：班次/模板/排班、Web 与移动打卡（经纬度、地点、来源与幂等键）、我的考勤月历、请假/加班/调休申请、异常申诉与处理、团队出勤看板、月度汇总与月结；月结后锁定打卡与申请 |
 | 考勤事件与权限点（P8） | `fl.hcm.attendance.clocked/leave.approved/overtime.approved/monthly_closed.v1`；权限点 `att:read`、`att:clock`、`att:schedule:write`、`att:leave:approve`、`att:summary:close`，按员工/经理/HR 三级授予 |
+| 固定资产（P9 / FL-EAM-01） | 独立微应用：资产总览、资产台账（关键词/分类/部门/地点/状态筛选与分页）、购置登记、资产卡片（折旧明细 + 变更时间线）、领用/退库/调拨/借用/归还/维修/报废处置、折旧计提（试算/执行/批次明细）、盘点计划/任务录入/盘盈盘亏差异处理、分类与地点主数据维护 |
+| 固定资产服务与事件（P9） | `domains/eam` 独立服务与独立库（Flyway V1~V3）；状态机 `IDLE/IN_USE/BORROWED/REPAIRING/LOST/DISPOSED`；计提发布 `fl.eam.depreciation.posted.v1`，财务会计按 `(tenant, EAM_DEPRECIATION, runId)` 幂等生成「借 折旧费用 / 贷 累计折旧」凭证 |
+| 固定资产权限点（P9） | `eam:read`、`eam:asset:write`、`eam:asset:dispose`、`eam:depreciation:run`、`eam:inventory:write`（IAM `V12__eam_permissions.sql`） |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -95,10 +99,12 @@ scripts/stop-local.sh
 | 费用微应用（独立） | http://localhost:5175 | 独立构建的 ESM 模块 |
 | 组织人事微应用（独立） | http://localhost:5176 | 独立构建的 ESM 模块，由工作台 `/apps/hcm` 动态装载 |
 | 财务会计微应用（独立） | http://localhost:5177 | 独立构建的 ESM 模块，由工作台 `/apps/fin` 动态装载 |
+| 固定资产微应用（独立） | http://localhost:5178 | 独立构建的 ESM 模块，由工作台 `/apps/eam` 动态装载 |
 | 用户端网关 | http://localhost:8080 | `/api/**` |
 | 管理端网关 | http://localhost:8090 | `/api/admin/**`、`/api/audit/**` |
 | 组织人事服务 | http://localhost:8087 | `/api/hcm/**`（端口被占用时用 `FL_HCM_PORT=18087` 覆盖，脚本会同步设置网关 `FL_HCM_URI`） |
 | 财务会计服务 | http://localhost:8088 | `/api/fin/**`（端口被占用时用 `FL_FIN_PORT=18088` 覆盖，脚本会同步设置网关 `FL_FIN_URI`） |
+| 固定资产服务 | http://localhost:8089 | `/api/eam/**`（端口被占用时用 `FL_EAM_PORT=18089` 覆盖，脚本会同步设置网关 `FL_EAM_URI`） |
 
 ### 2.3 演示账号
 
@@ -111,7 +117,7 @@ scripts/stop-local.sh
 | `hradmin` | `User@12345` | HR 管理员（tnt_demo） | 用户端，组织人事全量权限（含组织维护与离职） |
 | `hrmanager` | `User@12345` | HR 经理（tnt_demo） | 用户端，组织人事员工写权限、无组织维护 |
 | `caiwu` | `User@12345` | 财务会计（tnt_demo，`FINANCE_ACCOUNTANT`） | 用户端，科目维护 + 制单 + 报表，无审核/记账/关账 |
-| `caiwuzhuguan` | `User@12345` | 财务主管（tnt_demo，`FINANCE_MANAGER`） | 用户端，审核 + 记账 + 关账/反关账 + 报表，无制单 |
+| `caiwuzhuguan` | `User@12345` | 财务主管（tnt_demo，`FINANCE_MANAGER`） | 用户端，审核 + 记账 + 关账/反关账 + 报表，无制单；同时具备固定资产全量权限（可作资产管理员） |
 | `platformadmin` | `Admin@12345` | 平台管理员 | 管理端 |
 
 > 本地默认 `FL_MFA_ENABLED=false`，管理端登录不弹二次认证；需要验证 MFA 时以 `FL_MFA_ENABLED=true` 启动 IAM，按第 9 节 ADR-P1-004 的接口完成绑定与挑战。
@@ -128,6 +134,7 @@ scripts/stop-local.sh
 8. 财务会计（真实 `/api/fin/**`）：`zhangsan` 登录 → 选租户 → 费用应用提交报销 → `tenantadmin` 在工作台待办审批通过 → 费用域发布 `fl.expense.report.approved` → 财务域自动生成草稿凭证 → `caiwu` 登录进入「应用中心 → 丰麟云财务·财务会计」查看自动凭证并提交审核 → `caiwuzhuguan` 审核 → `tenantadmin` 记账（三权分离：制单/审核/记账不得同一人）→ 财务报表页查看资产负债表/利润表/科目余额表 → 期间管理页月结关账 → 关账后录入凭证被阻断（422）。
 9. 考勤与排班（真实 `/api/hcm/attendance/**`）：`zhangsan` 登录 → 应用中心 → 「丰麟云人力·考勤与排班」→ 考勤首页完成打卡（浏览器拒绝定位时手工选择打卡地点）→ 我的考勤查看月历与考勤记录 → 申请页提交请假（年假/事假）→ `tenantadmin` 或 `hrmanager` 在「团队考勤」待审批中通过 → 员工在「异常申诉」提交申诉 → 经理/HR 处理申诉 → `hradmin` 进入「班次与排班 → 月度汇总」核对出勤、迟到早退、请假与加班 → 「月结」锁定当月考勤。月结后新增打卡/请假返回 409。
 10. 前端真实/演示切换：人力微应用右上角可切换「演示数据 / 真实接口」，真实模式全部请求命中 `/api/hcm/**`；也可用 `?hcmMock=0` 强制真实模式。
+11. 固定资产（真实 `/api/eam/**`）：`tenantadmin`（或 `caiwuzhuguan`）登录 → 选租户 → 应用中心 →「丰麟云资产·固定资产」→ 资产总览核对在册数量/原值净值/本月折旧 → 资产台账「购置登记」新增一笔资产（入账状态为在库）→「折旧计提」切换期间预览、执行计提（生成批次）→ 批次明细核对逐资产金额与净值 → 打开财务微应用「凭证」查看自动生成的折旧凭证（来源 `EAM_DEPRECIATION`，借折旧费用/贷累计折旧）→ 回固定资产「资产盘点」新建计划并「开始盘点」，逐条录入盘点结果（账实相符 / 盘亏），对盘亏任务「处理差异 → 盘亏核销」，可「登记盘盈」后处理入账，全部处理完「结束盘点」→ 回到资产卡片对盘亏资产执行「报废处置」（需 `eam:asset:dispose`），状态直接变为已处置并写入时间线。全流程请求均为真实 `/api/eam/**`，无 mock。
 
 也可直接运行：
 
@@ -187,6 +194,9 @@ npm test -w @fl/hcm-app
 # 财务会计微应用组件与 mock 接口测试
 npm test -w @fl/fin-app
 
+# 固定资产微应用组件、适配层与 mock 接口测试
+npm test -w @fl/eam-app
+
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
 ```
@@ -236,6 +246,13 @@ python3 scripts/smoke-test.py
 | `AttEventIdempotencyTest` / `AttSmokeFlowTest` | 考勤事件幂等消费、打卡→请假→异常→汇总→月结主链 |
 | `AttendanceHome/Mine/Admin/Team.spec.js` | 打卡定位与手工地点、月历与记录、班次/排班/汇总/月结、团队待审批 |
 | `mock.spec.js`（hcm-app 考勤） | 考勤演示数据层：打卡、申请、申诉、汇总与月结口径 |
+| `EamAssetLifecycleTest` / `EamDisposalTest` / `EamInventoryTest` | 购置→领用→借用/归还→维修→退库→报废处置状态机与时间线；盘亏核销与盘盈入账 |
+| `EamDepreciationTest` / `EamSmokeFlowTest` | 试算/计提/批次明细口径与重复计提拦截；总览与折旧金额一致性全链路 |
+| `FinEamDepreciationVoucherTest` / `EamEventIdempotencyTest` | 计提事件幂等消费、财务折旧凭证借贷与来源幂等 |
+| `EamPermissionTest` / `EamTenantIsolationTest` / `EamRlsPolicyMigrationTest` | `eam:*` 权限点、跨租户资产/批次/计划隔离、PostgreSQL RLS 迁移契约 |
+| `backend.spec.js`（eam-app） | 契约适配层：`{asset,timeline}`/`{plan,tasks}` 展开、动作入参裁剪、预览与盘点字段映射 |
+| `transport.spec.js`（eam-app） | 演示数据层：台账筛选分页、领用校验、折旧同口径与重复计提、盘点差异处理 |
+| `AssetListView/AssetDetail/DepreciationView/InventoryView/OverviewView/AssetFormDialog.spec.js` | 台账与详情、折旧试算与批次、盘点任务与差异、总览口径、购置表单校验 |
 
 ### 3.1 数据库迁移说明
 
@@ -335,6 +352,65 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 - 加班补偿方式选择「加班费」时仅记录 `compTime=false`，不产生调休额度。
 - 月结后反月结未实现；月结锁定后打卡、请假、排班均返回 409。
 
+### 3.4 固定资产（FL-EAM-01）集成说明
+
+集成分支 `eam-integration`，基线 P9 `083e2d8`，合并来源：后端 `2be4ce4`（本地 `eam-backend`）、前端 `9d8acc4`（本地 `eam-frontend`）。两个 bundle 内的分支都叫 `att-integration`，按 bundle 分别 fetch 到本地 `eam-backend` / `eam-frontend` 后再合并；两侧改动文件无交集，两次合并均无冲突、未做手工冲突解决，合并后按契约做了收敛与必要补齐。
+
+**契约收敛（`ecosystem/contracts/openapi/eam.yaml` ↔ `web/eam-app/src/{api.js,backend.js}`）**
+
+以契约与后端实现为事实源，前端适配层做最小修正，未改动业务逻辑：
+
+| 差异 | 处理 |
+| --- | --- |
+| 路径：前端 `/api/eam/meta`、`/depreciations[/preview|/{id}]`、`/inventories[/{id}|/{id}/tasks/{tid}/check|handle]` | 统一为契约路径：`/meta/options`、`/depreciation/preview`、`/depreciation/runs[/{runId}]`、`/inventory/plans[/{planId}]`、`/inventory/tasks/{taskId}/check`、`/inventory/plans/{planId}/differences`、`/inventory/plans/{planId}/surplus` |
+| 资产状态：前端 `IN_USE/IDLE/BORROWED/REPAIRING/PENDING_SCRAP/SCRAPPED`，后端 `IDLE/IN_USE/BORROWED/REPAIRING/LOST/DISPOSED` | 前端枚举与标签统一为后端取值：「待报废/已报废」改为「盘亏待处置 `LOST` / 已处置 `DISPOSED`」，报废不再落中间态 |
+| 报废动作：前端「待报废」中间态，后端 `dispose` 直接处置 | 动作统一为 `dispose`（`disposeType=SCRAP`），提交后直接 `DISPOSED` 并写时间线；已处置资产全部动作禁用，权限点 `eam:asset:dispose` |
+| 动作名：前端 `requisition/return-borrow/scrap` | 统一为契约动作 `issue/give-back/dispose`；`return/transfer/borrow/repair` 同名保留。表单多余字段（员工编号、预计归还/完成日期）不再提交 |
+| 折旧预览/执行/明细：前端 `amount`、`alreadyRun`、行 `name/accumulatedBefore/netValueAfter`；契约 `totalAmount`、`items[].assetName/netBefore/netAfter/accumulatedAfter` | 适配层映射 `totalAmount→amount`、`assetName→name`、`netBefore→accumulatedBefore`、`netAfter→netValueAfter`；`alreadyRun` 由同期间批次是否存在推导（契约预览不返回该标记）；契约无跳过项时 `skippedCount=0` |
+| 盘点：前端 `NORMAL/DEFICIT/LOCATION_MISMATCH`、`/{planId}/tasks/{taskId}/handle` | 统一为 `FOUND/MISSING/SURPLUS`；差异处理改走 `POST /inventory/plans/{planId}/differences`，按 `items[{taskId,action,remark}]` 提交，动作只有 `CONFIRM_LOSS`（盘亏）、`CONFIRM_GAIN`（盘盈）；「位置不符」并入 `FOUND`（实盘地点与台账不同） |
+| 盘点流程：前端无开始/结束动作，后端 `DRAFT→IN_PROGRESS→COMPLETED` | 盘点视图补「开始盘点 / 登记盘盈 / 结束盘点」，与 `POST /inventory/plans/{id}/start|close`、`POST /inventory/plans/{id}/surplus` 对齐 |
+| 详情包装：契约 `{asset,timeline}`、`{plan,tasks}` | 适配层展开，并映射时间线 `eventType/eventTypeLabel/eventDate/remark` |
+| 资产总览：前端首页依赖 `/api/eam/overview`，契约与后端缺失 | 后端新增 `GET /api/eam/overview`（`EamOverviewService`），契约补 `EamOverview` 等 schema；`monthlyDepreciation` 已计提取批次金额、未计提取试算金额 |
+| 分类主数据：`/meta/options` 只返回 `{id,code,name}` | 前端分类下拉改用 `GET /api/eam/categories`（含折旧方法/年限/残值率），元数据接口作为兜底 |
+| 资产卡片折旧明细：契约未提供 | 前端并发调用 `GET /api/eam/depreciation/details?assetId=` 补折旧明细表 |
+| 折旧方法：前端 4 种，后端仅支持直线法与双倍余额递减 | 前端方法字典收敛为 2 种，未实现的算法不再展示 |
+| 购置入参：前端 `originalValue/startDate/status/brand/quantity/supplier/warrantyEnd` | 仅提交契约字段 `name/categoryId/departmentId/locationId/spec/purchaseDate/originalCost/custodianName/remark`；入账状态固定为在库，冗余字段在表单中标注「待主数据/合同接口接入」 |
+| 盘点计划：前端支持分类/地点/范围文本 | 契约 `CreatePlanRequest` 仅支持部门范围与起止日期，前端移除无效筛选，改为部门范围 + 计划日期 |
+| 分类/地点主数据：前端含 `description`、`company` | 契约无对应字段，前端移除输入与列表列，避免写入静默丢失 |
+
+**能力补齐**
+
+- `GET /api/eam/overview`：总览一次性返回在册数量、原值/净值/累计折旧、本月折旧、分类与部门结构、状态分布、最近 8 条变更、当期计提状态、进行中盘点计划与待盘任务；本月折旧与折旧页同口径（已计提取批次金额，未计提取试算金额）。契约、`EamOverviewService`、`EamSmokeFlowTest` 断言同步补齐。
+- 盘点「开始 / 登记盘盈 / 结束」入口与差异处理后刷新计划汇总，使真实模式盘点流程可完整走通。
+- `scripts/start-local.sh` 增加固定资产微应用静态站点（5178）与启动清单输出，工作台 `/apps/eam` 可直接装载。
+
+**已知限制**
+
+- 资产卡片的品牌、数量/单位、供应商、保修截止、启用日期在契约中无字段，仅作登记参考，不落库。
+- 资产折旧明细按计提批次反查，未计提期间不展示计划折旧日程（契约未提供逐月计划表）。
+- 盘盈登记按分类默认政策计提，暂不支持在盘盈弹窗内指定年限与残值率。
+- 折旧方法仅直线法与双倍余额递减法；年数总和法、不计提折旧未实现。
+- 员工编号（`custodianId`）透传但不参与组织校验，人员主数据接入前不校验在职状态。
+- 折旧凭证依赖财务会计期间数据：EAM 计提期间须已存在于 FIN 期间表（种子为 2026-01~2026-12），跨年期间需先在 FIN 建期，否则事件消费仅记录失败、不生成凭证。
+- 当期计提只覆盖「购置日期早于当期首日」的资产，当月购置资产从次月起计提（与会计口径一致，非缺陷）。
+
+**本轮执行结果**
+
+| 项目 | 结果 |
+| --- | --- |
+| `mvn -B test` | 14 个模块、167 个用例全部通过（EAM 18 个用例含总览与预览一致性断言） |
+| `npm install` / `npm run build` | 通过，产出工作台、管理端、费用、组织人事、财务会计、固定资产六个前端产物 |
+| `npm test -w @fl/workbench` | 通过（18 个用例） |
+| `npm test -w @fl/eam-app` | 通过（9 个测试文件、49 个用例） |
+| `python3 scripts/smoke-test.py`（H2） | 通过（120 项检查，含 EAM 购置/领用/折旧/盘点/处置与 FIN 折旧凭证） |
+| PostgreSQL `postgres` profile | 本机无 PostgreSQL 实例，未执行；沿用 3.1 已验证结论，EAM 另带 `EamRlsPolicyMigrationTest` 覆盖 RLS 迁移脚本 |
+
+端口说明：本机 8087 / 8088 已被占用，按 README 用 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖启动，网关 `FL_HCM_URI` / `FL_FIN_URI` 由脚本同步；固定资产服务使用默认 8089。
+
+真实模式浏览器联调链路（全部请求命中 `/api/eam/**`，无 mock）：资产管理员登录 → 工作台 → 应用中心「丰麟云资产·固定资产」→ 购置登记 → 折旧预览/计提 → 财务端查看折旧凭证 → 盘点任务录入/差异处理 → 报废处置；资产台账、折旧批次明细与凭证金额一致。
+
+本轮联调数据（可用于复核）：新购资产 `FL-2026-0021`（电子设备 / 研发中心 / 原值 24,000 / 购置 2026-11-20）入账为在库，领用给陈可后转在用；2026-12 计提 21 项、合计 ¥107,612.50（该资产月折旧 ¥633.33，累计 ¥633.33，净值 ¥23,366.67）；财务自动生成凭证 `记-202612-0001`，借 660206 折旧费 / 贷 1602 累计折旧各 ¥107,612.50，与批次金额一致；盘点计划 `PD-2026-001` 录入 5 项（4 项账实相符、1 项盘亏），盘亏核销后资产 `FL-2026-0005` 转为盘亏待处置，报废处置后为已处置，总览显示在册 21 项、已处置 1 项、本月折旧已计提。
+
 ---
 
 ## 4. 目录结构
@@ -342,7 +418,7 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 ```
 fenglin-cloud-hub/
 ├── pom.xml                          # Maven 父工程（Java 21 / Spring Boot 3.3.5）
-├── package.json                     # npm workspaces（三个前端应用）
+├── package.json                     # npm workspaces（六个前端应用）
 ├── platform/
 │   ├── common/                      # 租户上下文、JWT、权限拦截、审计事件模型、统一响应
 │   ├── rls/                         # PostgreSQL RLS 会话变量注入（fl-rls）
@@ -356,11 +432,13 @@ fenglin-cloud-hub/
 │   ├── expense/                     # 示例业务域：丰麟云财务·费用报销
 │   ├── workbench/                   # 工作台聚合服务（待办/消息/应用清单）
 │   └── hcm/                         # 人力业务域：组织人事 + 考勤与排班（班次/排班/打卡/请假加班/异常/月结）
+│   └── eam/                         # 资产域：固定资产台账、折旧计提、盘点（FL-EAM-01）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
 │   ├── expense-app/                 # 费用微应用（独立 ESM 产物）
 │   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班，独立 ESM 产物，经 /apps/hcm 装载）
+│   └── eam-app/                     # 固定资产微应用（独立 ESM 产物，经 /apps/eam 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -465,7 +543,11 @@ platform/iam|tenant|audit、domains/expense
 | `VITE_EXPENSE_APP_URL` | `http://localhost:5175/expense-app.js` | 微应用模块地址 |
 | `VITE_HCM_APP_URL` | `http://localhost:5176/hcm-app.js` | 组织人事微应用模块地址 |
 | `VITE_HCM_MOCK` | 空 | 组织人事演示数据开关；工作台内嵌且已登录时默认走真实 `/api/hcm/**`，`=1` 强制演示数据 |
+| `VITE_EAM_APP_URL` | `http://localhost:5178/eam-app.js` | 固定资产微应用模块地址 |
+| `VITE_EAM_MOCK` | 空 | 固定资产演示数据开关；工作台内嵌且已登录时默认走真实 `/api/eam/**`，`=1` 强制演示数据 |
 | `FL_HCM_PORT` | `8087` | 组织人事服务端口覆盖（8087 被占用时使用） |
+| `FL_FIN_PORT` | `8088` | 财务会计服务端口覆盖 |
+| `FL_EAM_PORT` | `8089` | 固定资产服务端口覆盖（8089 被占用时使用，脚本同步设置网关 `FL_EAM_URI`） |
 | `FL_EXPENSE_HCM_SYNC_ENABLED` | 本地脚本 `true`，服务默认 `false` | 费用域启动时从 HCM 内部接口全量同步员工组织投影；关闭时仍支持首次访问按租户兜底同步 |
 | `FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD` | `0` | 报销审批金额阈值；`0` 表示不启用，大于 0 时达到阈值的单据升级到租户管理员/HR 管理员 |
 
@@ -629,3 +711,37 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 月度汇总与月结 | 移动端考勤首页 |
 | --- | --- |
 | ![月度汇总](docs/screenshots/38-hcm-att-admin-summary.png) | ![移动端](docs/screenshots/39-hcm-att-mobile-home.png) |
+
+### 12.6 P9 固定资产（真实接口 `/api/eam/**`，无 mock）
+
+| 工作台首页 | 固定资产微应用总览（真实接口） |
+| --- | --- |
+| ![工作台](docs/screenshots/e2e-01-workbench.png) | ![资产总览](docs/screenshots/e2e-02-eam-overview.png) |
+
+| 购置登记成功（在库） | 领用后（在用 + 时间线） |
+| --- | --- |
+| ![购置登记](docs/screenshots/e2e-03-purchase.png) | ![领用](docs/screenshots/e2e-04-issued.png) |
+
+| 折旧试算（含新资产） | 计提批次明细 |
+| --- | --- |
+| ![折旧试算](docs/screenshots/e2e-05-dep-preview.png) | ![批次明细](docs/screenshots/e2e-06-dep-batch.png) |
+
+| 财务凭证列表（EAM 自动凭证） | 折旧凭证借贷 |
+| --- | --- |
+| ![凭证列表](docs/screenshots/e2e-07-fin-vouchers.png) | ![折旧凭证](docs/screenshots/e2e-08-fin-voucher.png) |
+
+| 盘点任务（研发中心计划） | 盘点结果录入 |
+| --- | --- |
+| ![盘点任务](docs/screenshots/e2e-09-inventory.png) | ![盘点结果](docs/screenshots/e2e-10-inventory-checked.png) |
+
+| 盘亏核销 | 计划结束 |
+| --- | --- |
+| ![差异处理](docs/screenshots/e2e-11-inventory-difference.png) | ![结束盘点](docs/screenshots/e2e-12-inventory-closed.png) |
+
+| 盘亏待处置资产 | 报废处置后（已处置） |
+| --- | --- |
+| ![盘亏资产](docs/screenshots/e2e-13-lost.png) | ![已处置](docs/screenshots/e2e-14-disposed.png) |
+
+| 全链路完成后的总览（21 项在册、已处置 1、本月折旧已计提） | 资产卡片（真实数据） |
+| --- | --- |
+| ![总览](docs/screenshots/e2e-15-overview-after.png) | ![资产卡片](docs/screenshots/42-eam-asset-detail.png) |

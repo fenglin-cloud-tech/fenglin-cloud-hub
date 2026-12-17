@@ -230,6 +230,38 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/eam/overview:
+    get:
+      tags: [资产总览]
+      summary: 资产总览
+      description: |
+        汇总在册资产规模、原值净值、当期折旧、分类与部门结构、状态分布与最近变更，
+        供工作台固定资产微应用首页一次性渲染。`monthlyDepreciation` 与
+        `/api/eam/depreciation/preview` 同期间试算金额保持一致；`period` 缺省取当前会计期间。
+      operationId: getEamOverview
+      security: [{ bearerAuth: [] }]
+      x-permission: eam:read
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+          description: 会计期间（yyyy-MM），缺省为当前期间
+      responses:
+        '200':
+          description: 资产总览
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/EamOverview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/eam/assets:
     get:
       tags: [资产卡片]
@@ -716,7 +748,9 @@ paths:
     get:
       tags: [折旧]
       summary: 折旧预览
-      description: 按期间试算应计提折旧，不落库、不更新资产净值；可用于计提前核对。
+      description: |
+        按期间试算应计提折旧，不落库、不更新资产净值；可用于计提前核对。
+        期间已计提时返回已过账批次明档（`alreadyRun=true`），与批次详情同口径。
       operationId: previewDepreciation
       security: [{ bearerAuth: [] }]
       x-permission: eam:read
@@ -1554,11 +1588,16 @@ components:
         netAfter: { type: number }
     DepreciationPreview:
       type: object
-      required: [period, assetCount, totalAmount, items]
+      required: [period, assetCount, totalAmount, items, alreadyRun]
       properties:
         period: { type: string, example: '2026-12' }
         assetCount: { type: integer }
         totalAmount: { type: number }
+        alreadyRun:
+          type: boolean
+          description: |
+            该期间是否已执行计提。为 `true` 时 `items` 与 `totalAmount` 回放已过账批次明细，
+            与 `/depreciation/runs/{runId}` 完全一致，不可再次计提。
         items:
           type: array
           items: { $ref: '#/components/schemas/DepreciationLine' }
@@ -1730,8 +1769,7 @@ components:
 
     MetaOptions:
       type: object
-      required: [categories, locations, sources, depreciationMethods, assetStatuses]
-      properties:
+      required: [categories, locations, sources, depreciationMethods, assetStatuses]      properties:
         categories:
           type: array
           items: { $ref: '#/components/schemas/NamedRef' }
@@ -1760,3 +1798,113 @@ components:
         inventoryResults:
           type: array
           items: { $ref: '#/components/schemas/Option' }
+
+    EamOverview:
+      type: object
+      required: [period, totals, byCategory, byDepartment, byStatus, recentMovements]
+      properties:
+        period: { type: string, example: "2026-12" }
+        totals: { $ref: '#/components/schemas/OverviewTotals' }
+        byCategory:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewCategory' }
+        byDepartment:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewDepartment' }
+        byStatus:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewStatus' }
+        recentMovements:
+          type: array
+          description: 最近 8 条资产变更事件
+          items: { $ref: '#/components/schemas/OverviewMovement' }
+        depreciation: { $ref: '#/components/schemas/OverviewDepreciation' }
+        inventory: { $ref: '#/components/schemas/OverviewInventory' }
+
+    OverviewTotals:
+      type: object
+      required: [count, originalValue, netValue, accumulatedDepreciation, monthlyDepreciation]
+      properties:
+        count: { type: integer, example: 20 }
+        originalValue: { type: number, example: 1280000.00 }
+        netValue: { type: number, example: 1024000.00 }
+        accumulatedDepreciation: { type: number, example: 256000.00 }
+        monthlyDepreciation:
+          type: number
+          description: 当期折旧试算金额，与折旧预览口径一致
+          example: 21600.00
+        idleCount: { type: integer }
+        repairingCount: { type: integer }
+        borrowedCount: { type: integer }
+        lostCount:
+          type: integer
+          description: 盘亏待处置资产数（资产状态 LOST）
+        disposedCount:
+          type: integer
+          description: 已处置资产数（资产状态 DISPOSED）
+
+    OverviewCategory:
+      type: object
+      properties:
+        categoryId: { type: string }
+        name: { type: string, example: 电子设备 }
+        count: { type: integer }
+        originalValue: { type: number }
+        netValue: { type: number }
+        ratio:
+          type: number
+          description: 原值占全部资产原值的比例（0-1，四位小数）
+
+    OverviewDepartment:
+      type: object
+      properties:
+        departmentId: { type: string }
+        name: { type: string, example: 研发中心 }
+        count: { type: integer }
+        originalValue: { type: number }
+        netValue: { type: number }
+
+    OverviewStatus:
+      type: object
+      properties:
+        status: { $ref: '#/components/schemas/AssetStatus' }
+        name: { type: string, example: 在用 }
+        count: { type: integer }
+        ratio:
+          type: number
+          description: 数量占比（0-1，四位小数）
+
+    OverviewMovement:
+      type: object
+      properties:
+        id: { type: string }
+        assetId: { type: string }
+        assetNo: { type: string }
+        assetName: { type: string }
+        at:
+          type: string
+          description: 事件业务日期（yyyy-MM-dd）
+        type:
+          type: string
+          description: 事件类型，取值与 MetaOptions.eventTypes 一致
+        title: { type: string, example: 购置入账 }
+        operator: { type: string }
+        detail: { type: string }
+
+    OverviewDepreciation:
+      type: object
+      properties:
+        posted:
+          type: boolean
+          description: 当期是否已执行折旧计提
+
+    OverviewInventory:
+      type: object
+      properties:
+        activePlanCount:
+          type: integer
+          description: 进行中（IN_PROGRESS）的盘点计划数
+        pendingTaskCount:
+          type: integer
+          description: 进行中计划下待盘点（PENDING）的任务数
+

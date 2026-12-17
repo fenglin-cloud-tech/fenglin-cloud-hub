@@ -38,20 +38,20 @@ describe('固定资产权限模型', () => {
     expect(createPermissionSet(['hcm:read']).any()).toBe(false)
   })
 
-  it('闲置资产可领用、不可退库，报废需要处置权限', () => {
+  it('在库资产可领用、不可退库，处置需要处置权限', () => {
     const idle = { status: 'IDLE' }
     const state = assetActionState(idle, { can: canWith(ALL) })
-    expect(state.requisition.allowed).toBe(true)
+    expect(state.issue.allowed).toBe(true)
     expect(state.return.allowed).toBe(false)
-    expect(state.return.reason).toContain('仅使用中的资产可退库')
-    expect(state.scrap.allowed).toBe(true)
-    expect(state['return-borrow'].allowed).toBe(false)
+    expect(state.return.reason).toContain('仅在用')
+    expect(state.dispose.allowed).toBe(true)
+    expect(state['give-back'].allowed).toBe(false)
   })
 
   it('借出资产仅可归还，维修与调拨被禁用', () => {
     const borrowed = { status: 'BORROWED' }
     const state = assetActionState(borrowed, { can: canWith(ALL) })
-    expect(state['return-borrow'].allowed).toBe(true)
+    expect(state['give-back'].allowed).toBe(true)
     expect(state.transfer.allowed).toBe(false)
     expect(state.repair.allowed).toBe(false)
     expect(state.borrow.allowed).toBe(false)
@@ -59,20 +59,20 @@ describe('固定资产权限模型', () => {
 
   it('缺少写权限时动作入口隐藏，仅处置权限可看到报废', () => {
     const readerState = assetActionState({ status: 'IN_USE' }, { can: canWith(['eam:read']) })
-    expect(readerState.requisition.visible).toBe(false)
-    expect(readerState.scrap.visible).toBe(false)
+    expect(readerState.issue.visible).toBe(false)
+    expect(readerState.dispose.visible).toBe(false)
 
     const disposer = assetActionState({ status: 'IN_USE' }, { can: canWith(['eam:read', 'eam:asset:dispose']) })
-    expect(disposer.requisition.visible).toBe(false)
-    expect(disposer.scrap.visible).toBe(true)
-    expect(disposer.scrap.allowed).toBe(true)
+    expect(disposer.issue.visible).toBe(false)
+    expect(disposer.dispose.visible).toBe(true)
+    expect(disposer.dispose.allowed).toBe(true)
   })
 
-  it('已报废资产全部动作不可用', () => {
-    const state = assetActionState({ status: 'SCRAPPED' }, { can: canWith(ALL) })
+  it('已处置资产全部动作不可用', () => {
+    const state = assetActionState({ status: 'DISPOSED' }, { can: canWith(ALL) })
     Object.values(state).forEach(item => {
       expect(item.allowed).toBe(false)
-      expect(item.reason).toContain('已报废')
+      expect(item.reason).toContain('已处置')
     })
   })
 

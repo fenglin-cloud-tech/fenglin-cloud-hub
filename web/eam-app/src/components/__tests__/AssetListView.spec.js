@@ -54,8 +54,8 @@ describe('资产台账视图', () => {
 
     expect(screen.getByText('FA-2023-0001')).toBeInTheDocument()
     expect(screen.getByText('研发图形工作站')).toBeInTheDocument()
-    expect(screen.getAllByText('使用中').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('闲置').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('在用').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('在库').length).toBeGreaterThan(0)
     expect(screen.getByText('¥168,000.00')).toBeInTheDocument()
     expect(screen.getByText('第 1-10 项 / 共 22 项')).toBeInTheDocument()
   })

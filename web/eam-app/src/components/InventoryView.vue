@@ -15,7 +15,17 @@ const props = defineProps({
   writeState: { type: Object, default: () => ({ visible: false, allowed: false, reason: '' }) }
 })
 
-const emit = defineEmits(['select', 'create', 'check', 'handle', 'retry', 'retry-plan'])
+const emit = defineEmits([
+  'select',
+  'create',
+  'check',
+  'handle',
+  'surplus',
+  'start',
+  'close',
+  'retry',
+  'retry-plan'
+])
 
 const tasks = computed(() => props.plan?.tasks || [])
 
@@ -26,17 +36,21 @@ const progress = computed(() =>
 )
 
 const differenceTasks = computed(() =>
-  tasks.value.filter(item => !['PENDING', 'NORMAL'].includes(item.result))
+  tasks.value.filter(item => ['MISSING', 'SURPLUS'].includes(item.result) && !item.handled)
 )
 
 function canCheck(task) {
-  return props.writeState?.allowed && task.result === 'PENDING'
+  return (
+    props.writeState?.allowed &&
+    props.plan?.status === 'IN_PROGRESS' &&
+    task.result === 'PENDING'
+  )
 }
 
 function canHandle(task) {
   return (
     props.writeState?.allowed &&
-    !['PENDING', 'NORMAL'].includes(task.result) &&
+    ['MISSING', 'SURPLUS'].includes(task.result) &&
     !task.handled
   )
 }
@@ -44,6 +58,9 @@ function canHandle(task) {
 function checkTitle(task) {
   if (!props.writeState?.allowed) {
     return props.writeState?.reason || '缺少盘点录入权限'
+  }
+  if (props.plan?.status !== 'IN_PROGRESS') {
+    return '盘点计划未开始，请先开始盘点'
   }
   return task.result === 'PENDING' ? '录入实盘结果' : '已录入，如需变更请重新录入'
 }
@@ -130,6 +147,36 @@ function checkTitle(task) {
             <span class="eam-muted" style="font-size: 11.5px;">
               进度 {{ percent(progress) }}（{{ checkedCount }}/{{ tasks.length }}）
             </span>
+            <button
+              v-if="plan.status === 'DRAFT'"
+              class="eam-btn small primary"
+              type="button"
+              :disabled="!writeState?.allowed"
+              :title="writeState?.allowed ? '开始盘点后可录入实盘结果' : writeState?.reason"
+              @click="emit('start')"
+            >
+              开始盘点
+            </button>
+            <button
+              v-if="plan.status === 'IN_PROGRESS'"
+              class="eam-btn small"
+              type="button"
+              :disabled="!writeState?.allowed"
+              :title="writeState?.allowed ? '登记账外实物资产' : writeState?.reason"
+              @click="emit('surplus')"
+            >
+              登记盘盈
+            </button>
+            <button
+              v-if="plan.status === 'IN_PROGRESS'"
+              class="eam-btn small"
+              type="button"
+              :disabled="!writeState?.allowed"
+              :title="writeState?.allowed ? '全部盘完且差异处理后可结束' : writeState?.reason"
+              @click="emit('close')"
+            >
+              结束盘点
+            </button>
           </div>
         </header>
 
@@ -179,7 +226,7 @@ function checkTitle(task) {
                 <td><StatusBadge :value="task.result" kind="task" /></td>
                 <td>
                   <span v-if="task.handled" class="eam-badge ok">已处理</span>
-                  <span v-else-if="['SURPLUS', 'DEFICIT', 'LOCATION_MISMATCH'].includes(task.result)" class="eam-badge warn">待处理</span>
+                  <span v-else-if="['MISSING', 'SURPLUS'].includes(task.result)" class="eam-badge warn">待处理</span>
                   <span v-else class="eam-muted">—</span>
                 </td>
                 <td>
@@ -194,7 +241,7 @@ function checkTitle(task) {
                       录入
                     </button>
                     <button
-                      v-if="['SURPLUS', 'DEFICIT', 'LOCATION_MISMATCH'].includes(task.result)"
+                      v-if="['MISSING', 'SURPLUS'].includes(task.result)"
                       class="eam-btn small"
                       type="button"
                       :disabled="!canHandle(task)"

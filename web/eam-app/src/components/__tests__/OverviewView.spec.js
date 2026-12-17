@@ -13,8 +13,8 @@ const overview = {
     idleCount: 3,
     repairingCount: 1,
     borrowedCount: 1,
-    pendingScrapCount: 1,
-    scrappedCount: 1
+    lostCount: 1,
+    disposedCount: 1
   },
   byCategory: [
     { categoryId: 'cat_it', name: '电子设备', count: 12, originalValue: 2680000, netValue: 1900000, ratio: 0.5987 },
@@ -24,8 +24,8 @@ const overview = {
     { departmentId: 'd_rd', name: '平台研发部', count: 6, netValue: 1680000, originalValue: 2100000 }
   ],
   byStatus: [
-    { status: 'IN_USE', name: '使用中', count: 14, ratio: 0.6364 },
-    { status: 'IDLE', name: '闲置', count: 3, ratio: 0.1364 }
+    { status: 'IN_USE', name: '在用', count: 14, ratio: 0.6364 },
+    { status: 'IDLE', name: '在库', count: 3, ratio: 0.1364 }
   ],
   recentMovements: [
     {
@@ -63,7 +63,7 @@ describe('资产总览视图', () => {
     expect(screen.getByText('分类占比')).toBeInTheDocument()
     expect(screen.getByText('电子设备')).toBeInTheDocument()
     expect(screen.getByText('59.9%')).toBeInTheDocument()
-    expect(screen.getAllByText('使用中').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('在用').length).toBeGreaterThan(0)
     expect(screen.getByText('送修登记')).toBeInTheDocument()
     expect(screen.getByText(/1 个盘点计划进行中/)).toBeInTheDocument()
   })

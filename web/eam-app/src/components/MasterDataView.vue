@@ -22,8 +22,6 @@ const form = reactive({
   method: 'STRAIGHT_LINE',
   usefulLifeMonths: 60,
   residualRate: 0.05,
-  description: '',
-  company: '',
   address: ''
 })
 const saving = ref(false)
@@ -40,8 +38,6 @@ function openCategory(item = null) {
     method: item?.method || 'STRAIGHT_LINE',
     usefulLifeMonths: item?.usefulLifeMonths || 60,
     residualRate: item?.residualRate ?? 0.05,
-    description: item?.description || '',
-    company: '',
     address: ''
   })
   formError.value = ''
@@ -55,12 +51,10 @@ function openLocation(item = null) {
   Object.assign(form, {
     code: item?.code || '',
     name: item?.name || '',
-    company: item?.company || '',
     address: item?.address || '',
     method: 'STRAIGHT_LINE',
     usefulLifeMonths: 60,
-    residualRate: 0.05,
-    description: ''
+    residualRate: 0.05
   })
   formError.value = ''
 }
@@ -84,13 +78,11 @@ async function submit() {
             name: form.name.trim(),
             method: form.method,
             usefulLifeMonths: Number(form.usefulLifeMonths),
-            residualRate: Number(form.residualRate),
-            description: form.description
+            residualRate: Number(form.residualRate)
           }
         : {
             code: form.code.trim(),
             name: form.name.trim(),
-            company: form.company,
             address: form.address
           }
     const saved =
@@ -148,7 +140,6 @@ async function submit() {
               <td>
                 <div class="eam-cell-main">
                   <strong>{{ item.name }}</strong>
-                  <span class="eam-cell-sub">{{ item.description || '—' }}</span>
                 </div>
               </td>
               <td>{{ DEPRECIATION_METHOD_LABELS[item.method] || item.method }}</td>
@@ -183,7 +174,6 @@ async function submit() {
             <tr>
               <th style="width: 116px;">编码</th>
               <th>地点名称</th>
-              <th style="width: 92px;">所属公司</th>
               <th style="width: 58px; text-align: right;">资产</th>
               <th style="width: 56px;"></th>
             </tr>
@@ -197,14 +187,13 @@ async function submit() {
                   <span class="eam-cell-sub">{{ item.address || '—' }}</span>
                 </div>
               </td>
-              <td>{{ item.company || '—' }}</td>
               <td class="eam-num" style="text-align: right;">{{ integer(item.assetCount) }}</td>
               <td style="text-align: right;">
                 <button v-if="canWrite" class="eam-link" type="button" @click="openLocation(item)">编辑</button>
               </td>
             </tr>
             <tr v-if="!locations.length">
-              <td colspan="5" class="eam-muted" style="text-align: center; padding: 20px;">暂无地点</td>
+              <td colspan="4" class="eam-muted" style="text-align: center; padding: 20px;">暂无地点</td>
             </tr>
           </tbody>
         </table>
@@ -267,17 +256,9 @@ async function submit() {
               <input v-model="form.residualRate" class="eam-input" type="number" min="0" max="1" step="0.01" />
               <span class="eam-form-hint">0.05 表示 5%</span>
             </label>
-            <label class="eam-field span-2">
-              <span class="eam-field-label">分类说明</span>
-              <textarea v-model="form.description" class="eam-textarea" placeholder="适用范围与折旧政策说明"></textarea>
-            </label>
           </template>
 
           <template v-else>
-            <label class="eam-field">
-              <span class="eam-field-label">所属公司</span>
-              <input v-model="form.company" class="eam-input" type="text" placeholder="如 上海总部" />
-            </label>
             <label class="eam-field span-2">
               <span class="eam-field-label">详细地址</span>
               <input v-model="form.address" class="eam-input" type="text" placeholder="省市区与门牌号" />

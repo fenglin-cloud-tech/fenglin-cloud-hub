@@ -76,6 +76,21 @@ class EamSmokeFlowTest {
         }
         assertTrue(containsNewAsset, "折旧事件应包含新购置资产");
 
+        JsonNode overview = read(get("/api/eam/overview?period=2026-12"), null);
+        assertTrue(overview.path("totals").path("count").asInt() >= 21);
+        assertEquals(0, overview.path("totals").path("monthlyDepreciation").decimalValue()
+                .compareTo(run.path("totalAmount").decimalValue()));
+        assertTrue(overview.path("depreciation").path("posted").asBoolean());
+        assertTrue(overview.path("byStatus").size() >= 6);
+        assertTrue(overview.path("byCategory").size() >= 1);
+        assertTrue(overview.path("recentMovements").size() >= 1);
+
+        JsonNode postedPreview = read(get("/api/eam/depreciation/preview?period=2026-12"), null);
+        assertTrue(postedPreview.path("alreadyRun").asBoolean(), "已计提期间预览应标记已经计提");
+        assertEquals(0, postedPreview.path("totalAmount").decimalValue()
+                .compareTo(run.path("totalAmount").decimalValue()));
+        assertEquals(run.path("assetCount").asInt(), postedPreview.path("assetCount").asInt());
+
         mockMvc.perform(as(post("/api/eam/assets/" + assetId + "/dispose"), "tnt_demo", "u_eam",
                         "TENANT_ADMIN", EamTestSupport.ALL_PERMISSIONS)
                         .contentType(MediaType.APPLICATION_JSON)

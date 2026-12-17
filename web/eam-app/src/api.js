@@ -3,14 +3,18 @@
 // - URL ?eamMock=0/1（兼容 ?mock=0/1）
 // - 界面右上角开关写入 localStorage fl.eam.mock
 // - 未显式指定时：工作台嵌入且已有登录态走真实接口，独立预览无令牌走演示数据
+// 路径、动作名与 ecosystem/contracts/openapi/eam.yaml 保持一致。
 import { mockTransport } from './mock/transport'
 import {
   toActionRequest,
   toAsset,
+  toAssetDetail,
   toAssetPage,
   toAssetRequest,
   toCategoryRequest,
   toDepreciationPreview,
+  toDepreciationRows,
+  toDepreciationRun,
   toDepreciationRuns,
   toInventoryPlan,
   toInventoryPlans,
@@ -82,6 +86,13 @@ function unwrap(payload) {
   return payload
 }
 
+function listOf(payload) {
+  if (Array.isArray(payload)) {
+    return payload
+  }
+  return payload?.items || []
+}
+
 export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), transport } = {}) {
   const mockLayer = mock ? transport || mockTransport : null
 
@@ -120,14 +131,27 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
   return {
     mock: Boolean(mockLayer),
 
-    metaOptions: async () => toMeta(await request('/api/eam/meta')),
+    metaOptions: async () => toMeta(await request('/api/eam/meta/options')),
 
     overview: async (period = '') => toOverview(await request(withQuery('/api/eam/overview', { period }))),
 
-    assets: async (params = {}) =>
-      toAssetPage(await request(withQuery('/api/eam/assets', params))),
+    assets: async (params = {}) => {
+      // 契约中缺省即全部，前端下拉的「全部」占位值不参与查询
+      const { status, categoryId, departmentId, locationId, ...rest } = params
+      return toAssetPage(
+        await request(
+          withQuery('/api/eam/assets', {
+            ...rest,
+            status: status === 'ALL' ? '' : status,
+            categoryId,
+            departmentId,
+            locationId
+          })
+        )
+      )
+    },
 
-    asset: async id => toAsset(await request(`/api/eam/assets/${id}`)),
+    asset: async id => toAssetDetail(await request(`/api/eam/assets/${id}`)),
 
     createAsset: async body =>
       toAsset(await request('/api/eam/assets', { method: 'POST', body: toAssetRequest(body) })),
@@ -142,34 +166,57 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
 
     depreciationPreview: async (period = '') =>
       toDepreciationPreview(
-        await request(withQuery('/api/eam/depreciations/preview', { period }))
+        await request(withQuery('/api/eam/depreciation/preview', { period }))
       ),
 
     depreciations: async (period = '') =>
-      toDepreciationRuns(await request(withQuery('/api/eam/depreciations', { period }))),
+      toDepreciationRuns(await request(withQuery('/api/eam/depreciation/runs', { period }))),
 
-    depreciationDetail: async id => request(`/api/eam/depreciations/${id}`),
+    depreciationDetail: async id =>
+      toDepreciationRun(await request(`/api/eam/depreciation/runs/${id}`)),
+
+    depreciationDetails: async (params = {}) =>
+      toDepreciationRows(await request(withQuery('/api/eam/depreciation/details', params))),
 
     runDepreciation: async (period, operator = '') =>
-      request('/api/eam/depreciations', { method: 'POST', body: { period, operator } }),
+      toDepreciationRun(
+        await request('/api/eam/depreciation/runs', { method: 'POST', body: { period, remark: operator } })
+      ),
 
-    inventories: async () => toInventoryPlans(await request('/api/eam/inventories')),
+    inventories: async () => toInventoryPlans(await request('/api/eam/inventory/plans')),
 
     inventoryPlan: async id =>
-      toInventoryPlan(await request(`/api/eam/inventories/${id}`), { withTasks: true }),
+      toInventoryPlan(await request(`/api/eam/inventory/plans/${id}`), { withTasks: true }),
 
     createInventory: async body =>
       toInventoryPlan(
-        await request('/api/eam/inventories', { method: 'POST', body: toInventoryRequest(body) })
+        await request('/api/eam/inventory/plans', { method: 'POST', body: toInventoryRequest(body) }),
+        { withTasks: true }
       ),
 
-    checkInventoryTask: async (planId, taskId, body = {}) =>
-      request(`/api/eam/inventories/${planId}/tasks/${taskId}/check`, { method: 'POST', body }),
+    startInventory: async id =>
+      toInventoryPlan(await request(`/api/eam/inventory/plans/${id}/start`, { method: 'POST' }), {
+        withTasks: true
+      }),
+
+    closeInventory: async id =>
+      toInventoryPlan(await request(`/api/eam/inventory/plans/${id}/close`, { method: 'POST' }), {
+        withTasks: true
+      }),
+
+    checkInventoryTask: async (taskId, body = {}) =>
+      request(`/api/eam/inventory/tasks/${taskId}/check`, { method: 'POST', body }),
 
     handleInventoryDifference: async (planId, taskId, body = {}) =>
-      request(`/api/eam/inventories/${planId}/tasks/${taskId}/handle`, { method: 'POST', body }),
+      request(`/api/eam/inventory/plans/${planId}/differences`, {
+        method: 'POST',
+        body: { items: [{ taskId, action: body.action, remark: body.remark }] }
+      }),
 
-    categories: async () => (await request('/api/eam/categories'))?.items || [],
+    registerInventorySurplus: async (planId, body = {}) =>
+      request(`/api/eam/inventory/plans/${planId}/surplus`, { method: 'POST', body }),
+
+    categories: async () => listOf(await request('/api/eam/categories')),
 
     createCategory: body =>
       request('/api/eam/categories', { method: 'POST', body: toCategoryRequest(body) }),
@@ -177,7 +224,7 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     updateCategory: (id, body) =>
       request(`/api/eam/categories/${id}`, { method: 'PUT', body: toCategoryRequest(body) }),
 
-    locations: async () => (await request('/api/eam/locations'))?.items || [],
+    locations: async () => listOf(await request('/api/eam/locations')),
 
     createLocation: body =>
       request('/api/eam/locations', { method: 'POST', body: toLocationRequest(body) }),

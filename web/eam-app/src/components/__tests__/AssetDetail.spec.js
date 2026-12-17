@@ -86,7 +86,7 @@ describe('资产卡片详情', () => {
     expect(screen.getByText('待计提')).toBeInTheDocument()
     expect(screen.getByText('送修登记')).toBeInTheDocument()
     expect(screen.getByText('采购合同.pdf')).toBeInTheDocument()
-    expect(screen.getByText('资产闲置，可办理领用、调拨或借用')).toBeInTheDocument()
+    expect(screen.getByText('资产在库，可办理领用、调拨或借用')).toBeInTheDocument()
   })
 
   it('按状态启用领用并禁用退库，报废显示为危险操作', () => {
@@ -95,8 +95,8 @@ describe('资产卡片详情', () => {
     expect(screen.getByRole('button', { name: '领用' })).toBeEnabled()
     const returnButton = screen.getByRole('button', { name: '退库' })
     expect(returnButton).toBeDisabled()
-    expect(returnButton).toHaveAttribute('title', '仅使用中的资产可退库，当前为闲置')
-    expect(screen.getByRole('button', { name: '报废' })).toHaveClass('danger')
+    expect(returnButton).toHaveAttribute('title', '仅在用的资产可退库，当前为在库')
+    expect(screen.getByRole('button', { name: '报废处置' })).toHaveClass('danger')
   })
 
   it('点击可用动作回传动作标识', async () => {
@@ -104,14 +104,14 @@ describe('资产卡片详情', () => {
     render(AssetDetail, { props: { asset, can: canAll, onAction } })
 
     await fireEvent.click(screen.getByRole('button', { name: '领用' }))
-    expect(onAction).toHaveBeenCalledWith('requisition')
+    expect(onAction).toHaveBeenCalledWith('issue')
   })
 
   it('只读权限下隐藏全部业务动作并提示', () => {
     render(AssetDetail, { props: { asset, can: () => false } })
 
     expect(screen.queryByRole('button', { name: '领用' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '报废' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '报废处置' })).toBeNull()
     expect(screen.getByText('当前角色仅可查看资产卡片')).toBeInTheDocument()
   })
 

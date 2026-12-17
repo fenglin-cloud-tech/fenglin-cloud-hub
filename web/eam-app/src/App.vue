@@ -225,9 +225,13 @@ function setTab(key) {
 
 async function loadMeta() {
   try {
-    const data = await client.value.metaOptions()
+    const [data, categories] = await Promise.all([
+      client.value.metaOptions(),
+      client.value.categories()
+    ])
     meta.currentPeriod = data?.currentPeriod || currentPeriod()
-    meta.categories = data?.categories || []
+    // 分类下拉需要折旧政策（年限/残值率），优先取分类主数据接口，元数据接口作为兜底
+    meta.categories = categories.length ? categories : data?.categories || []
     meta.locations = data?.locations || []
     meta.departments = data?.departments || []
     meta.statuses = data?.statuses || []
@@ -277,7 +281,11 @@ async function loadDetail(id) {
   detail.loading = true
   detail.error = ''
   try {
-    detail.asset = await client.value.asset(id)
+    const [asset, schedule] = await Promise.all([
+      client.value.asset(id),
+      client.value.depreciationDetails({ assetId: id, size: 6 }).catch(() => [])
+    ])
+    detail.asset = asset ? { ...asset, depreciationSchedule: schedule } : null
   } catch (e) {
     detail.asset = null
     detail.error = e.message || '资产详情加载失败'
@@ -308,6 +316,21 @@ async function loadDepreciation(period = depreciation.period) {
   } finally {
     depreciation.runsLoading = false
   }
+  // 契约的折旧预览不返回已计提标记，按同期间批次是否存在判定
+  if (depreciation.preview) {
+    depreciation.preview.alreadyRun =
+      depreciation.preview.alreadyRun ||
+      depreciation.runs.some(run => run.period === depreciation.preview.period)
+    depreciation.preview.items = decorateCategory(depreciation.preview.items)
+  }
+}
+
+// 折旧明细行只带分类编码，按分类主数据补中文名
+function decorateCategory(lines = []) {
+  return lines.map(line => {
+    const category = meta.categories.find(item => item.code && item.code === line.categoryName)
+    return category ? { ...line, categoryName: category.name } : line
+  })
 }
 
 async function loadInventories(selectId = '') {
@@ -467,13 +490,19 @@ function openAction(key) {
 }
 
 async function submitAction(action, payload) {
-  return client.value.assetAction(detail.asset.id, action, payload)
+  const department = meta.departments.find(item => item.id === payload?.departmentId)
+  return client.value.assetAction(detail.asset.id, action, {
+    ...payload,
+    departmentName: payload?.departmentName || department?.name || ''
+  })
 }
 
 function onActionSubmitted(asset) {
   actionDialog.open = false
   detail.asset = asset
   showToast('业务办理已提交，资产状态与时间线已更新')
+  // 动作接口只返回资产快照，重新拉取详情以刷新时间线与折旧明细
+  loadDetail(detail.id)
   loadAssets(assets.page)
   loadOverview()
 }
@@ -495,7 +524,7 @@ async function runDepreciation() {
       depreciation.period,
       `财务共享中心 · ${props.userName || '当前用户'}`
     )
-    depreciation.runDetail = run
+    depreciation.runDetail = run ? { ...run, items: decorateCategory(run.items) } : null
     showToast(`${depreciation.period} 计提完成，共 ${run?.assetCount || 0} 项`)
     await loadDepreciation(depreciation.period)
     loadOverview()
@@ -508,7 +537,8 @@ async function runDepreciation() {
 
 async function viewRun(id) {
   try {
-    depreciation.runDetail = await client.value.depreciationDetail(id)
+    const run = await client.value.depreciationDetail(id)
+    depreciation.runDetail = run ? { ...run, items: decorateCategory(run.items) } : null
   } catch (e) {
     showToast(e.message || '计提明细加载失败')
   }
@@ -534,12 +564,58 @@ function openTaskDialog(mode, task) {
   taskDialog.open = true
 }
 
+function openSurplusDialog() {
+  taskDialog.mode = 'surplus'
+  taskDialog.task = {
+    id: '',
+    assetId: '',
+    assetNo: '—',
+    name: '账外资产',
+    result: 'SURPLUS',
+    handled: false,
+    expectedLocationId: '',
+    expectedLocationName: '',
+    actualLocationId: '',
+    actualLocationName: ''
+  }
+  taskDialog.open = true
+}
+
 async function submitTaskCheck(payload) {
-  return client.value.checkInventoryTask(inventory.selectedId, taskDialog.task.id, payload)
+  return client.value.checkInventoryTask(taskDialog.task.id, payload)
 }
 
 async function submitTaskHandle(payload) {
-  return client.value.handleInventoryDifference(inventory.selectedId, taskDialog.task.id, payload)
+  return client.value.handleInventoryDifference(
+    inventory.selectedId,
+    taskDialog.task.id,
+    payload
+  )
+}
+
+async function submitSurplus(payload) {
+  return client.value.registerInventorySurplus(inventory.selectedId, payload)
+}
+
+async function startInventory() {
+  try {
+    inventory.plan = await client.value.startInventory(inventory.selectedId)
+    showToast('盘点计划已开始，可录入实盘结果')
+    await loadInventories(inventory.selectedId)
+  } catch (e) {
+    showToast(e.message || '开始盘点失败')
+  }
+}
+
+async function closeInventory() {
+  try {
+    inventory.plan = await client.value.closeInventory(inventory.selectedId)
+    showToast('盘点计划已结束，差异结果已归档')
+    await loadInventories(inventory.selectedId)
+    loadOverview()
+  } catch (e) {
+    showToast(e.message || '结束盘点失败')
+  }
 }
 
 async function onTaskSubmitted() {
@@ -802,6 +878,9 @@ onBeforeUnmount(() => {
           @select="selectPlan"
           @check="openTaskDialog('check', $event)"
           @handle="openTaskDialog('handle', $event)"
+          @surplus="openSurplusDialog"
+          @start="startInventory"
+          @close="closeInventory"
           @retry="loadInventories(inventory.selectedId)"
           @retry-plan="loadPlan(inventory.selectedId)"
         />
@@ -861,7 +940,13 @@ onBeforeUnmount(() => {
       :categories="meta.categories"
       :locations="meta.locations"
       :departments="meta.departments"
-      :submit-handler="taskDialog.mode === 'check' ? submitTaskCheck : submitTaskHandle"
+      :submit-handler="
+        taskDialog.mode === 'check'
+          ? submitTaskCheck
+          : taskDialog.mode === 'surplus'
+            ? submitSurplus
+            : submitTaskHandle
+      "
       @close="taskDialog.open = false"
       @submitted="onTaskSubmitted"
     />
