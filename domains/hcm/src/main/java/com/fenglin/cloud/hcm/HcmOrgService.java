@@ -183,7 +183,8 @@ public class HcmOrgService {
         int sortOrder = request.sortOrder() == null ? 100 : request.sortOrder();
         HcmRepository.DepartmentRow row = new HcmRepository.DepartmentRow(id, tenantId,
                 resolvedLegalEntityId, parentId, name, code, path, level,
-                HcmSupport.trimToNull(request.managerEmployeeId()), "ACTIVE", sortOrder);
+                HcmSupport.trimToNull(request.managerEmployeeId()), "ACTIVE", sortOrder,
+                HcmSupport.trimToNull(request.costCenter()));
         repository.insertDepartment(row);
 
         publishOrgChanged("DEPARTMENT", id, "CREATED", parentId);
@@ -208,10 +209,13 @@ public class HcmOrgService {
         requireActiveEmployeeIfPresent(tenantId, managerId, "部门负责人");
         int sortOrder = request == null || request.sortOrder() == null
                 ? existing.sortOrder() : request.sortOrder();
+        String costCenter = request == null || request.costCenter() == null
+                ? existing.costCenter() : HcmSupport.trimToNull(request.costCenter());
         if ("DISABLED".equals(status) && !"DISABLED".equals(existing.status())) {
             ensureDepartmentCanDisable(tenantId, departmentId);
         }
-        repository.updateDepartment(tenantId, departmentId, name, managerId, sortOrder, status);
+        repository.updateDepartment(tenantId, departmentId, name, managerId, sortOrder, status,
+                costCenter);
         publishOrgChanged("DEPARTMENT", departmentId,
                 "DISABLED".equals(status) ? "DISABLED" : "UPDATED", existing.parentId());
         audit(tenantId, "ORG_DEPARTMENT_UPDATE", "hcm_department", departmentId,
@@ -227,7 +231,7 @@ public class HcmOrgService {
         HcmRepository.DepartmentRow existing = requireDepartment(tenantId, departmentId);
         ensureDepartmentCanDisable(tenantId, departmentId);
         repository.updateDepartment(tenantId, departmentId, existing.name(),
-                existing.managerEmployeeId(), existing.sortOrder(), "DISABLED");
+                existing.managerEmployeeId(), existing.sortOrder(), "DISABLED", existing.costCenter());
         publishOrgChanged("DEPARTMENT", departmentId, "DISABLED", existing.parentId());
         audit(tenantId, "ORG_DEPARTMENT_DISABLE", "hcm_department", departmentId,
                 "停用部门 " + existing.name());

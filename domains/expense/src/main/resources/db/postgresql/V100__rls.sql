@@ -8,3 +8,12 @@ DROP POLICY IF EXISTS p_expense_report_tenant ON expense_report;
 CREATE POLICY p_expense_report_tenant ON expense_report
     USING (tenant_id = current_setting('app.tenant_id', true))
     WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+
+-- P5：HCM 员工投影同样按租户隔离，避免跨租户读取员工组织与审批关系。
+ALTER TABLE expense_employee_projection ENABLE ROW LEVEL SECURITY;
+ALTER TABLE expense_employee_projection FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS p_expense_employee_projection_tenant ON expense_employee_projection;
+CREATE POLICY p_expense_employee_projection_tenant ON expense_employee_projection
+    USING (tenant_id = current_setting('app.tenant_id', true))
+    WITH CHECK (tenant_id = current_setting('app.tenant_id', true));

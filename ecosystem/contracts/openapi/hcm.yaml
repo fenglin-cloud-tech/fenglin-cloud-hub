@@ -730,6 +730,9 @@ components:
         managerName: { type: [string, 'null'] }
         status: { type: string, enum: [ACTIVE, DISABLED] }
         sortOrder: { type: integer }
+        costCenter:
+          type: [string, 'null']
+          description: 部门成本中心编码，费用域报销单只读引用
         employeeCount: { type: integer }
     Position:
       type: object
@@ -835,12 +838,14 @@ components:
         legalEntityId: { type: [string, 'null'] }
         managerEmployeeId: { type: [string, 'null'] }
         sortOrder: { type: integer }
+        costCenter: { type: [string, 'null'] }
     UpdateDepartmentRequest:
       type: object
       properties:
         name: { type: string }
         managerEmployeeId: { type: [string, 'null'] }
         sortOrder: { type: integer }
+        costCenter: { type: [string, 'null'] }
         status: { type: string, enum: [ACTIVE, DISABLED] }
     CreatePositionRequest:
       type: object

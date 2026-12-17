@@ -89,11 +89,17 @@ export FL_EVENTS_TRANSPORT="$EVENT_TRANSPORT"
 export FL_WORKBENCH_EVENT_SUBSCRIBERS="http://localhost:8085/internal/events"
 start_service fl-biz-workbench 8086 "$ROOT/domains/workbench/target/fl-biz-workbench-0.1.0-SNAPSHOT.jar"
 unset FL_WORKBENCH_EVENT_SUBSCRIBERS
+HCM_PORT="${FL_HCM_PORT:-8087}"
+export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
+# HCM 员工事件同时投递费用域（员工投影）与工作台（离职提醒）
+export FL_HCM_EVENT_SUBSCRIBERS="http://localhost:8085/internal/events,http://localhost:8086/internal/events"
+start_service fl-biz-hcm "$HCM_PORT" "$ROOT/domains/hcm/target/fl-biz-hcm-0.1.0-SNAPSHOT.jar"
+unset FL_HCM_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events"
+export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
 unset FL_EXPENSE_EVENT_SUBSCRIBERS
-HCM_PORT="${FL_HCM_PORT:-8087}"
-start_service fl-biz-hcm "$HCM_PORT" "$ROOT/domains/hcm/target/fl-biz-hcm-0.1.0-SNAPSHOT.jar"
+unset FL_EXPENSE_HCM_SYNC_ENABLED
 unset FL_EVENTS_TRANSPORT
 
 wait_health fl-mid-audit 8084

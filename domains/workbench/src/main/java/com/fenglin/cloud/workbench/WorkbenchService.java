@@ -9,6 +9,7 @@ import com.fenglin.cloud.workbench.WorkbenchDtos.Activity;
 import com.fenglin.cloud.workbench.WorkbenchDtos.ActivityFeed;
 import com.fenglin.cloud.workbench.WorkbenchDtos.App;
 import com.fenglin.cloud.workbench.WorkbenchDtos.AppCatalog;
+import com.fenglin.cloud.workbench.WorkbenchDtos.Approver;
 import com.fenglin.cloud.workbench.WorkbenchDtos.Attachment;
 import com.fenglin.cloud.workbench.WorkbenchDtos.DetailField;
 import com.fenglin.cloud.workbench.WorkbenchDtos.LaunchResult;
@@ -166,6 +167,13 @@ public class WorkbenchService {
         }
         String operator = TenantContext.userName() == null
                 ? TenantContext.userId() : TenantContext.userName();
+        String currentUserId = TenantContext.userId();
+        if (row.approverId() != null && !row.approverId().isBlank()
+                && !row.approverId().equals(currentUserId)) {
+            throw ApiException.forbidden("该待办当前审批人为 "
+                    + (row.approverName() == null ? row.approverId() : row.approverName())
+                    + "，无权处理");
+        }
         Instant now = Instant.now();
         if (!repository.resolveTodo(tenantId, todoId, action, operator, comment, now)) {
             throw conflict("该待办已处理，请刷新后重试");
@@ -195,8 +203,9 @@ public class WorkbenchService {
 
         return toTodo(new TodoRow(row.id(), row.tenantId(), row.type(), row.title(), action,
                 row.priority(), false, row.sourceAppId(), row.sourceAppName(), row.applicant(),
-                row.amount(), row.currency(), row.businessId(), row.businessNo(), row.category(),
-                row.submittedAt(), row.dueAt(), row.summary(), now, action, operator, comment));
+                row.department(), row.amount(), row.currency(), row.businessId(), row.businessNo(),
+                row.category(), row.submittedAt(), row.dueAt(), row.summary(), now, action,
+                operator, comment, row.approverId(), row.approverName(), row.approverSource()));
     }
 
     private void publishExpenseResolution(String tenantId, TodoRow row, String action,
@@ -376,11 +385,21 @@ public class WorkbenchService {
     private Todo toTodo(TodoRow row) {
         return new Todo(row.id(), row.title(), row.type(), row.status(), row.priority(),
                 row.unread(), new SourceApp(row.sourceAppId(), row.sourceAppName()),
-                row.applicant(), row.amount(), row.currency(), iso(row.submittedAt()),
-                iso(row.dueAt()), row.summary(), iso(row.resolvedAt()), detail(row),
+                row.applicant(), row.department(), row.amount(), row.currency(),
+                iso(row.submittedAt()), iso(row.dueAt()), row.summary(), iso(row.resolvedAt()),
+                detail(row),
                 row.resolutionAction() == null ? null
                         : new Resolution(row.resolutionAction(), row.resolutionOperator(),
-                        row.resolutionComment(), iso(row.resolvedAt())));
+                        row.resolutionComment(), iso(row.resolvedAt())),
+                approver(row));
+    }
+
+    private static Approver approver(TodoRow row) {
+        if ((row.approverId() == null || row.approverId().isBlank())
+                && (row.approverName() == null || row.approverName().isBlank())) {
+            return null;
+        }
+        return new Approver(row.approverId(), row.approverName(), row.approverSource());
     }
 
     private TodoDetail detail(TodoRow row) {
@@ -393,7 +412,13 @@ public class WorkbenchService {
                     CATEGORY_LABELS.getOrDefault(row.category(), row.category())));
         }
         fields.add(new DetailField("申请人", row.applicant()));
+        if (row.department() != null && !row.department().isBlank()) {
+            fields.add(new DetailField("部门", row.department()));
+        }
         fields.add(new DetailField("来源应用", row.sourceAppName()));
+        if (row.approverName() != null && !row.approverName().isBlank()) {
+            fields.add(new DetailField("审批人", row.approverName()));
+        }
         if (row.dueAt() != null) {
             fields.add(new DetailField("处理时限", iso(row.dueAt())));
         }

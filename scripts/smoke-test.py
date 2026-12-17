@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -89,6 +90,18 @@ def main():
           'workbench:read' in demo['permissions'] and 'workbench:app:subscribe' in demo['permissions'],
           str(demo['permissions']))
     check('员工不含待办审批权限', 'workbench:todo:approve' not in demo['permissions'])
+
+    status, payload = call('GET', f'{USER}/api/expense/employee/me', tenant_token)
+    employee = payload.get('data', {})
+    check('员工组织信息自动带出', status == 200
+          and employee.get('name') == '张三'
+          and employee.get('departmentName') == '研发中心'
+          and employee.get('costCenter') == 'CC-RD-001'
+          and employee.get('canSubmit') is True,
+          f'status={status} employee={employee}')
+    check('审批人回退到租户管理员', employee.get('approverName') == '租户管理员'
+          and employee.get('approverSource') == 'TENANT_ADMIN',
+          f'approver={employee.get("approverName")}/{employee.get("approverSource")}')
 
     status, payload = call('GET', f'{USER}/api/expense/reports', tenant_token)
     check('费用域按租户返回 4 条 mock 数据', status == 200 and len(payload['data']) == 4,
@@ -189,6 +202,25 @@ def main():
 
     poll('报销提交事件生成待办', submitted_todo_visible)
 
+    status, payload = call('GET',
+                           f'{USER}/api/workbench/todos?keyword={submitted_report_no}',
+                           tenant_token)
+    submitted_todo = (payload.get('data', {}).get('items') or [{}])[0]
+    check('待办展示申请人/部门/金额/审批人', status == 200
+          and submitted_todo.get('applicant') == '张三'
+          and submitted_todo.get('department') == '研发中心'
+          and float(submitted_todo.get('amount') or 0) == 88.8
+          and submitted_todo.get('approver', {}).get('name') == '租户管理员',
+          f'status={status} todo={submitted_todo}')
+
+    status, payload = call('GET', f'{USER}/api/workbench/messages?keyword='
+                                  + urllib.parse.quote('费用报销'), tenant_token)
+    submitted_messages = payload.get('data', {}).get('items', [])
+    check('工作台消息包含申请人部门与金额', status == 200
+          and any('研发中心' in m.get('body', '') and '88.8' in m.get('body', '')
+                  for m in submitted_messages),
+          f'status={status} messages={submitted_messages[:2]}')
+
     print('== 权限与审批（租户管理员） ==')
     status, _ = call('POST', f'{USER}/api/workbench/todos/td_exp_exp_demo_001/approve',
                      tenant_token, {'comment': '员工无权审批'})
@@ -199,6 +231,17 @@ def main():
     manager_token = admin_tenant['token']
     check('租户管理员含审批权限', 'workbench:todo:approve' in admin_tenant['permissions'],
           str(admin_tenant['permissions']))
+
+    status, payload = call('GET',
+                           f'{USER}/api/workbench/todos?keyword={submitted_report_no}',
+                           manager_token)
+    routed_todo = (payload.get('data', {}).get('items') or [{}])[0]
+    routed_todo_id = routed_todo.get('id')
+    status, payload = call('POST', f'{USER}/api/workbench/todos/{routed_todo_id}/approve',
+                           manager_token, {'comment': '组织与审批人校验通过'})
+    check('路由审批人处理新报销待办', status == 200
+          and payload.get('data', {}).get('status') == 'APPROVED',
+          f'status={status} body={payload}')
 
     status, payload = call('POST', f'{USER}/api/workbench/todos/td_exp_exp_demo_001/approve',
                            manager_token, {'comment': '票据齐全，同意报销'})
@@ -224,6 +267,13 @@ def main():
     status, payload = call('GET', f'{USER}/api/expense/reports', second['token'])
     check('第二租户仅见自己的 2 条数据', status == 200 and len(payload['data']) == 2,
           f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('GET', f'{USER}/api/expense/employee/me', second['token'])
+    check('第二租户员工组织投影隔离且可提交', status == 200
+          and payload.get('data', {}).get('name') == '李四'
+          and payload.get('data', {}).get('departmentName') == '制造基地'
+          and payload.get('data', {}).get('canSubmit') is True,
+          f'status={status} employee={payload.get("data")}')
 
     status, payload = call('GET', f'{USER}/api/workbench/todos', second['token'])
     check('第二租户工作台待办隔离', status == 200

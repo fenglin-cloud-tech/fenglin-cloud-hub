@@ -38,6 +38,12 @@ public final class IamDtos {
                                String status, List<String> roles) {
     }
 
+    /**
+     * 费用域审批回退候选（租户管理员 / HR 管理员）。
+     */
+    public record ApproverCandidate(String userId, String displayName, String role) {
+    }
+
     public record MfaEnrollRequest(String mfaToken) {
     }
 

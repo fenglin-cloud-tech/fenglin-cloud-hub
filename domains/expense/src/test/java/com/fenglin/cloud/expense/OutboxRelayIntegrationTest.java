@@ -1,19 +1,25 @@
 package com.fenglin.cloud.expense;
 
 import com.fenglin.cloud.event.LoggingEventTransport;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +42,23 @@ class OutboxRelayIntegrationTest {
 
     @Autowired
     private LoggingEventTransport loggingEventTransport;
+
+    @MockBean
+    private TenantApproverClient approverClient;
+
+    @BeforeEach
+    void seedEmployeeProjection() {
+        jdbc.update("""
+                INSERT INTO expense_employee_projection (tenant_id, employee_id, employee_no, name,
+                    iam_user_id, department_id, department_name, cost_center, manager_id,
+                    manager_name, status, updated_at)
+                VALUES ('tnt_demo', 'emp_demo_001', 'EMP-2024-001', '张三', 'u_zhangsan',
+                    'dept_demo_rd', '研发中心', 'CC-RD-001', NULL, NULL, 'ACTIVE', CURRENT_TIMESTAMP)
+                """);
+        when(approverClient.findFallback(anyString(), any()))
+                .thenReturn(Optional.of(new TenantApproverClient.Approver(
+                        "u_tadmin", "租户管理员", "TENANT_ADMIN")));
+    }
 
     @Test
     void submittingReportWritesAndDispatchesOutboxEvents() throws Exception {

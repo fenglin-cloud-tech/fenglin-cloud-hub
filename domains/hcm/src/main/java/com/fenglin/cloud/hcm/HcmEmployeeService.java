@@ -237,8 +237,11 @@ public class HcmEmployeeService {
         payload.put("tenantId", tenantId);
         payload.put("legalEntityId", legalEntityId);
         payload.put("departmentId", departmentId);
+        payload.put("departmentName", department.name());
+        payload.put("costCenter", department.costCenter());
         payload.put("positionId", positionId);
         payload.put("managerId", managerId);
+        payload.put("managerName", employeeName(tenantId, managerId));
         payload.put("hireDate", hireDate.toString());
         payload.put("status", status);
         payload.put("iamUserId", account.userId());
@@ -332,6 +335,11 @@ public class HcmEmployeeService {
                 HcmSupport.operator(), Instant.now()));
 
         Map<String, Object> payload = changedPayload(tenantId, row, "TRANSFER", effectiveDate);
+        payload.put("departmentId", departmentId);
+        payload.put("departmentName", department.name());
+        payload.put("costCenter", department.costCenter());
+        payload.put("managerId", managerId);
+        payload.put("managerName", employeeName(tenantId, managerId));
         payload.put("toDepartmentId", departmentId);
         payload.put("toPositionId", positionId);
         payload.put("toManagerId", managerId);
@@ -374,7 +382,11 @@ public class HcmEmployeeService {
         payload.put("name", row.name());
         payload.put("tenantId", tenantId);
         payload.put("departmentId", row.departmentId());
+        payload.put("departmentName", departmentName(tenantId, row.departmentId()));
+        payload.put("costCenter", departmentCostCenter(tenantId, row.departmentId()));
         payload.put("positionId", row.positionId());
+        payload.put("managerId", row.managerId());
+        payload.put("managerName", employeeName(tenantId, row.managerId()));
         payload.put("leaveDate", leaveDate.toString());
         payload.put("reason", reason);
         payload.put("iamUserId", row.iamUserId());
@@ -459,6 +471,12 @@ public class HcmEmployeeService {
         payload.put("name", row.name());
         payload.put("tenantId", tenantId);
         payload.put("changeType", changeType);
+        payload.put("departmentId", row.departmentId());
+        payload.put("departmentName", departmentName(tenantId, row.departmentId()));
+        payload.put("costCenter", departmentCostCenter(tenantId, row.departmentId()));
+        payload.put("managerId", row.managerId());
+        payload.put("managerName", employeeName(tenantId, row.managerId()));
+        payload.put("iamUserId", row.iamUserId());
         payload.put("fromDepartmentId", row.departmentId());
         payload.put("toDepartmentId", row.departmentId());
         payload.put("fromPositionId", row.positionId());
@@ -468,6 +486,30 @@ public class HcmEmployeeService {
         payload.put("effectiveDate", effectiveDate.toString());
         payload.put("changedAt", Instant.now().toString());
         return payload;
+    }
+
+    private String departmentName(String tenantId, String departmentId) {
+        if (departmentId == null) {
+            return null;
+        }
+        return repository.findDepartment(tenantId, departmentId)
+                .map(HcmRepository.DepartmentRow::name).orElse(null);
+    }
+
+    private String departmentCostCenter(String tenantId, String departmentId) {
+        if (departmentId == null) {
+            return null;
+        }
+        return repository.findDepartment(tenantId, departmentId)
+                .map(HcmRepository.DepartmentRow::costCenter).orElse(null);
+    }
+
+    private String employeeName(String tenantId, String employeeId) {
+        if (employeeId == null) {
+            return null;
+        }
+        return repository.findEmployee(tenantId, employeeId)
+                .map(HcmRepository.EmployeeRow::name).orElse(null);
     }
 
     private void publish(String topic, Map<String, Object> payload) {

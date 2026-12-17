@@ -32,6 +32,17 @@ public class ApiException extends RuntimeException {
         return new ApiException("FL100400", message, HttpStatus.BAD_REQUEST);
     }
 
+    /**
+     * 请求语义合法但业务前置条件不满足（如员工档案不存在、组织字段被手工提交）。
+     */
+    public static ApiException unprocessable(String message) {
+        return new ApiException("FL100422", message, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    public static ApiException conflict(String message) {
+        return new ApiException("FL100409", message, HttpStatus.CONFLICT);
+    }
+
     public String getCode() {
         return code;
     }

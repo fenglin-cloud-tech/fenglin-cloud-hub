@@ -35,6 +35,16 @@ fl:
       subscribers: ${FL_EXPENSE_EVENT_SUBSCRIBERS:}
     kafka:
       bootstrap-servers: ${FL_KAFKA_BOOTSTRAP:localhost:9092}
+  expense:
+    hcm-base-url: ${FL_HCM_URI:http://localhost:8087}
+    iam-base-url: ${FL_IAM_URI:http://localhost:8081}
+    hcm-timeout-ms: 1500
+    iam-timeout-ms: 1200
+    hcm:
+      sync-enabled: ${FL_EXPENSE_HCM_SYNC_ENABLED:false}
+    approval:
+      # 金额阈值：0 表示不启用；启用后达到阈值的报销单升级到租户管理员/HR 管理员审批
+      amount-threshold: ${FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD:0}
 
 ---
 spring:

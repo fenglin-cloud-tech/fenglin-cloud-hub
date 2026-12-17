@@ -490,6 +490,9 @@ components:
             appId: { type: string }
             name: { type: string }
         applicant: { type: string }
+        department:
+          type: [string, 'null']
+          description: 费用报销申请人的 HCM 部门，系统待办可为空
         amount:
           type: [number, 'null']
           description: 费用审批金额，系统待办为 null
@@ -536,6 +539,15 @@ components:
             operator: { type: string }
             comment: { type: string }
             resolvedAt: { type: string, format: date-time }
+        approver:
+          type: [object, 'null']
+          description: 审批路由结果；无审批人时为 null
+          properties:
+            id: { type: string }
+            name: { type: string }
+            source:
+              type: string
+              enum: [MANAGER, TENANT_ADMIN, HR_ADMIN]
     Message:
       type: object
       properties:

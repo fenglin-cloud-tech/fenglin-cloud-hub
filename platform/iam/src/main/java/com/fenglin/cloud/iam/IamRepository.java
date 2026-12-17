@@ -82,10 +82,39 @@ public class IamRepository {
                 tenantId);
     }
 
+    /**
+     * 费用域审批回退候选：租户管理员优先，其次 HR 管理员；排除当前申请人，避免自审批。
+     */
+    public List<ApproverRow> findApprovers(String tenantId, String excludeUserId) {
+        List<Object> params = new java.util.ArrayList<>();
+        params.add(tenantId);
+        StringBuilder sql = new StringBuilder("""
+                SELECT u.id, u.display_name, m.roles
+                FROM app_user u
+                JOIN tenant_membership m ON m.user_id = u.id
+                WHERE m.tenant_id = ? AND u.status = 'ACTIVE'
+                  AND (m.roles LIKE '%TENANT_ADMIN%' OR m.roles LIKE '%HR_ADMIN%')
+                """);
+        if (excludeUserId != null && !excludeUserId.isBlank()) {
+            sql.append(" AND u.id <> ?");
+            params.add(excludeUserId);
+        }
+        sql.append(" ORDER BY CASE WHEN m.roles LIKE '%TENANT_ADMIN%' THEN 0 ELSE 1 END, u.username");
+        return jdbc.query(sql.toString(), (rs, i) -> {
+            String roles = rs.getString("roles");
+            String role = roles != null && roles.contains("TENANT_ADMIN") ? "TENANT_ADMIN"
+                    : "HR_ADMIN";
+            return new ApproverRow(rs.getString("id"), rs.getString("display_name"), role);
+        }, params.toArray());
+    }
+
     public record UserRow(String id, String username, String passwordHash,
                           String displayName, String status) {
     }
 
     public record Membership(String tenantId, String tenantName, List<String> roles) {
+    }
+
+    public record ApproverRow(String userId, String displayName, String role) {
     }
 }

@@ -22,5 +22,11 @@ class RlsPolicyMigrationTest {
         assertTrue(sql.contains("ALTER TABLE expense_report FORCE ROW LEVEL SECURITY"), sql);
         assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
         assertTrue(sql.contains("CREATE POLICY p_expense_report_tenant ON expense_report"), sql);
+        assertTrue(sql.contains(
+                "ALTER TABLE expense_employee_projection ENABLE ROW LEVEL SECURITY"), sql);
+        assertTrue(sql.contains(
+                "ALTER TABLE expense_employee_projection FORCE ROW LEVEL SECURITY"), sql);
+        assertTrue(sql.contains(
+                "CREATE POLICY p_expense_employee_projection_tenant"), sql);
     }
 }

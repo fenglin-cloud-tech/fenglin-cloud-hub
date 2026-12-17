@@ -1,10 +1,11 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
 > 本仓库在 P0 可运行骨架之上完成底座加固：Flyway 迁移与 PostgreSQL profile、租户 RLS、事务性 Outbox 与事件总线、管理端 MFA、网关租户限流；
 > 同时在 `web/workbench` 内交付 P1 统一工作台前端（统一待办、消息中心、应用中心与工作台首页），接口契约见 `ecosystem/contracts/openapi/workbench.yaml`。
 > P3 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·组织人事」业务域：法人/部门/岗位/编制、组织树、员工花名册、入职（同步开通 IAM 账号）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据与通讯录，契约见 `ecosystem/contracts/openapi/hcm.yaml`。
+> P5 打通「组织人事 × 费用报销」主数据与审批链路：费用域消费 HCM 员工事件并保存员工组织投影，报销单自动带出部门/成本中心/直属上级，审批路由直属上级优先、无上级回退租户管理员/HR 管理员，离职后阻断新报销并在工作台提示。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -29,6 +30,11 @@
 | 应用中心（P1） | 已订阅应用宫格（费用 + 人力/财务/供应链/客户/项目/协同/合同/数据占位）、搜索、最近使用、启动、未开通订阅 CTA（mock） |
 | 组织人事（P3） | 丰麟云人力·组织人事独立微应用：法人/部门/岗位/编制、组织架构树、员工花名册（关键词/部门/状态/分页）、入职（同事务开通 IAM 账号并绑定 `employee_id`）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据、通讯录；数据范围按 HR 管理员/HR 经理/员工自助三级收敛 |
 | HCM 事件与契约 | `ecosystem/contracts/openapi/hcm.yaml`；`fl.hcm.employee.onboarded/changed/offboarded.v1`、`fl.hcm.org.changed.v1` 事件 schema 与后端 `HcmTopics` 一一对应 |
+| 员工组织投影（P5） | 费用域消费 HCM 员工事件，并支持启动/按需从 HCM 内部接口同步；投影字段含 employeeId、姓名、部门、成本中心、直属上级、在职状态，按事件 ID 与 `(tenant_id, employee_id)` 幂等 |
+| 报销组织带出（P5） | `GET /api/expense/employee/me` 返回当前登录人的只读组织信息与审批人预览；新建报销自动固化部门、成本中心、直属上级、审批人快照，客户端手工提交组织字段返回 422 |
+| 审批路由（P5） | 直属上级可审批时优先由上级审批；无上级/上级离职或无平台账号时回退租户管理员/HR 管理员；金额阈值 `FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD` 可配置，默认 0 不启用 |
+| 离职联动（P5） | 员工离职事件后费用域投影置为 LEFT，新建报销返回 409；工作台消费同一事件生成「员工离职提醒」消息，重复投递幂等 |
+| 工作台待办（P5） | 待办展示申请人、部门、金额与审批人；仅路由审批人可处理，防止越权审批 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -92,6 +98,7 @@ scripts/stop-local.sh
 | `zhangsan` | `User@12345` | 员工（tnt_demo） | 用户端 |
 | `tenantadmin` | `Tenant@12345` | 租户管理员（tnt_demo） | 用户端 |
 | `lisi` | `User@12345` | 员工（tnt_second） | 用户端，用于验证租户隔离 |
+| `tenantadmin2` | `User@12345` | 租户管理员（tnt_second） | 用户端，第二租户回退审批人 |
 | `hradmin` | `User@12345` | HR 管理员（tnt_demo） | 用户端，组织人事全量权限（含组织维护与离职） |
 | `hrmanager` | `User@12345` | HR 经理（tnt_demo） | 用户端，组织人事员工写权限、无组织维护 |
 | `platformadmin` | `Admin@12345` | 平台管理员 | 管理端 |
@@ -102,10 +109,11 @@ scripts/stop-local.sh
 
 1. 打开 http://localhost:5173 → 使用 `zhangsan / User@12345` 登录。
 2. 选择「丰麟云创示范集团」→ 进入工作台（应用聚合、待办、消息、角色）。
-3. 点击「丰麟云财务·费用报销」→ 微应用加载 4 条 mock 报销单 → 提交一笔报销。
-4. 打开 http://localhost:5174 → 使用 `platformadmin / Admin@12345` 登录 → 查看租户清单与审计事件（应包含 `EXPENSE_REPORT_SUBMIT`、`AUTH_LOGIN`）。
-5. 用 `lisi` 登录并进入「丰麟云创制造示范」→ 报销单只有 2 条，验证租户隔离。
-6. 用 `tenantadmin`（或 `hradmin`）登录 → 应用中心 → 「丰麟云人力·组织人事」→ 组织架构 / 员工花名册 / 通讯录；依次办理入职（自动开通 IAM 账号）、转正、调岗、离职（自动停用 IAM 账号），员工详情与时间线应与列表一致。
+3. 点击「丰麟云财务·费用报销」→ 微应用加载 4 条 mock 报销单，顶部展示只读组织信息与审批人预览；提交一笔报销（部门、成本中心、直属上级自动带出，不可手工修改）。
+4. 回到工作台 → 统一待办可见新待办（申请人、部门、金额、审批人），用 `tenantadmin` 审批通过；费用域报销单状态回流为 `APPROVED`。
+5. 打开 http://localhost:5174 → 使用 `platformadmin / Admin@12345` 登录 → 查看租户清单与审计事件（应包含 `EXPENSE_REPORT_SUBMIT`、`WORKBENCH_TODO_APPROVE`、`AUTH_LOGIN`）。
+6. 用 `lisi` 登录并进入「丰麟云创制造示范」→ 报销单只有 2 条，验证租户隔离。
+7. 用 `tenantadmin`（或 `hradmin`）登录 → 应用中心 → 「丰麟云人力·组织人事」→ 组织架构 / 员工花名册 / 通讯录；依次办理入职（自动开通 IAM 账号）、转正、调岗、离职（自动停用 IAM 账号），员工详情与时间线应与列表一致。离职后该员工再提交报销会被阻断，工作台消息中心出现离职提醒。
 
 也可直接运行：
 
@@ -146,7 +154,7 @@ open http://localhost:5173/login?mock=1
 ## 3. 测试与构建
 
 ```bash
-# 后端：单元 + 集成测试（94 个用例，其中组织人事 18 个）
+# 后端：单元 + 集成测试（组织人事与费用联动增量用例见 3 节）
 mvn -B test
 
 # 后端打包
@@ -189,6 +197,12 @@ python3 scripts/smoke-test.py
 | `HcmPermissionTest` / `HcmTenantIsolationTest` | `hcm:*` 权限点校验、跨租户员工与组织数据隔离 |
 | `HcmAccountLinkTest` / `HcmAccountFailureTest` | IAM 账号绑定落库；IAM 不可用时入职整体回滚并返回 503 |
 | `HcmEventIdempotencyTest` | 组织人事领域事件幂等消费 |
+| `HcmInternalProjectionTest` | HCM 内部员工组织投影接口输出部门、成本中心、直属上级与在职状态 |
+| `HcmProjectionIdempotencyTest` | 费用域消费入职/异动/离职事件、重复投递幂等、跨租户投影隔离 |
+| `ExpenseHcmSubmissionTest` | 报销组织自动带出、组织字段手工提交 422、员工不存在 422、离职 409、直属上级优先与回退、跨租户隔离 |
+| `ExpenseApprovalThresholdTest` | 金额阈值默认不启用与超阈值升级回退审批人 |
+| `IamApproverEndpointTest` | 内部审批人候选：租户管理员优先、HR 管理员回退、排除申请人、租户隔离 |
+| `WorkbenchHcmLinkageTest` | 待办展示申请人/部门/金额/审批人、非审批人 403、HCM 离职消息幂等 |
 | `transport.spec.js`（hcm-app） | 演示数据层路由、入转调离状态流转与查询 |
 | `OrgView/RosterView/EmployeeDetail/EmployeeForm.spec.js` | 组织树与编制、花名册筛选分页、员工档案与时间线、入职/转正/调岗/离职表单校验与提交 |
 
@@ -339,6 +353,8 @@ platform/iam|tenant|audit、domains/expense
 | `VITE_HCM_APP_URL` | `http://localhost:5176/hcm-app.js` | 组织人事微应用模块地址 |
 | `VITE_HCM_MOCK` | 空 | 组织人事演示数据开关；工作台内嵌且已登录时默认走真实 `/api/hcm/**`，`=1` 强制演示数据 |
 | `FL_HCM_PORT` | `8087` | 组织人事服务端口覆盖（8087 被占用时使用） |
+| `FL_EXPENSE_HCM_SYNC_ENABLED` | 本地脚本 `true`，服务默认 `false` | 费用域启动时从 HCM 内部接口全量同步员工组织投影；关闭时仍支持首次访问按租户兜底同步 |
+| `FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD` | `0` | 报销审批金额阈值；`0` 表示不启用，大于 0 时达到阈值的单据升级到租户管理员/HR 管理员 |
 
 样例见 [.env.example](.env.example)。
 
@@ -377,6 +393,7 @@ docker compose --profile kafka up --build
 | [P1-003](ecosystem/contracts/adr/ADR-P1-003-transactional-outbox.md) | 审计与领域事件走事务性 Outbox，Kafka / 本地日志适配器，消费幂等 | 不丢事件、可重放、本地不依赖 Kafka | 接入统一事件平台与 Schema Registry |
 | [P1-004](ecosystem/contracts/adr/ADR-P1-004-admin-mfa-totp.md) | 管理端自研 TOTP，本地默认关闭，postgres 默认开启 | 等保双因素要求，同时不阻塞本地开发 | 接入企业 IdP 后由 IdP 承担 |
 | [P1-005](ecosystem/contracts/adr/ADR-P1-005-gateway-tenant-rate-limit.md) | 网关按租户令牌桶限流，429 + `Retry-After`，默认关闭 | 防止单租户打爆平台，零外部依赖 | 接入 Redis 全局限流 |
+| [P5-001](ecosystem/contracts/adr/ADR-P5-001-hcm-expense-master-data-and-approval.md) | 费用域保存 HCM 最小员工投影，组织字段服务端只读；审批直属上级优先，回退租户管理员/HR 管理员；金额阈值可配置 | HCM 为组织唯一事实源，费用域不复制全量人事档案；避免无审批人单据 | 接入统一员工主数据与统一审批引擎 |
 
 P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有效；P0-002（H2 不引入 Flyway）、P0-005（审计同步 HTTP）、P0-007（未启用 RLS）已由 P1-001/002/003 取代。
 
@@ -398,6 +415,7 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 12 | 运营端（Ops）与租户管理端未拆分 | 管理端角色粒度不足 | P2 |
 | 13 | 统一待办/消息/搜索仍由前端 mock 层提供 | 工作台聚合能力未接真实中台 | P1 前端与契约已交付，待中台待办/消息服务接入；统一搜索未开始 |
 | 14 | 前端应用清单未服务端化 | 应用订阅与权限驱动菜单未打通 | P1 已由 `workbench.yaml` 定义清单与订阅接口，待服务端实现 |
+| 15 | 员工投影为最终一致，RLS 下不做跨租户启动全量同步 | HCM 事件延迟或未投递时，首次访问按租户兜底同步；极端情况下短暂显示无档案 | P5 已本地验证；生产需接入统一事件平台并监控消费延迟 |
 
 ---
 

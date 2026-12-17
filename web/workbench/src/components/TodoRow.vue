@@ -32,6 +32,7 @@ const priorityMeta = computed(() => TODO_PRIORITY_META[props.todo.priority] || T
         <span class="tag soft">{{ todoTypeLabel(todo.type) }}</span>
         <span>{{ todo.sourceApp?.name }}</span>
         <span>{{ todo.applicant }}</span>
+        <span v-if="todo.department">{{ todo.department }}</span>
         <span v-if="todo.amount !== null && todo.amount !== undefined" class="todo-amount">
           {{ formatAmount(todo.amount, todo.currency) }}
         </span>

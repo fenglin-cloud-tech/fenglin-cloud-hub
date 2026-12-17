@@ -66,7 +66,7 @@ final class HcmMapper {
                 parent == null ? null : parent.name(), row.legalEntityId(),
                 entity == null ? null : entity.name(), row.level(), row.managerEmployeeId(),
                 manager == null ? null : manager.name(), row.status(), row.sortOrder(),
-                employeeCounts.getOrDefault(row.id(), 0L));
+                row.costCenter(), employeeCounts.getOrDefault(row.id(), 0L));
     }
 
     static Position position(HcmRepository.PositionRow row, Map<String, Long> employeeCounts) {

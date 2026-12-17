@@ -59,7 +59,8 @@ public final class HcmDtos {
 
     public record Department(String id, String code, String name, String parentId, String parentName,
                              String legalEntityId, String legalEntityName, int level, String managerId,
-                             String managerName, String status, int sortOrder, long employeeCount) {
+                             String managerName, String status, int sortOrder, String costCenter,
+                             long employeeCount) {
     }
 
     public record Position(String id, String code, String name, String jobFamily, String jobLevel,
@@ -98,11 +99,11 @@ public final class HcmDtos {
 
     public record CreateDepartmentRequest(String code, String name, String parentId,
                                           String legalEntityId, String managerEmployeeId,
-                                          Integer sortOrder) {
+                                          Integer sortOrder, String costCenter) {
     }
 
     public record UpdateDepartmentRequest(String name, String managerEmployeeId, Integer sortOrder,
-                                          String status) {
+                                          String status, String costCenter) {
     }
 
     public record CreatePositionRequest(String code, String name, String jobFamily, String jobLevel) {
@@ -133,5 +134,15 @@ public final class HcmDtos {
 
     public record ContractRequest(String contractNo, String contractType, String startDate,
                                   String endDate, Attachment attachment) {
+    }
+
+    /**
+     * 服务间员工组织投影：供费用域启动/按需同步员工部门、成本中心、直属上级与在职状态。
+     */
+    public record EmployeeOrgProjection(String tenantId, String employeeId, String employeeNo,
+                                        String name, String iamUserId, String status,
+                                        String departmentId, String departmentName,
+                                        String costCenter, String managerId, String managerName,
+                                        String managerIamUserId, String managerStatus) {
     }
 }

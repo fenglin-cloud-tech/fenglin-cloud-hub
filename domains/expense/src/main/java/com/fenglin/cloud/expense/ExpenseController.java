@@ -35,12 +35,21 @@ public class ExpenseController {
     private final JdbcTemplate jdbc;
     private final AuditClient auditClient;
     private final DomainEventPublisher domainEventPublisher;
+    private final ExpenseEmployeeService employeeService;
 
     public ExpenseController(JdbcTemplate jdbc, AuditClient auditClient,
-                             DomainEventPublisher domainEventPublisher) {
+                             DomainEventPublisher domainEventPublisher,
+                             ExpenseEmployeeService employeeService) {
         this.jdbc = jdbc;
         this.auditClient = auditClient;
         this.domainEventPublisher = domainEventPublisher;
+        this.employeeService = employeeService;
+    }
+
+    @GetMapping("/api/expense/employee/me")
+    @RequirePermission({"expense.report.submit"})
+    public ApiResponse<ExpenseEmployeeService.EmployeeOrgView> currentEmployee() {
+        return ApiResponse.ok(employeeService.view());
     }
 
     @GetMapping("/api/expense/meta")
@@ -80,24 +89,36 @@ public class ExpenseController {
         if (request.category() == null || request.category().isBlank()) {
             throw ApiException.badRequest("费用类型不能为空");
         }
+        rejectManualOrgFields(request);
         String tenantId = requireTenant();
+        ExpenseEmployeeService.SubmissionEmployee resolved =
+                employeeService.requireForSubmit(request.amount());
+        EmployeeProjectionService.Projection employee = resolved.employee();
+        ExpenseEmployeeService.Approver approver = resolved.approver();
+
         String id = "exp_" + Long.toHexString(System.nanoTime());
         String reportNo = "EXP" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
                 + String.format("%04d", ThreadLocalRandom.current().nextInt(10_000));
-        String applicant = TenantContext.userName() == null ? "未知" : TenantContext.userName();
+        String applicant = employee.name();
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                         INSERT INTO expense_report (id, tenant_id, report_no, applicant, amount,
-                            currency, category, status, submitted_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            currency, category, status, submitted_at, employee_id, department_id,
+                            department_name, cost_center, manager_id, manager_name, approver_id,
+                            approver_name, approver_source)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 id, tenantId, reportNo, applicant, request.amount(),
                 request.currency() == null ? "CNY" : request.currency(),
-                request.category(), "PENDING", now);
+                request.category(), "PENDING", now, employee.employeeId(),
+                employee.departmentId(), employee.departmentName(), employee.costCenter(),
+                employee.managerId(), employee.managerName(), approver.approverId(),
+                approver.approverName(), approver.approverSource());
         auditClient.record(new AuditEvent(null, tenantId, TenantContext.userId(), applicant,
                 TenantContext.clientId(), "EXPENSE_REPORT_SUBMIT", "expense_report", id,
-                "SUCCESS", "提交报销单 " + reportNo + "，金额 " + request.amount(), null, null,
-                Instant.now()));
+                "SUCCESS", "提交报销单 " + reportNo + "，金额 " + request.amount()
+                        + "，部门=" + employee.departmentName()
+                        + "，审批人=" + approver.approverName(), null, null, Instant.now()));
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("reportId", id);
@@ -108,12 +129,37 @@ public class ExpenseController {
         payload.put("currency", request.currency() == null ? "CNY" : request.currency());
         payload.put("category", request.category());
         payload.put("status", "PENDING");
+        payload.put("employeeId", employee.employeeId());
+        payload.put("departmentId", employee.departmentId());
+        payload.put("departmentName", employee.departmentName());
+        payload.put("costCenter", employee.costCenter());
+        payload.put("managerId", employee.managerId());
+        payload.put("managerName", employee.managerName());
+        payload.put("approverId", approver.approverId());
+        payload.put("approverName", approver.approverName());
+        payload.put("approverSource", approver.approverSource());
         payload.put("submittedAt", now.toInstant().toString());
         domainEventPublisher.publish(REPORT_SUBMITTED_TOPIC, REPORT_SUBMITTED_TOPIC, payload);
 
         return ApiResponse.ok(new ReportView(id, reportNo, applicant, request.amount(),
                 request.currency() == null ? "CNY" : request.currency(),
                 request.category(), "PENDING", now.toInstant().toString()));
+    }
+
+    /**
+     * 组织字段只允许由 HCM 投影带出，客户端手工提交一律拒绝，避免绕过组织数据口径。
+     */
+    private static void rejectManualOrgFields(SubmitRequest request) {
+        if (notBlank(request.employeeId()) || notBlank(request.departmentId())
+                || notBlank(request.departmentName()) || notBlank(request.costCenter())
+                || notBlank(request.managerId()) || notBlank(request.managerName())
+                || notBlank(request.approverId())) {
+            throw ApiException.unprocessable("部门、成本中心、直属上级与审批人由组织架构自动带出，不允许手工修改");
+        }
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     @GetMapping("/api/expense/summary")
@@ -144,7 +190,10 @@ public class ExpenseController {
                              String currency, String category, String status, String submittedAt) {
     }
 
-    public record SubmitRequest(BigDecimal amount, String currency, String category, String remark) {
+    public record SubmitRequest(BigDecimal amount, String currency, String category, String remark,
+                                String employeeId, String departmentId, String departmentName,
+                                String costCenter, String managerId, String managerName,
+                                String approverId) {
     }
 
     public record Summary(long count, long pending, BigDecimal totalAmount) {

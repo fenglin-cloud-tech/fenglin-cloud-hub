@@ -37,10 +37,14 @@ public final class WorkbenchDtos {
     public record Resolution(String action, String operator, String comment, String resolvedAt) {
     }
 
+    public record Approver(String id, String name, String source) {
+    }
+
     public record Todo(String id, String title, String type, String status, String priority,
-                       boolean unread, SourceApp sourceApp, String applicant, BigDecimal amount,
-                       String currency, String submittedAt, String dueAt, String summary,
-                       String resolvedAt, TodoDetail detail, Resolution resolution) {
+                       boolean unread, SourceApp sourceApp, String applicant, String department,
+                       BigDecimal amount, String currency, String submittedAt, String dueAt,
+                       String summary, String resolvedAt, TodoDetail detail, Resolution resolution,
+                       Approver approver) {
     }
 
     public record TodoCounts(int total, int pending, int unread, int approved, int rejected,

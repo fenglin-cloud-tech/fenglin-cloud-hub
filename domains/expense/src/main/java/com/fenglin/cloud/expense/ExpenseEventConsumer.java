@@ -30,24 +30,31 @@ public class ExpenseEventConsumer {
     private static final Logger log = LoggerFactory.getLogger(ExpenseEventConsumer.class);
 
     static final String CONSUMER = "expense-report-status";
+    static final String EMPLOYEE_CONSUMER = "expense-employee-projection";
     static final String TODO_RESOLVED = "fl.workbench.todo.resolved";
     static final String REPORT_APPROVED = "fl.expense.report.approved";
     static final String REPORT_REJECTED = "fl.expense.report.rejected";
+    static final String HCM_EMPLOYEE_ONBOARDED = "fl.hcm.employee.onboarded.v1";
+    static final String HCM_EMPLOYEE_CHANGED = "fl.hcm.employee.changed.v1";
+    static final String HCM_EMPLOYEE_OFFBOARDED = "fl.hcm.employee.offboarded.v1";
 
     private final JdbcTemplate jdbc;
     private final IdempotentEventHandler idempotentEventHandler;
     private final DomainEventPublisher eventPublisher;
     private final AuditClient auditClient;
     private final ObjectMapper objectMapper;
+    private final EmployeeProjectionService projectionService;
 
     public ExpenseEventConsumer(JdbcTemplate jdbc, IdempotentEventHandler idempotentEventHandler,
                                 DomainEventPublisher eventPublisher, AuditClient auditClient,
-                                ObjectMapper objectMapper) {
+                                ObjectMapper objectMapper,
+                                EmployeeProjectionService projectionService) {
         this.jdbc = jdbc;
         this.idempotentEventHandler = idempotentEventHandler;
         this.eventPublisher = eventPublisher;
         this.auditClient = auditClient;
         this.objectMapper = objectMapper;
+        this.projectionService = projectionService;
     }
 
     @Transactional
@@ -70,6 +77,10 @@ public class ExpenseEventConsumer {
         if (TODO_RESOLVED.equals(eventType)) {
             handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
                     this::onTodoResolved);
+        } else if (HCM_EMPLOYEE_ONBOARDED.equals(eventType) || HCM_EMPLOYEE_CHANGED.equals(eventType)
+                || HCM_EMPLOYEE_OFFBOARDED.equals(eventType)) {
+            handled = idempotentEventHandler.handle(EMPLOYEE_CONSUMER, envelope, Map.class,
+                    payload -> applyEmployeeEvent(eventType, envelope.eventId(), payload));
         } else {
             log.debug("忽略费用域不关心的事件：{}", eventType);
         }
@@ -144,6 +155,39 @@ public class ExpenseEventConsumer {
         event.put("resolvedAt", now.toString());
         eventPublisher.publish(approve ? REPORT_APPROVED : REPORT_REJECTED,
                 approve ? REPORT_APPROVED : REPORT_REJECTED, event);
+    }
+
+    private void applyEmployeeEvent(String eventType, String eventId, Map<String, Object> payload) {
+        String tenantId = TenantContext.requireTenantId();
+        String payloadTenant = nullableText(payload.get("tenantId"));
+        if (payloadTenant != null && !payloadTenant.equals(tenantId)) {
+            throw ApiException.badRequest("HCM 员工事件租户与投递租户不一致，已拒绝消费");
+        }
+        String employeeId = text(payload.get("employeeId"));
+        if (employeeId.isBlank()) {
+            throw new IllegalArgumentException("HCM 员工事件缺少 employeeId");
+        }
+        String departmentId = firstNonBlank(payload.get("departmentId"),
+                payload.get("toDepartmentId"));
+        String managerId = firstNonBlank(payload.get("managerId"), payload.get("toManagerId"));
+        String status = HCM_EMPLOYEE_OFFBOARDED.equals(eventType)
+                ? "LEFT" : nullableText(payload.get("status"));
+        projectionService.upsert(new EmployeeProjectionService.Projection(tenantId, employeeId,
+                nullableText(payload.get("employeeNo")), nullableText(payload.get("name")),
+                nullableText(payload.get("iamUserId")), departmentId,
+                nullableText(payload.get("departmentName")),
+                nullableText(payload.get("costCenter")), managerId,
+                nullableText(payload.get("managerName")), status), eventId);
+    }
+
+    private static String firstNonBlank(Object first, Object second) {
+        String value = nullableText(first);
+        return value == null ? nullableText(second) : value;
+    }
+
+    private static String nullableText(Object value) {
+        String text = text(value);
+        return text.isBlank() ? null : text;
     }
 
     private static String text(Object value) {

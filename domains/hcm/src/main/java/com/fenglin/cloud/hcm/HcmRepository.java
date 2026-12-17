@@ -30,7 +30,7 @@ public class HcmRepository {
 
     private static final String DEPARTMENT_COLUMNS = """
             id, tenant_id, legal_entity_id, parent_id, name, code, path, level_no,
-            manager_employee_id, status, sort_order
+            manager_employee_id, status, sort_order, cost_center
             """;
 
     private static final String POSITION_COLUMNS = """
@@ -92,21 +92,22 @@ public class HcmRepository {
     public void insertDepartment(DepartmentRow row) {
         jdbc.update("""
                         INSERT INTO hcm_department (id, tenant_id, legal_entity_id, parent_id, name, code,
-                            path, level_no, manager_employee_id, status, sort_order, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            path, level_no, manager_employee_id, status, sort_order, cost_center,
+                            created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 row.id(), row.tenantId(), row.legalEntityId(), row.parentId(), row.name(), row.code(),
                 row.path(), row.level(), row.managerEmployeeId(), row.status(), row.sortOrder(),
-                Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+                row.costCenter(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
     }
 
     public int updateDepartment(String tenantId, String id, String name, String managerEmployeeId,
-                                int sortOrder, String status) {
+                                int sortOrder, String status, String costCenter) {
         return jdbc.update("""
                 UPDATE hcm_department SET name = ?, manager_employee_id = ?, sort_order = ?, status = ?,
-                    updated_at = ? WHERE tenant_id = ? AND id = ?
-                """, name, managerEmployeeId, sortOrder, status, Timestamp.from(Instant.now()),
-                tenantId, id);
+                    cost_center = ?, updated_at = ? WHERE tenant_id = ? AND id = ?
+                """, name, managerEmployeeId, sortOrder, status, costCenter,
+                Timestamp.from(Instant.now()), tenantId, id);
     }
 
     public boolean hasChildDepartment(String tenantId, String departmentId) {
@@ -499,7 +500,39 @@ public class HcmRepository {
         return new DepartmentRow(rs.getString("id"), rs.getString("tenant_id"),
                 rs.getString("legal_entity_id"), rs.getString("parent_id"), rs.getString("name"),
                 rs.getString("code"), rs.getString("path"), rs.getInt("level_no"),
-                rs.getString("manager_employee_id"), rs.getString("status"), rs.getInt("sort_order"));
+                rs.getString("manager_employee_id"), rs.getString("status"), rs.getInt("sort_order"),
+                rs.getString("cost_center"));
+    }
+
+    /**
+     * 费用域员工组织投影同步：跨租户读取员工、部门成本中心与直属上级。
+     * 仅供服务间内部接口使用，不经过用户端网关。
+     */
+    public List<EmployeeOrgRow> findEmployeeOrgProjections(String tenantId) {
+        String sql = """
+                SELECT e.tenant_id, e.id, e.employee_no, e.name, e.iam_user_id, e.status,
+                       e.department_id, d.name AS department_name, d.cost_center,
+                       e.manager_id, m.name AS manager_name, m.iam_user_id AS manager_iam_user_id,
+                       m.status AS manager_status
+                FROM hcm_employee e
+                LEFT JOIN hcm_department d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+                LEFT JOIN hcm_employee m ON m.tenant_id = e.tenant_id AND m.id = e.manager_id
+                """;
+        if (tenantId == null || tenantId.isBlank()) {
+            return jdbc.query(sql + " ORDER BY e.tenant_id, e.employee_no",
+                    (rs, i) -> mapEmployeeOrg(rs));
+        }
+        return jdbc.query(sql + " WHERE e.tenant_id = ? ORDER BY e.employee_no",
+                (rs, i) -> mapEmployeeOrg(rs), tenantId);
+    }
+
+    private EmployeeOrgRow mapEmployeeOrg(ResultSet rs) throws SQLException {
+        return new EmployeeOrgRow(rs.getString("tenant_id"), rs.getString("id"),
+                rs.getString("employee_no"), rs.getString("name"), rs.getString("iam_user_id"),
+                rs.getString("status"), rs.getString("department_id"),
+                rs.getString("department_name"), rs.getString("cost_center"),
+                rs.getString("manager_id"), rs.getString("manager_name"),
+                rs.getString("manager_iam_user_id"), rs.getString("manager_status"));
     }
 
     private PositionRow mapPosition(ResultSet rs) throws SQLException {
@@ -549,7 +582,8 @@ public class HcmRepository {
 
     public record DepartmentRow(String id, String tenantId, String legalEntityId, String parentId,
                                 String name, String code, String path, int level,
-                                String managerEmployeeId, String status, int sortOrder) {
+                                String managerEmployeeId, String status, int sortOrder,
+                                String costCenter) {
     }
 
     public record PositionRow(String id, String tenantId, String code, String name, String jobFamily,
@@ -571,6 +605,12 @@ public class HcmRepository {
     }
 
     public record EmployeeNameRow(String id, String employeeNo, String name) {
+    }
+
+    public record EmployeeOrgRow(String tenantId, String employeeId, String employeeNo, String name,
+                                 String iamUserId, String status, String departmentId,
+                                 String departmentName, String costCenter, String managerId,
+                                 String managerName, String managerIamUserId, String managerStatus) {
     }
 
     public record EventRow(String id, String tenantId, String employeeId, String eventType,

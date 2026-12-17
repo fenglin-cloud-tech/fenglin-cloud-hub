@@ -33,6 +33,22 @@ paths:
                       domain: { type: string, example: EXP }
                       version: { type: string, example: 0.1.0 }
                       tenantId: { type: string }
+  /api/expense/employee/me:
+    get:
+      tags: [expense]
+      operationId: currentExpenseEmployee
+      summary: 当前登录人的员工组织信息与审批人预览（需要 expense.report.submit）
+      description: 部门、成本中心、直属上级与审批人由 HCM 员工投影自动带出，只读；离职或无审批人时 canSubmit=false。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EmployeeOrgView'
   /api/expense/reports:
     get:
       tags: [expense]
@@ -56,6 +72,7 @@ paths:
       tags: [expense]
       operationId: submitExpenseReport
       summary: 提交报销单（需要 expense.report.submit）
+      description: 申请人按当前登录人匹配 HCM 员工投影，部门/成本中心/直属上级/审批人自动带出且不允许客户端手工提交；员工不存在 422、已离职 409。
       requestBody:
         required: true
         content:
@@ -130,6 +147,30 @@ components:
         code: { type: string, example: FL100403 }
         message: { type: string }
         requestId: { type: string }
+    EmployeeOrgView:
+      type: object
+      description: 当前登录人的 HCM 员工组织投影与审批路由预览，只读
+      properties:
+        employeeId: { type: string }
+        employeeNo: { type: string }
+        name: { type: string }
+        departmentId: { type: string }
+        departmentName: { type: string }
+        costCenter: { type: string }
+        managerId: { type: string }
+        managerName: { type: string }
+        status:
+          type: string
+          enum: [PROBATION, ACTIVE, LEFT]
+        approverId: { type: string }
+        approverName: { type: string }
+        approverSource:
+          type: string
+          enum: [MANAGER, TENANT_ADMIN, HR_ADMIN]
+        canSubmit: { type: boolean }
+        blockedReason: { type: string }
+        approvalThresholdEnabled: { type: boolean }
+        approvalThreshold: { type: number }
     ExpenseReport:
       type: object
       properties:

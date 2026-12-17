@@ -1,5 +1,5 @@
 // 使用带编译器的完整构建，便于以 template 字符串交付独立微应用
-import { createApp, onMounted, reactive } from 'vue/dist/vue.esm-bundler.js'
+import { computed, createApp, onMounted, reactive } from 'vue/dist/vue.esm-bundler.js'
 
 const STYLE_ID = 'fl-expense-app-style'
 let currentApp = null
@@ -13,6 +13,14 @@ const STYLES = `
 .fl-exp-stat { border:1px solid #e2e8ee; border-radius:10px; padding:12px 14px; background:#fff; }
 .fl-exp-stat span { display:block; color:#6b7c8c; font-size:12px; }
 .fl-exp-stat strong { font-size:20px; }
+.fl-exp-org { border:1px solid #dceeea; background:#f7fcfa; border-radius:12px; padding:14px 16px; margin-bottom:18px; }
+.fl-exp-org-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
+.fl-exp-org-head strong { font-size:14px; }
+.fl-exp-org-head span { font-size:12px; color:#0a7164; }
+.fl-exp-org-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px 16px; }
+.fl-exp-org-item span { display:block; color:#6b7c8c; font-size:12px; margin-bottom:3px; }
+.fl-exp-org-item b { font-weight:600; font-size:13px; }
+.fl-exp-blocked { border:1px solid #f3c2bc; background:#fdf2f0; color:#a83228; border-radius:10px; padding:11px 14px; font-size:13px; margin-bottom:16px; }
 .fl-exp-form { display:flex; gap:10px; align-items:end; margin-bottom:18px; flex-wrap:wrap; }
 .fl-exp-field { display:flex; flex-direction:column; gap:5px; font-size:12px; color:#6b7c8c; }
 .fl-exp-field input, .fl-exp-field select { border:1px solid #e2e8ee; border-radius:8px; padding:8px 10px; font-size:14px; outline:none; }
@@ -46,6 +54,12 @@ const statusText = {
   REJECTED: '已驳回'
 }
 
+const approverSourceText = {
+  MANAGER: '直属上级',
+  TENANT_ADMIN: '租户管理员（回退）',
+  HR_ADMIN: 'HR 管理员（回退）'
+}
+
 function money(value) {
   return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
@@ -55,12 +69,17 @@ export function mount(el, props) {
   const state = reactive({
     reports: [],
     summary: { count: 0, pending: 0, totalAmount: 0 },
+    employee: null,
+    employeeLoading: true,
+    employeeError: '',
     form: { amount: '', category: 'TRAVEL' },
     loading: false,
     submitting: false,
     error: '',
     message: ''
   })
+
+  const canSubmit = computed(() => Boolean(state.employee && state.employee.canSubmit))
 
   async function request(path, options = {}) {
     const response = await fetch(`${props.apiBase}${path}`, {
@@ -78,7 +97,20 @@ export function mount(el, props) {
     return payload.data
   }
 
-  async function load() {
+  async function loadEmployee() {
+    state.employeeLoading = true
+    state.employeeError = ''
+    try {
+      state.employee = await request('/api/expense/employee/me')
+    } catch (e) {
+      state.employee = null
+      state.employeeError = e.message
+    } finally {
+      state.employeeLoading = false
+    }
+  }
+
+  async function loadReports() {
     state.loading = true
     state.error = ''
     try {
@@ -95,9 +127,17 @@ export function mount(el, props) {
     }
   }
 
+  async function load() {
+    await Promise.all([loadEmployee(), loadReports()])
+  }
+
   async function submit() {
     state.message = ''
     state.error = ''
+    if (!canSubmit.value) {
+      state.error = state.employee?.blockedReason || '当前账号无法提交报销，请联系 HR 或管理员'
+      return
+    }
     if (!state.form.amount || Number(state.form.amount) <= 0) {
       state.error = '请输入大于 0 的金额'
       return
@@ -113,7 +153,7 @@ export function mount(el, props) {
         }
       })
       state.form.amount = ''
-      state.message = '报销单已提交，审批待办已生成'
+      state.message = '报销单已提交，组织信息与审批人已自动带出'
       await load()
     } catch (e) {
       state.error = e.message
@@ -125,7 +165,7 @@ export function mount(el, props) {
   const App = {
     setup() {
       onMounted(load)
-      return { state, submit, money, statusText, props }
+      return { state, submit, money, statusText, approverSourceText, canSubmit, props }
     },
     template: `
       <div class="fl-exp">
@@ -138,7 +178,29 @@ export function mount(el, props) {
           <div class="fl-exp-stat"><span>审批中</span><strong>{{ state.summary.pending }}</strong></div>
           <div class="fl-exp-stat"><span>累计金额（CNY）</span><strong>{{ money(state.summary.totalAmount) }}</strong></div>
         </div>
-        <div class="fl-exp-form">
+
+        <div class="fl-exp-org" v-if="state.employee">
+          <div class="fl-exp-org-head">
+            <strong>组织信息</strong>
+            <span>来自丰麟云人力·组织人事，自动带出且不可手工修改</span>
+          </div>
+          <div class="fl-exp-org-grid">
+            <div class="fl-exp-org-item"><span>申请人</span><b>{{ state.employee.name }}</b></div>
+            <div class="fl-exp-org-item"><span>部门</span><b>{{ state.employee.departmentName || '—' }}</b></div>
+            <div class="fl-exp-org-item"><span>成本中心</span><b>{{ state.employee.costCenter || '—' }}</b></div>
+            <div class="fl-exp-org-item"><span>直属上级</span><b>{{ state.employee.managerName || '—' }}</b></div>
+            <div class="fl-exp-org-item"><span>审批人</span><b>{{ state.employee.approverName || '未找到' }}</b></div>
+            <div class="fl-exp-org-item"><span>审批路由</span><b>{{ approverSourceText[state.employee.approverSource] || '—' }}</b></div>
+            <div class="fl-exp-org-item"><span>在职状态</span><b>{{ state.employee.status }}</b></div>
+            <div class="fl-exp-org-item"><span>工号</span><b>{{ state.employee.employeeNo || '—' }}</b></div>
+          </div>
+        </div>
+        <div class="fl-exp-blocked" v-if="state.employee && !state.employee.canSubmit">
+          {{ state.employee.blockedReason || '当前账号无法提交报销' }}
+        </div>
+        <div class="err" v-if="state.employeeError">组织信息加载失败：{{ state.employeeError }}</div>
+
+        <div class="fl-exp-form" v-if="canSubmit">
           <div class="fl-exp-field">
             <label>金额</label>
             <input v-model="state.form.amount" type="number" min="0" step="0.01" placeholder="0.00" />

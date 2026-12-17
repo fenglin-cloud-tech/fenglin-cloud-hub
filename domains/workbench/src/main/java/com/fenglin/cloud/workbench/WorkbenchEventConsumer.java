@@ -31,6 +31,7 @@ public class WorkbenchEventConsumer {
     static final String REPORT_SUBMITTED = "fl.expense.report.submitted";
     static final String REPORT_APPROVED = "fl.expense.report.approved";
     static final String REPORT_REJECTED = "fl.expense.report.rejected";
+    static final String HCM_EMPLOYEE_OFFBOARDED = "fl.hcm.employee.offboarded.v1";
 
     private final WorkbenchRepository repository;
     private final IdempotentEventHandler idempotentEventHandler;
@@ -68,6 +69,9 @@ public class WorkbenchEventConsumer {
             boolean approve = REPORT_APPROVED.equals(eventType);
             handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
                     payload -> onReportResolved(payload, approve));
+        } else if (HCM_EMPLOYEE_OFFBOARDED.equals(eventType)) {
+            handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
+                    payload -> onEmployeeOffboarded(payload, envelope.eventId()));
         } else {
             log.debug("忽略非工作台关心的事件：{}", eventType);
             handled = false;
@@ -89,24 +93,28 @@ public class WorkbenchEventConsumer {
         }
         String reportNo = text(payload.get("reportNo"));
         String applicant = text(payload.get("applicant"));
+        String department = text(payload.get("departmentName"));
         String currency = payload.get("currency") == null ? "CNY" : text(payload.get("currency"));
         String category = text(payload.get("category"));
         BigDecimal amount = decimal(payload.get("amount"));
         Instant submittedAt = instant(payload.get("submittedAt"));
         String priority = priorityOf(amount);
         String todoId = "td_exp_" + reportId;
+        String departmentText = department.isBlank() ? "" : "（" + department + "）";
 
         repository.insertTodoIfAbsent(new TodoRow(todoId, tenantId, "EXPENSE_APPROVAL",
                 "报销单 " + reportNo + " 待审批", "PENDING", priority, true,
-                "fl-exp", "丰麟云财务·费用报销", applicant, amount, currency, reportId, reportNo,
-                category, submittedAt, WorkbenchService.defaultDueAt(submittedAt),
-                applicant + " 提交的" + categoryLabel(category) + "报销，等待审批", null, null, null,
-                null));
+                "fl-exp", "丰麟云财务·费用报销", applicant, department, amount, currency, reportId,
+                reportNo, category, submittedAt, WorkbenchService.defaultDueAt(submittedAt),
+                applicant + departmentText + " 提交的" + categoryLabel(category)
+                        + "报销，等待审批",
+                null, null, null, null, text(payload.get("approverId")),
+                text(payload.get("approverName")), text(payload.get("approverSource"))));
 
         repository.insertMessageIfAbsent(new MessageRow(clip("msg_exp_submitted_" + reportId), tenantId,
                 "APPROVAL", "新的费用报销待审批",
-                applicant + " 提交报销单 " + reportNo + "，金额 " + amountText(amount) + " "
-                        + currency + "，请及时处理。",
+                applicant + departmentText + " 提交报销单 " + reportNo + "，金额 "
+                        + amountText(amount) + " " + currency + "，请及时处理。",
                 "HIGH".equals(priority) ? "HIGH" : "NORMAL", false, "/workbench/todos",
                 submittedAt));
 
@@ -132,6 +140,23 @@ public class WorkbenchEventConsumer {
                         approve ? "NORMAL" : "HIGH", false, "/workbench/todos", resolvedAt));
             }
         });
+    }
+
+    private void onEmployeeOffboarded(Map<String, Object> payload, String eventId) {
+        String tenantId = TenantContext.requireTenantId();
+        String employeeId = text(payload.get("employeeId"));
+        String name = text(payload.get("name"));
+        String department = text(payload.get("departmentName"));
+        String reason = text(payload.get("reason"));
+        String employeeText = name.isBlank() ? employeeId : name;
+        String departmentText = department.isBlank() ? "" : "（" + department + "）";
+        Instant occurredAt = instant(payload.get("offboardedAt"));
+        repository.insertMessageIfAbsent(new MessageRow(
+                clip("msg_hcm_offboard_" + eventId), tenantId, "SYSTEM", "员工离职提醒",
+                "员工 " + employeeText + departmentText
+                        + " 已在组织人事办理离职，费用报销等业务已停止受理。"
+                        + (reason.isBlank() ? "" : "离职原因：" + reason),
+                "HIGH", false, "/workbench/messages", occurredAt));
     }
 
     private static String categoryLabel(String category) {

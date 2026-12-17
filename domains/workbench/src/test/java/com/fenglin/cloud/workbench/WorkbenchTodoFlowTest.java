@@ -78,7 +78,7 @@ class WorkbenchTodoFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.amount").value(1280.5))
                 .andExpect(jsonPath("$.data.currency").value("CNY"))
-                .andExpect(jsonPath("$.data.detail.fields.length()").value(5))
+                .andExpect(jsonPath("$.data.detail.fields.length()").value(6))
                 .andExpect(jsonPath("$.data.detail.timeline.length()").value(1));
     }
 

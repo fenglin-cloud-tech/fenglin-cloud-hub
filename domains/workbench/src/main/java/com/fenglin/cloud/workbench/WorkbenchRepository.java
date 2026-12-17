@@ -25,8 +25,9 @@ public class WorkbenchRepository {
 
     private static final String TODO_COLUMNS = """
             id, tenant_id, type, title, status, priority, unread, source_app_id, source_app_name,
-            applicant, amount, currency, business_id, business_no, category, submitted_at, due_at,
-            summary, resolved_at, resolution_action, resolution_operator, resolution_comment
+            applicant, department, amount, currency, business_id, business_no, category, submitted_at,
+            due_at, summary, resolved_at, resolution_action, resolution_operator, resolution_comment,
+            approver_id, approver_name, approver_source
             """;
 
     private static final String TYPES = "EXPENSE_APPROVAL,SYSTEM_TASK";
@@ -157,18 +158,21 @@ public class WorkbenchRepository {
         try {
             jdbc.update("""
                             INSERT INTO wb_todo (id, tenant_id, type, title, status, priority, unread,
-                                source_app_id, source_app_name, applicant, amount, currency, business_id,
-                                business_no, category, submitted_at, due_at, summary, resolved_at,
-                                resolution_action, resolution_operator, resolution_comment,
-                                created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                source_app_id, source_app_name, applicant, department, amount, currency,
+                                business_id, business_no, category, submitted_at, due_at, summary,
+                                resolved_at, resolution_action, resolution_operator, resolution_comment,
+                                approver_id, approver_name, approver_source, created_at, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                                ?, ?, ?, ?, ?)
                             """,
                     row.id(), row.tenantId(), row.type(), row.title(), row.status(), row.priority(),
-                    row.unread(), row.sourceAppId(), row.sourceAppName(), row.applicant(), row.amount(),
-                    row.currency(), row.businessId(), row.businessNo(), row.category(),
-                    Timestamp.from(row.submittedAt()), timestamp(row.dueAt()), row.summary(),
-                    timestamp(row.resolvedAt()), row.resolutionAction(), row.resolutionOperator(),
-                    row.resolutionComment(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+                    row.unread(), row.sourceAppId(), row.sourceAppName(), row.applicant(),
+                    row.department(), row.amount(), row.currency(), row.businessId(), row.businessNo(),
+                    row.category(), Timestamp.from(row.submittedAt()), timestamp(row.dueAt()),
+                    row.summary(), timestamp(row.resolvedAt()), row.resolutionAction(),
+                    row.resolutionOperator(), row.resolutionComment(), row.approverId(),
+                    row.approverName(), row.approverSource(), Timestamp.from(Instant.now()),
+                    Timestamp.from(Instant.now()));
         } catch (DuplicateKeyException ignored) {
             // 幂等消费：同一报销单重复事件不再生成待办
         }
@@ -393,12 +397,13 @@ public class WorkbenchRepository {
                 rs.getString("title"), rs.getString("status"), rs.getString("priority"),
                 rs.getBoolean("unread"), rs.getString("source_app_id"),
                 rs.getString("source_app_name"), rs.getString("applicant"),
-                rs.getBigDecimal("amount"), rs.getString("currency"),
+                rs.getString("department"), rs.getBigDecimal("amount"), rs.getString("currency"),
                 rs.getString("business_id"), rs.getString("business_no"), rs.getString("category"),
                 instant(rs.getTimestamp("submitted_at")), instant(rs.getTimestamp("due_at")),
                 rs.getString("summary"), instant(rs.getTimestamp("resolved_at")),
                 rs.getString("resolution_action"), rs.getString("resolution_operator"),
-                rs.getString("resolution_comment"));
+                rs.getString("resolution_comment"), rs.getString("approver_id"),
+                rs.getString("approver_name"), rs.getString("approver_source"));
     }
 
     private MessageRow mapMessage(ResultSet rs) throws SQLException {
@@ -432,10 +437,11 @@ public class WorkbenchRepository {
 
     public record TodoRow(String id, String tenantId, String type, String title, String status,
                           String priority, boolean unread, String sourceAppId, String sourceAppName,
-                          String applicant, BigDecimal amount, String currency, String businessId,
-                          String businessNo, String category, Instant submittedAt, Instant dueAt,
-                          String summary, Instant resolvedAt, String resolutionAction,
-                          String resolutionOperator, String resolutionComment) {
+                          String applicant, String department, BigDecimal amount, String currency,
+                          String businessId, String businessNo, String category, Instant submittedAt,
+                          Instant dueAt, String summary, Instant resolvedAt, String resolutionAction,
+                          String resolutionOperator, String resolutionComment, String approverId,
+                          String approverName, String approverSource) {
     }
 
     public record MessageRow(String id, String tenantId, String category, String title, String body,
