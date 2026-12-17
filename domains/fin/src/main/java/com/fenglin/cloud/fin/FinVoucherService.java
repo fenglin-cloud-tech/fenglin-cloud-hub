@@ -474,6 +474,88 @@ public class FinVoucherService {
                              BigDecimal amount) {
     }
 
+    record PayrollAmounts(BigDecimal grossTotal, BigDecimal socialEmployeeTotal,
+                          BigDecimal socialEmployerTotal, BigDecimal fundEmployeeTotal,
+                          BigDecimal fundEmployerTotal, BigDecimal taxTotal, BigDecimal netTotal) {
+    }
+
+    /**
+     * 工资表审批通过自动生成工资凭证：借职工薪酬费用，贷社保、公积金、个税与银行存款。
+     *
+     * <p>来源固定为 {@code PAYROLL}、来源单号取算薪批次 ID；借贷按各分项精确配平，
+     * 由唯一索引 {@code uk_fin_voucher_source} 保证同一批次只生成一张凭证。</p>
+     */
+    @Transactional
+    public Voucher createPayrollVoucher(String tenantId, String batchId, String batchNo,
+                                        String periodNo, PayrollAmounts amounts,
+                                        LocalDate businessDate) {
+        Optional<Voucher> existing = findBySource(tenantId, "PAYROLL", batchId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        BigDecimal gross = FinSupport.money(amounts.grossTotal());
+        BigDecimal socialEmployee = FinSupport.money(amounts.socialEmployeeTotal());
+        BigDecimal socialEmployer = FinSupport.money(amounts.socialEmployerTotal());
+        BigDecimal fundEmployee = FinSupport.money(amounts.fundEmployeeTotal());
+        BigDecimal fundEmployer = FinSupport.money(amounts.fundEmployerTotal());
+        BigDecimal tax = FinSupport.money(amounts.taxTotal());
+        BigDecimal net = FinSupport.money(amounts.netTotal());
+        if (gross.signum() <= 0) {
+            throw ApiException.unprocessable("工资表应发合计必须大于 0，无法生成凭证");
+        }
+        BigDecimal debit = FinSupport.sum(gross, FinSupport.sum(socialEmployer, fundEmployer));
+        BigDecimal socialCredit = FinSupport.sum(socialEmployee, socialEmployer);
+        BigDecimal fundCredit = FinSupport.sum(fundEmployee, fundEmployer);
+        BigDecimal bankCredit = FinSupport.money(debit.subtract(socialCredit)
+                .subtract(fundCredit).subtract(tax));
+        if (bankCredit.signum() < 0) {
+            throw ApiException.unprocessable("工资表借贷不平衡，无法生成凭证");
+        }
+        String summary = "工资发放自动凭证 " + batchNo + "（" + periodNo + "）";
+        List<LineRow> lines = new ArrayList<>();
+        FinAccountService.AccountRow expenseAccount = accountService.requirePostableAccount(
+                tenantId, null, "660207");
+        lines.add(new LineRow(FinSupport.id("vln"), expenseAccount.id(), expenseAccount.code(),
+                expenseAccount.name(), summary, debit, FinSupport.ZERO, null, null, null, null));
+        lines.addAll(creditLines(tenantId, summary, "2212", socialCredit));
+        lines.addAll(creditLines(tenantId, summary, "2213", fundCredit));
+        lines.addAll(creditLines(tenantId, summary, "2222", tax));
+        lines.addAll(creditLines(tenantId, summary, "1002", bankCredit));
+        FinCalendar.PostingPeriod posting = calendar.resolveForEvent(tenantId, businessDate);
+        String memo = "来源薪酬算薪批次 " + batchNo + "，期间 " + periodNo
+                + "，员工实发合计 " + net.toPlainString()
+                + (posting.adjusted() ? "；跨期：原期间 " + posting.original().periodNo()
+                + " 已关账，按期间规则记入 " + posting.period().periodNo() : "");
+        String id = FinSupport.id("vch");
+        Timestamp now = Timestamp.from(Instant.now());
+        try {
+            insertVoucher(tenantId, id, posting.period(), businessDate, "PAYROLL", batchId,
+                    summary, memo, FinSupport.DEFAULT_CURRENCY,
+                    new ValidatedLines(lines, debit, debit), "POSTED", FinSupport.SYSTEM_ACTOR,
+                    "薪酬自动生成", FinSupport.SYSTEM_ACTOR, "系统自动审核", now,
+                    FinSupport.SYSTEM_ACTOR, "系统自动记账", null, posting.adjusted(), null, now);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            return findBySource(tenantId, "PAYROLL", batchId)
+                    .orElseThrow(() -> ApiException.conflict("工资凭证生成冲突，请重试"));
+        }
+        VoucherRow row = requireRow(tenantId, id);
+        publishPosted(tenantId, row);
+        audit(tenantId, "FIN_VOUCHER_CREATE", id, "工资审批通过生成凭证 " + row.voucherNo()
+                + "，批次=" + batchNo + "，应发=" + gross + "，实发=" + net);
+        return detail(id);
+    }
+
+    private List<LineRow> creditLines(String tenantId, String summary, String accountCode,
+                                      BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            return List.of();
+        }
+        FinAccountService.AccountRow account = accountService.requirePostableAccount(
+                tenantId, null, accountCode);
+        return List.of(new LineRow(FinSupport.id("vln"), account.id(), account.code(),
+                account.name(), summary, FinSupport.ZERO, amount, null, null, null, null));
+    }
+
     /**
      * 期末结转损益：系统生成的已记账凭证，按科目净额结转至本年利润。
      */

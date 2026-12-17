@@ -73,11 +73,21 @@ public class FinEventConsumer {
         } else if (FinTopics.EAM_DEPRECIATION_RUN.equals(eventType)) {
             handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
                     payload -> generated.set(applyDepreciationRun(tenantId, envelope, payload)));
+        } else if (FinTopics.PAYROLL_APPROVED.equals(eventType)) {
+            handled = idempotentEventHandler.handle(CONSUMER, envelope, Map.class,
+                    payload -> generated.set(applyPayrollApproved(tenantId, envelope, payload)));
         } else {
             log.debug("忽略财务会计不关心的事件：{}", eventType);
         }
 
         Voucher voucher = generated.get();
+        if (voucher == null && FinTopics.PAYROLL_APPROVED.equals(eventType)) {
+            Object batchId = envelope.payload() == null ? null : envelope.payload().get("batchId");
+            if (batchId != null && !String.valueOf(batchId).isBlank()) {
+                voucher = voucherService.findBySource(tenantId, "PAYROLL",
+                        String.valueOf(batchId)).orElse(null);
+            }
+        }
         if (voucher == null && FinTopics.EAM_DEPRECIATION_RUN.equals(eventType)) {
             Object runId = envelope.payload() == null ? null : envelope.payload().get("runId");
             if (runId != null && !String.valueOf(runId).isBlank()) {
@@ -164,6 +174,45 @@ public class FinEventConsumer {
         }
         return voucherService.createDepreciationVoucher(tenantId, runId, period,
                 FinSupport.nullableText(payload.get("currency")), entries, businessDate);
+    }
+
+    /**
+     * 工资表审批通过事件：借职工薪酬费用、贷社保/公积金/个税/银行存款，按批次幂等生成凭证。
+     */
+    private Voucher applyPayrollApproved(String tenantId, EventEnvelope envelope,
+                                         Map<String, Object> payload) {
+        String batchId = FinSupport.text(payload == null ? null : payload.get("batchId"));
+        if (batchId.isBlank()) {
+            throw new IllegalArgumentException("工资审批事件缺少 batchId");
+        }
+        String payloadTenant = FinSupport.nullableText(payload.get("tenantId"));
+        if (payloadTenant != null && !payloadTenant.equals(tenantId)) {
+            throw ApiException.badRequest("工资审批事件租户与投递租户不一致，已拒绝消费");
+        }
+        String batchNo = FinSupport.text(payload.get("batchNo"));
+        if (batchNo.isBlank()) {
+            batchNo = batchId;
+        }
+        String period = FinSupport.nullableText(payload.get("periodNo"));
+        if (period == null) {
+            throw new IllegalArgumentException("工资审批事件缺少 periodNo");
+        }
+        LocalDate businessDate;
+        try {
+            businessDate = YearMonth.parse(period).atEndOfMonth();
+        } catch (DateTimeParseException ex) {
+            throw ApiException.badRequest("工资审批事件的期间格式非 yyyy-MM：" + period);
+        }
+        FinVoucherService.PayrollAmounts amounts = new FinVoucherService.PayrollAmounts(
+                FinSupport.decimal(payload.get("grossTotal"), "应发合计"),
+                FinSupport.decimal(payload.get("socialEmployeeTotal"), "社保个人合计"),
+                FinSupport.decimal(payload.get("socialEmployerTotal"), "社保单位合计"),
+                FinSupport.decimal(payload.get("fundEmployeeTotal"), "公积金个人合计"),
+                FinSupport.decimal(payload.get("fundEmployerTotal"), "公积金单位合计"),
+                FinSupport.decimal(payload.get("taxTotal"), "个税合计"),
+                FinSupport.decimal(payload.get("netTotal"), "实发合计"));
+        return voucherService.createPayrollVoucher(tenantId, batchId, batchNo, period, amounts,
+                businessDate);
     }
 
     private LocalDate businessDate(Map<String, Object> payload, EventEnvelope envelope) {

@@ -33,6 +33,7 @@
     <module>domains/fin</module>
     <module>domains/eam</module>
     <module>domains/grc</module>
+    <module>domains/pay</module>
   </modules>
 
   <properties>

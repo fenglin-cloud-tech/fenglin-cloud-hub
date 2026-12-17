@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 审计 → 管理端隔离。"""
+"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 审计 → 管理端隔离。"""
 import json
 import os
 import sys
@@ -16,6 +16,7 @@ HCM_HEALTH = os.environ.get('FL_HCM_HEALTH_URL', 'http://localhost:8087')
 FIN_HEALTH = os.environ.get('FL_FIN_HEALTH_URL', 'http://localhost:8088')
 EAM_HEALTH = os.environ.get('FL_EAM_HEALTH_URL', 'http://localhost:8089')
 GRC_HEALTH = os.environ.get('FL_GRC_HEALTH_URL', 'http://localhost:8091')
+PAY_HEALTH = os.environ.get('FL_PAY_HEALTH_URL', 'http://localhost:8092')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -81,6 +82,7 @@ def main():
     health_urls.append(FIN_HEALTH)
     health_urls.append(EAM_HEALTH)
     health_urls.append(GRC_HEALTH)
+    health_urls.append(PAY_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -127,7 +129,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 11
+          and summary.get('subscribedAppCount') == 12
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -169,10 +171,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 11 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 11
+    check('应用清单 12 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 12
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 13,
+          and len(apps.get('items', [])) == 14,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -193,6 +195,11 @@ def main():
           and contract_app.get('availability') == 'READY'
           and contract_app.get('entryPath') == '/apps/grc',
           str(contract_app))
+    pay_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-pay'), {})
+    check('薪酬与个税应用已上线并返回 /apps/pay',
+          pay_app.get('name') == '薪酬与个税' and pay_app.get('availability') == 'READY'
+          and pay_app.get('entryPath') == '/apps/pay',
+          str(pay_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',
@@ -598,6 +605,142 @@ def main():
           and payload.get('data', {}).get('withinDays') == 30,
           f'status={status} body={payload}')
 
+    print('== 薪酬与个税（FL-HCM-03）主链 ==')
+    status, _ = call('GET', f'{USER}/api/pay/payroll/batches', tenant_token)
+    check('员工无薪酬权限返回 403', status == 403, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/pay/meta/options', manager_token)
+    pay_meta = payload.get('data', {})
+    check('薪酬元数据字典', status == 200
+          and len(pay_meta.get('salaryItemTypes', [])) == 2
+          and len(pay_meta.get('deductionTypes', [])) == 6
+          and pay_meta.get('defaultCity') == 'SHANGHAI',
+          f'status={status} meta={pay_meta}')
+
+    status, payload = call('GET', f'{USER}/api/pay/salary-items', manager_token)
+    check('薪资项目 6 类', status == 200 and len(payload.get('data', [])) == 6,
+          f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('GET', f'{USER}/api/pay/profiles?size=50', manager_token)
+    profiles = payload.get('data', {})
+    check('员工薪资档案 10 份', status == 200 and profiles.get('total') == 10
+          and len(profiles.get('items', [])) == 10,
+          f'status={status} total={profiles.get("total")}')
+
+    status, payload = call('GET', f'{USER}/api/pay/social-configs', manager_token)
+    check('社保公积金城市配置齐全', status == 200
+          and len(payload.get('data', [])) >= 2
+          and any(c.get('city') == 'SHANGHAI' and c.get('pensionEmployeeRate') == 0.08
+                  for c in payload.get('data', [])),
+          f'status={status} configs={payload.get("data")}')
+
+    status, payload = call('GET', f'{USER}/api/pay/special-deductions', manager_token)
+    check('专项附加扣除样例', status == 200 and len(payload.get('data', [])) >= 5,
+          f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('GET', f'{USER}/api/pay/payroll/batches', manager_token)
+    pay_batches = payload.get('data', {})
+    seeded_batch = (pay_batches.get('items') or [{}])[0]
+    pay_batch_id = seeded_batch.get('id')
+    check('2026-12 种子算薪批次', status == 200
+          and pay_batches.get('total') == 1
+          and seeded_batch.get('periodNo') == '2026-12'
+          and seeded_batch.get('status') == 'DRAFT',
+          f'status={status} batch={seeded_batch}')
+
+    status, payload = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/calculate',
+                           manager_token)
+    calculated = payload.get('data', {})
+    check('月度算薪：应发/社保/公积金/个税/实发', status == 200
+          and calculated.get('employeeCount') == 10
+          and abs(calculated.get('grossTotal', 0) - 296800.00) < 0.01
+          and abs(calculated.get('socialEmployeeTotal', 0) - 26556.71) < 0.01
+          and abs(calculated.get('fundEmployeeTotal', 0) - 17704.47) < 0.01
+          and abs(calculated.get('taxTotal', 0) - 6211.88) < 0.01
+          and abs(calculated.get('netTotal', 0) - 246326.94) < 0.01,
+          f'status={status} batch={calculated}')
+
+    status, payload = call('GET', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/items',
+                           manager_token)
+    pay_items = payload.get('data', [])
+    zhang_item = next((i for i in pay_items if i['employeeId'] == 'emp_demo_001'), {})
+    check('工资表行：张三应发 33000 / 个税 633 / 实发 27467', status == 200
+          and len(pay_items) == 10
+          and abs(zhang_item.get('grossAmount', 0) - 33000.00) < 0.01
+          and abs(zhang_item.get('socialEmployee', 0) - 2940.00) < 0.01
+          and abs(zhang_item.get('taxAmount', 0) - 633.00) < 0.01
+          and abs(zhang_item.get('netAmount', 0) - 27467.00) < 0.01,
+          f'status={status} item={zhang_item}')
+
+    status, payload = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/submit',
+                           manager_token, {'comment': '提交工资表审批'})
+    check('提交工资表审批', status == 200
+          and payload.get('data', {}).get('status') == 'PENDING_APPROVAL',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/pay/tax-details?period=2026-12', manager_token)
+    check('个税明细按累计预扣返回 10 条', status == 200
+          and len(payload.get('data', [])) == 10,
+          f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/approve',
+                           manager_token, {'decision': 'APPROVE', 'comment': '同意发放'})
+    check('审批通过工资表', status == 200
+          and payload.get('data', {}).get('status') == 'APPROVED',
+          f'status={status} body={payload}')
+
+    status, _ = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/approve',
+                     manager_token, {'decision': 'APPROVE'})
+    check('重复审批返回 409', status == 409, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/payslips',
+                           manager_token)
+    check('发放工资条 10 张', status == 200
+          and payload.get('data', {}).get('issuedCount') == 10,
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/pay/payslips?period=2026-12&size=50',
+                           manager_token)
+    check('工资条分页 10 条', status == 200
+          and payload.get('data', {}).get('total') == 10,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    status, payload = call('GET',
+                           f'{USER}/api/pay/payroll/batches/{pay_batch_id}/bank-file',
+                           manager_token)
+    bank_file = payload.get('data', {})
+    check('银行代发 CSV 10 行且金额正确', status == 200
+          and bank_file.get('recordCount') == 10
+          and abs(bank_file.get('totalAmount', 0) - 246326.94) < 0.01
+          and bank_file.get('content', '').startswith('工号,姓名,开户银行,银行账号,实发金额,摘要')
+          and 'EMP-2024-001,张三' in bank_file.get('content', ''),
+          f'status={status} file={bank_file.get("fileNo")}')
+
+    def payroll_voucher_ready():
+        status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword={pay_batch_id}',
+                               manager_fin_token)
+        items = payload.get('data', {}).get('items', [])
+        return (status == 200 and len(items) == 1 and items[0].get('source') == 'PAYROLL'
+                and items[0].get('status') == 'POSTED')
+
+    poll('工资审批事件生成工资凭证', payroll_voucher_ready)
+
+    status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword={pay_batch_id}',
+                           manager_fin_token)
+    payroll_voucher = (payload.get('data', {}).get('items') or [{}])[0]
+    check('工资凭证借贷平衡（借费用/贷社保/公积金/个税/银行）', status == 200
+          and abs(payroll_voucher.get('totalDebit', 0) - 383298.98) < 0.01
+          and abs(payroll_voucher.get('totalCredit', 0) - 383298.98) < 0.01
+          and [line.get('accountCode') for line in payroll_voucher.get('lines', [])]
+          == ['660207', '2212', '2213', '2222', '1002'],
+          f'status={status} voucher={payroll_voucher}')
+
+    status, payload = call('POST', f'{USER}/api/pay/payroll/batches/{pay_batch_id}/lock',
+                           manager_token, {'comment': '工资表锁定'})
+    check('锁定工资表', status == 200
+          and payload.get('data', {}).get('status') == 'LOCKED',
+          f'status={status} body={payload}')
+
     print('== 租户隔离 ==')
     lisi = login('lisi', 'User@12345')
     second = switch_tenant(lisi, 'tnt_second')
@@ -612,6 +755,12 @@ def main():
     second_admin_session = switch_tenant(second_admin, 'tnt_second')
     status, payload = call('GET', f'{USER}/api/grc/contracts', second_admin_session['token'])
     check('第二租户合同数据隔离', status == 200
+          and payload.get('data', {}).get('total') == 0,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    status, payload = call('GET', f'{USER}/api/pay/payroll/batches',
+                           second_admin_session['token'])
+    check('第二租户薪酬批次隔离', status == 200
           and payload.get('data', {}).get('total') == 0,
           f'status={status} total={payload.get("data", {}).get("total")}')
 

@@ -57,6 +57,10 @@ spring:
           uri: ${FL_GRC_URI:http://localhost:8091}
           predicates:
             - Path=/api/grc/**
+        - id: pay
+          uri: ${FL_PAY_URI:http://localhost:8092}
+          predicates:
+            - Path=/api/pay/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:
