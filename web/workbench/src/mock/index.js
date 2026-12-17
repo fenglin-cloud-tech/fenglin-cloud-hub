@@ -155,7 +155,12 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'fin:voucher:review',
           'fin:voucher:post',
           'fin:period:close',
-          'fin:report:read'
+          'fin:report:read',
+          'eam:read',
+          'eam:asset:write',
+          'eam:asset:dispose',
+          'eam:depreciation:run',
+          'eam:inventory:write'
         ]
       }
     }

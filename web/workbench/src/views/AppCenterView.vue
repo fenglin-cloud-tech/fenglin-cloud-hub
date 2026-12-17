@@ -39,8 +39,15 @@ async function load() {
   error.value = ''
   try {
     const data = await api.apps(session.token, { keyword: keyword.value })
-    subscribed.value = expandAppEntries((data.subscribed || []).map(normalizeAppManifest))
-    available.value = (data.available || []).map(normalizeAppManifest)
+    const normalizedSubscribed = (data.subscribed || []).map(normalizeAppManifest)
+    const normalizedAvailable = (data.available || []).map(normalizeAppManifest)
+    // 前端接管的应用（如固定资产）即使后端仍为未订阅占位，也提升为已订阅可启动入口
+    const promoted = normalizedAvailable.filter(
+      app => app.subscription === 'SUBSCRIBED'
+        && !normalizedSubscribed.some(item => item.appId === app.appId)
+    )
+    subscribed.value = expandAppEntries([...normalizedSubscribed, ...promoted])
+    available.value = normalizedAvailable.filter(app => app.subscription !== 'SUBSCRIBED')
     recent.value = keyword.value ? [] : (data.recent || []).map(normalizeAppManifest)
   } catch (e) {
     error.value = e.message || '应用列表加载失败'
@@ -154,7 +161,7 @@ onMounted(load)
       <section v-if="subscribed.length" class="app-section">
         <div class="section-head">
           <h2>已订阅应用</h2>
-          <span class="muted">费用报销、组织人事、考勤与排班与财务会计已可启动，其余应用按产品矩阵逐步上线</span>
+          <span class="muted">费用报销、组织人事、考勤与排班、财务会计与固定资产已可启动，其余应用按产品矩阵逐步上线</span>
         </div>
         <div class="app-grid">
           <AppTile
