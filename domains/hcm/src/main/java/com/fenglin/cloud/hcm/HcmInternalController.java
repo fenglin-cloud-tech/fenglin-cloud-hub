@@ -7,7 +7,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 服务间内部接口：向费用等业务域提供员工组织投影（部门、成本中心、直属上级、在职状态）。
@@ -19,9 +21,11 @@ import java.util.List;
 public class HcmInternalController {
 
     private final HcmRepository repository;
+    private final AttSummaryService summaryService;
 
-    public HcmInternalController(HcmRepository repository) {
+    public HcmInternalController(HcmRepository repository, AttSummaryService summaryService) {
         this.repository = repository;
+        this.summaryService = summaryService;
     }
 
     @GetMapping("/employees")
@@ -43,5 +47,26 @@ public class HcmInternalController {
                         row.managerStatus()))
                 .toList();
         return ApiResponse.ok(items);
+    }
+
+    /**
+     * 薪酬域内部接口：按月份返回每名在职员工的考勤口径（缺勤/请假/无薪假/加班）。
+     * 不经过用户端网关；调用方通过受信头携带租户，禁止跨租户读取。
+     */
+    @GetMapping("/attendance/payroll-summaries")
+    public ApiResponse<Map<String, Object>> payrollSummaries(
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String tenantId) {
+        String contextTenant = com.fenglin.cloud.common.tenant.TenantContext.tenantId();
+        if (tenantId == null || tenantId.isBlank()) {
+            tenantId = contextTenant;
+        } else if (contextTenant != null && !contextTenant.isBlank()
+                && !contextTenant.equals(tenantId)) {
+            throw com.fenglin.cloud.common.api.ApiException.forbidden(
+                    "内部考勤汇总接口不允许跨租户读取");
+        }
+        YearMonth period = month == null || month.isBlank() ? YearMonth.now()
+                : YearMonth.parse(month.trim());
+        return ApiResponse.ok(summaryService.payrollSummaries(tenantId, period));
     }
 }

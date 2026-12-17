@@ -139,6 +139,67 @@ public class AttSummaryService {
                 AttSupport.iso(now), operator, AttSupport.textOrNull(comment));
     }
 
+    // ---------------------------------------------------------------- 服务间口径
+
+    /**
+     * 薪酬域内部口径：返回当月每名在职员工的应出勤、缺勤、请假（含无薪假）与加班小时。
+     * 不做数据范围裁剪，由调用方（薪酬服务）按租户拉取；月结已关闭时返回月结快照。
+     */
+    public Map<String, Object> payrollSummaries(String tenantId, YearMonth yearMonth) {
+        AttRepository.MonthCloseRow close = repository.findMonthClose(tenantId,
+                yearMonth.toString()).orElse(null);
+        boolean closed = close != null && "CLOSED".equals(close.status());
+        List<HcmRepository.EmployeeRow> employees = hcmRepository.findEmployees(tenantId, "ALL",
+                null, null, null, null, "EMPLOYED", 500, 0);
+        Map<String, HcmRepository.EmployeeNameRow> names = hcmRepository.findAllEmployeeNames(tenantId);
+        Map<String, HcmRepository.DepartmentRow> departments = departmentMap(tenantId);
+        MonthContext context = loadContext(tenantId, yearMonth);
+        Map<String, Boolean> paidLeaveTypes = new LinkedHashMap<>();
+        for (AttRepository.LeaveTypeRow type : repository.findLeaveTypes(tenantId)) {
+            paidLeaveTypes.put(type.id(), type.paid());
+        }
+        LocalDate start = yearMonth.atDay(1);
+        LocalDate end = yearMonth.atEndOfMonth();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (HcmRepository.EmployeeRow employee : employees) {
+            SummaryRow row;
+            if (closed) {
+                AttRepository.SummaryRow persisted = repository
+                        .findMonthSummary(tenantId, employee.id(), yearMonth.toString())
+                        .orElse(null);
+                row = persisted == null ? compute(employee, yearMonth, true, names, departments,
+                        context) : toSummaryRow(persisted, employee, names, departments);
+            } else {
+                row = compute(employee, yearMonth, false, names, departments, context);
+            }
+            BigDecimal unpaidLeaveDays = AttSupport.ZERO;
+            for (AttRepository.LeaveRow leave : context.leaves()
+                    .getOrDefault(employee.id(), List.of())) {
+                if (Boolean.FALSE.equals(paidLeaveTypes.get(leave.leaveTypeId()))) {
+                    unpaidLeaveDays = unpaidLeaveDays.add(AttClockRules.overlapBusinessDays(
+                            leave.startDate(), leave.endDate(), start, end));
+                }
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("employeeId", row.employeeId());
+            item.put("employeeNo", row.employeeNo());
+            item.put("employeeName", row.employeeName());
+            item.put("workDays", row.workDays());
+            item.put("presentDays", row.presentDays());
+            item.put("absentDays", row.absentDays());
+            item.put("leaveDays", row.leaveDays());
+            item.put("unpaidLeaveDays", unpaidLeaveDays);
+            item.put("overtimeHours", row.overtimeHours());
+            item.put("monthClosed", closed);
+            rows.add(item);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("month", yearMonth.toString());
+        result.put("closed", closed);
+        result.put("employees", rows);
+        return result;
+    }
+
     // ---------------------------------------------------------------- 计算
 
     /**

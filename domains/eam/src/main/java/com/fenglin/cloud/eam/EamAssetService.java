@@ -550,8 +550,8 @@ public class EamAssetService {
         jdbc.update("""
                         UPDATE eam_asset SET status = 'IN_USE', department_id = ?, department_name = ?,
                             custodian_id = ?, custodian_name = ?,
-                            location_id = CASE WHEN ? IS NULL THEN location_id ELSE ? END,
-                            location_name = CASE WHEN ? IS NULL THEN location_name ELSE ? END,
+                            location_id = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_id ELSE CAST(? AS VARCHAR) END,
+                            location_name = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_name ELSE CAST(? AS VARCHAR) END,
                             updated_at = ?
                         WHERE tenant_id = ? AND id = ?
                         """,
@@ -580,8 +580,8 @@ public class EamAssetService {
         jdbc.update("""
                         UPDATE eam_asset SET status = 'IDLE', custodian_id = NULL,
                             custodian_name = NULL,
-                            location_id = CASE WHEN ? IS NULL THEN location_id ELSE ? END,
-                            location_name = CASE WHEN ? IS NULL THEN location_name ELSE ? END,
+                            location_id = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_id ELSE CAST(? AS VARCHAR) END,
+                            location_name = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_name ELSE CAST(? AS VARCHAR) END,
                             updated_at = ?
                         WHERE tenant_id = ? AND id = ?
                         """,
@@ -621,8 +621,8 @@ public class EamAssetService {
         jdbc.update("""
                         UPDATE eam_asset SET department_id = ?, department_name = ?, custodian_id = ?,
                             custodian_name = ?,
-                            location_id = CASE WHEN ? IS NULL THEN location_id ELSE ? END,
-                            location_name = CASE WHEN ? IS NULL THEN location_name ELSE ? END,
+                            location_id = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_id ELSE CAST(? AS VARCHAR) END,
+                            location_name = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN location_name ELSE CAST(? AS VARCHAR) END,
                             updated_at = ?
                         WHERE tenant_id = ? AND id = ?
                         """,

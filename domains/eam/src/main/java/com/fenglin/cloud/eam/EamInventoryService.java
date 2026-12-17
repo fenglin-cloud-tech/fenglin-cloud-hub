@@ -300,7 +300,7 @@ public class EamInventoryService {
                                 UPDATE eam_inventory_task SET asset_id = ?, asset_no = ?,
                                     asset_name = ?, handled = TRUE, handler = ?, handled_at = ?,
                                     difference_type = 'GAIN',
-                                    remark = CASE WHEN ? IS NULL THEN remark ELSE ? END,
+                                    remark = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN remark ELSE CAST(? AS VARCHAR) END,
                                     updated_at = ?
                                 WHERE tenant_id = ? AND id = ?
                                 """,
@@ -401,7 +401,7 @@ public class EamInventoryService {
         jdbc.update("""
                         UPDATE eam_inventory_task SET handled = TRUE, handler = ?, handled_at = ?,
                             difference_type = ?,
-                            remark = CASE WHEN ? IS NULL THEN remark ELSE ? END, updated_at = ?
+                            remark = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN remark ELSE CAST(? AS VARCHAR) END, updated_at = ?
                         WHERE tenant_id = ? AND id = ?
                         """,
                 operator, now, differenceType, remark, remark, now, tenantId, taskId);

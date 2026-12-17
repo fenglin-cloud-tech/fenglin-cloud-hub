@@ -107,6 +107,14 @@ unset FL_EAM_EVENT_SUBSCRIBERS
 GRC_PORT="${FL_GRC_PORT:-8091}"
 export FL_GRC_URI="${FL_GRC_URI:-http://localhost:$GRC_PORT}"
 start_service fl-biz-grc "$GRC_PORT" "$ROOT/domains/grc/target/fl-biz-grc-0.1.0-SNAPSHOT.jar"
+PAY_PORT="${FL_PAY_PORT:-8092}"
+export FL_PAY_URI="${FL_PAY_URI:-http://localhost:$PAY_PORT}"
+export FL_PAY_HCM_URI="${FL_PAY_HCM_URI:-http://localhost:$HCM_PORT}"
+# 工资表审批通过事件投递财务会计，自动生成工资凭证
+export FL_PAY_EVENT_SUBSCRIBERS="http://localhost:$FIN_PORT/internal/events"
+start_service fl-biz-pay "$PAY_PORT" "$ROOT/domains/pay/target/fl-biz-pay-0.1.0-SNAPSHOT.jar"
+unset FL_PAY_EVENT_SUBSCRIBERS
+unset FL_PAY_HCM_URI
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -124,6 +132,7 @@ wait_health fl-biz-hcm "$HCM_PORT"
 wait_health fl-biz-fin "$FIN_PORT"
 wait_health fl-biz-eam "$EAM_PORT"
 wait_health fl-biz-grc "$GRC_PORT"
+wait_health fl-biz-pay "$PAY_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
@@ -162,6 +171,7 @@ cat <<EOF
   财务会计服务       http://localhost:${FIN_PORT}
   固定资产服务       http://localhost:${EAM_PORT}
   合同全生命周期服务 http://localhost:${GRC_PORT}
+  薪酬与个税服务     http://localhost:${PAY_PORT}
   日志目录           $LOGS
 
 演示账号：
