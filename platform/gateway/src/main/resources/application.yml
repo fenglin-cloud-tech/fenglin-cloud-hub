@@ -53,6 +53,10 @@ spring:
           uri: ${FL_EAM_URI:http://localhost:8089}
           predicates:
             - Path=/api/eam/**
+        - id: grc
+          uri: ${FL_GRC_URI:http://localhost:8091}
+          predicates:
+            - Path=/api/grc/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

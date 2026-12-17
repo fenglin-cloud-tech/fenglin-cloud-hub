@@ -32,6 +32,7 @@
     <module>domains/hcm</module>
     <module>domains/fin</module>
     <module>domains/eam</module>
+    <module>domains/grc</module>
   </modules>
 
   <properties>
