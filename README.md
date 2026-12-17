@@ -1,8 +1,10 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
-> 本仓库在 P0 可运行骨架之上完成底座加固：Flyway 迁移与 PostgreSQL profile、租户 RLS、事务性 Outbox 与事件总线、管理端 MFA、网关租户限流。P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
+> 本仓库在 P0 可运行骨架之上完成底座加固：Flyway 迁移与 PostgreSQL profile、租户 RLS、事务性 Outbox 与事件总线、管理端 MFA、网关租户限流；
+> 同时在 `web/workbench` 内交付 P1 统一工作台前端（统一待办、消息中心、应用中心与工作台首页），接口契约见 `ecosystem/contracts/openapi/workbench.yaml`。
+> P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
 
@@ -20,7 +22,10 @@
 | 审计中心 | 登录/切租户/提交报销/管理端查询审计；P1 改为事务性 Outbox 可靠投递，审计端按事件 id 幂等 |
 | 事件总线 | 事务性 Outbox、Kafka / 本地日志双适配器、指数退避重试、消费幂等，契约见 `ecosystem/contracts/events/` |
 | 示例业务域 | 丰麟云财务·费用报销：列表、提交、汇总（mock 数据，按租户隔离），提交时发布领域事件 |
-| 统一工作台 | 登录 → 选租户 → 工作台（应用聚合/统一待办/消息/用户）→ 打开独立微应用，全程免二次登录 |
+| 统一工作台 | 登录 → 选租户 → 工作台（首页聚合/应用聚合/统一待办/消息中心/应用中心）→ 打开独立微应用，全程免二次登录 |
+| 统一待办（P1） | 聚合费用审批与系统待办，类型/状态/优先级/关键词筛选、详情抽屉、通过/驳回、头部未读角标 |
+| 消息中心（P1） | 四类消息分类、已读/未读、展开即已读、全部已读、空态与加载/错误态 |
+| 应用中心（P1） | 已订阅应用宫格（费用 + 人力/财务/供应链/客户/项目/协同/合同/数据占位）、搜索、最近使用、启动、未开通订阅 CTA（mock） |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -102,6 +107,32 @@ python3 scripts/smoke-test.py
 
 覆盖：7 个服务健康、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401。
 
+### 2.5 统一工作台（P1）与 mock 预览
+
+P1 工作台默认仍走真实网关接口（`/api/workbench/**`），后端未实现聚合接口时首页会展示降级提示，但登录、选租户、快捷入口与费用微应用主链不受影响。
+
+无后端时可用本地 mock 层预览完整交互（数据与契约同形，不会发真实请求）：
+
+```bash
+# 方式一：dev 启动时打开 mock
+VITE_USE_MOCK=1 npm run dev -w @fl/workbench
+
+# 方式二：任意入口追加 ?mock=1，或浏览器执行 localStorage.setItem('fl.workbench.mock', '1')
+open http://localhost:5173/login?mock=1
+```
+
+演示账号任意，密码不少于 6 位；进入后顶部显示「演示数据」标识。mock 覆盖登录、切租户、费用列表/提交与全部工作台接口。
+
+| 路由 | 页面 | 关键能力 |
+| --- | --- | --- |
+| `/workbench` | 工作台首页 | 待办/消息/应用三块统计卡、快捷入口、跨应用最近动态 |
+| `/workbench/todos` | 统一待办中心 | 类型/状态/优先级/关键词筛选、未读标记、详情抽屉、通过/驳回、头部未读角标 |
+| `/workbench/messages` | 消息中心 | 分类页签、未读/全部、展开即已读、全部已读、空态 |
+| `/workbench/apps` | 应用中心 | 已订阅宫格、搜索、最近使用、启动应用、未开通订阅 CTA |
+| `/apps/expense` | 费用微应用 | 保持不变：ESM 动态装载 + 同一登录态 |
+
+组件拆分：`AppShell`（壳与导航角标）、`StatusState`（加载/空/错误）、`TodoRow`、`TodoDrawer`、`AppTile`、`MessageRow`；共享统计在 `workbench-store.js`，接口层在 `api.js`，mock 在 `src/mock/`。
+
 ---
 
 ## 3. 测试与构建
@@ -116,6 +147,9 @@ mvn -B -DskipTests package
 # 前端安装与构建（三个应用）
 npm ci
 npm run build
+
+# 工作台组件与 mock 接口测试（Vitest + Testing Library）
+npm test -w @fl/workbench
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
@@ -136,6 +170,10 @@ python3 scripts/smoke-test.py
 | `AuditTenantIsolationTest` | 租户只能检索本租户审计，平台管理员跨租户，重复 ingest 幂等 |
 | `ExpenseIsolationTest` | 租户 A/B 数据隔离、缺权限 403、缺身份 401 |
 | `RlsPolicyMigrationTest`（4 个服务） | PostgreSQL RLS 迁移契约：ENABLE/FORCE、策略、会话变量 |
+| `mock-server.spec.js` | 待办筛选/通过/驳回校验与统计同步、消息已读与全部已读、应用搜索/订阅/启动校验 |
+| `TodoDrawer.spec.js` | 详情渲染、通过二次确认与意见回传、驳回必填校验、已处理态 |
+| `AppTile.spec.js` | 可启动/即将上线/未开通订阅 CTA 三种状态 |
+| `MessageCenterView.spec.js` | 分类渲染、展开标记已读、全部已读后空态 |
 
 ### 3.1 数据库迁移说明
 
@@ -150,6 +188,8 @@ python3 scripts/smoke-test.py
 
 本次交付已用本地 PostgreSQL 16.16 实例（非超级用户 `fenglin`）实际验证 `postgres` profile：Flyway 迁移 `V1/V2/V3/V100` 全部成功，四库 RLS 策略创建成功；同一实例下 `tnt_demo` 可见 4 条、`tnt_second` 可见 2 条，跨租户 UPDATE 影响 0 行，跨租户 INSERT 被数据库以 `42501` 拒绝；全链路冒烟测试在 PostgreSQL 下同样通过。
 
+P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、无头浏览器 UI 主链通过（截图见 `docs/screenshots/`）。
+本轮 P1 实际执行：`npm run build`（三个前端）通过、`npm test -w @fl/workbench` 15 个测试通过、无头浏览器（mock 模式）覆盖首页/待办/消息/应用中心并输出 8 张截图。
 
 ---
 
@@ -171,11 +211,11 @@ fenglin-cloud-hub/
 ├── domains/
 │   └── expense/                     # 示例业务域：丰麟云财务·费用报销
 ├── web/
-│   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite）
+│   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
 │   └── expense-app/                 # 费用微应用（独立 ESM 产物）
 ├── ecosystem/
-│   ├── contracts/openapi/           # OpenAPI 3.1 契约基线
+│   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
 │   └── contracts/adr/               # P1 关键架构决策记录
 ├── deploy/                          # Dockerfile、docker-compose、PostgreSQL 初始化（仅建库）
@@ -209,7 +249,7 @@ platform/iam|tenant|audit、domains/expense
 | 租户隔离双保险 | 应用层 `WHERE tenant_id = ?` + PostgreSQL RLS（`app.tenant_id` 会话变量，缺失即拒绝） | `TenantRlsDataSource`、`db/postgresql/V100__rls.sql` |
 | 事件驱动 | 审计与领域事件事务性 Outbox；Kafka / 本地日志适配器；消费幂等与重试 | `fl-eventbus`、`ecosystem/contracts/events` |
 | 管理端安全 | 平台管理员 TOTP 二次认证、恢复码、可开关强制绑定 | `MfaService`、`MfaController` |
-| 统一工作台 | 工作台壳 + 应用清单 + 微应用动态装载 + 同一令牌透传 | `WorkbenchView`、`ExpenseAppView` |
+| 统一工作台 | 工作台壳 + 导航角标 + 应用清单 + 微应用动态装载 + 同一令牌透传 | `AppShell`、`WorkbenchView`、`AppCenterView`、`ExpenseAppView` |
 | 统一数据标准 | 统一响应体、6 位错误码、ULID 风格 ID、UTC 时间、金额 `DECIMAL(20,4)` | `ApiResponse`、`db/migration` |
 
 ### 5.1 主链时序
@@ -274,6 +314,7 @@ platform/iam|tenant|audit、domains/expense
 | `FL_RATE_LIMIT_ENABLED` | `false` | 网关按租户限流开关 |
 | `FL_RATE_LIMIT_CAPACITY` / `FL_RATE_LIMIT_REFILL` | `120` / `20` | 令牌桶容量与每秒补充 |
 | `VITE_API_BASE` | 空 | 前端 API 前缀，空表示同源代理 |
+| `VITE_USE_MOCK` | 空 | 设为 `1` 时工作台启用本地 mock 层（演示/截图/测试用） |
 | `VITE_EXPENSE_APP_URL` | `http://localhost:5175/expense-app.js` | 微应用模块地址 |
 
 样例见 [.env.example](.env.example)。
@@ -296,7 +337,7 @@ docker compose --profile kafka up --build
 # 并设置 FL_EVENTS_TRANSPORT=kafka
 ```
 
-> 说明：本次交付环境未安装 Docker，`docker compose` 未实际拉起；但 `postgres` profile 已用本地 PostgreSQL 16.16 实例完成迁移、RLS 与全链路冒烟验证（见 3.1）。前端构建与 UI 主链沿用 P0 验证结论（截图见 `docs/screenshots/`），本轮未改 `web/`。
+> 说明：本次交付环境未安装 Docker，`docker compose` 未实际拉起；但 `postgres` profile 已用本地 PostgreSQL 16.16 实例完成迁移、RLS 与全链路冒烟验证（见 3.1）。前端构建与 P1 工作台 UI 验证结论见 3 节与 12.2（截图见 `docs/screenshots/`）。
 
 ---
 
@@ -332,8 +373,8 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 10 | L1 Schema / L2 独立实例与租户迁移未实现 | 大客户隔离等级无法交付 | P2 |
 | 11 | 私有化 Helm/离线安装器/License 未实现 | 私有化交付形态缺失 | P2 |
 | 12 | 运营端（Ops）与租户管理端未拆分 | 管理端角色粒度不足 | P2 |
-| 13 | 统一待办/消息/搜索为 mock | 工作台聚合能力未接真实中台 | P2 |
-| 14 | 前端应用清单未服务端化 | 应用订阅与权限驱动菜单未打通 | P2 |
+| 13 | 统一待办/消息/搜索仍由前端 mock 层提供 | 工作台聚合能力未接真实中台 | P1 前端与契约已交付，待中台待办/消息服务接入；统一搜索未开始 |
+| 14 | 前端应用清单未服务端化 | 应用订阅与权限驱动菜单未打通 | P1 已由 `workbench.yaml` 定义清单与订阅接口，待服务端实现 |
 
 ---
 
@@ -355,14 +396,34 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 
 ## 12. 验证截图
 
+### 12.1 P0 主链
+
 | 登录 | 选择租户 |
 | --- | --- |
 | ![登录](docs/screenshots/01-login.png) | ![选择租户](docs/screenshots/02-tenant-select.png) |
 
-| 统一工作台 | 费用微应用 |
+| 统一工作台（P0） | 费用微应用 |
 | --- | --- |
 | ![工作台](docs/screenshots/03-workbench.png) | ![费用应用](docs/screenshots/04-expense-app.png) |
 
 | 提交成功 | 管理端审计 |
 | --- | --- |
 | ![提交](docs/screenshots/05-expense-submitted.png) | ![管理端](docs/screenshots/07-admin-dashboard.png) |
+
+### 12.2 P1 统一工作台（mock 数据）
+
+| 工作台首页 | 统一待办中心 |
+| --- | --- |
+| ![工作台首页](docs/screenshots/08-workbench-home.png) | ![待办中心](docs/screenshots/09-todo-center.png) |
+
+| 待办详情抽屉 | 通过待办 |
+| --- | --- |
+| ![待办详情](docs/screenshots/10-todo-drawer.png) | ![通过待办](docs/screenshots/11-todo-approved.png) |
+
+| 消息中心 | 消息空态 |
+| --- | --- |
+| ![消息中心](docs/screenshots/12-message-center.png) | ![消息空态](docs/screenshots/13-message-empty.png) |
+
+| 应用中心 | 移动端响应式 |
+| --- | --- |
+| ![应用中心](docs/screenshots/14-app-center.png) | ![移动端](docs/screenshots/15-workbench-mobile.png) |
