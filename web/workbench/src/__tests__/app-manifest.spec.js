@@ -20,6 +20,24 @@ describe('工作台应用清单接管', () => {
     expect(app.availability).toBe('READY')
   })
 
+  it('合同占位接管为可启动的合同全生命周期入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-ctr',
+      name: '丰麟云合同',
+      brand: '丰麟云合同',
+      domain: 'CTR',
+      description: '合同起草、会签、用印与履约跟踪',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云合同·合同全生命周期')
+    expect(app.entryPath).toBe('/apps/grc')
+    expect(app.subscription).toBe('SUBSCRIBED')
+    expect(app.availability).toBe('READY')
+  })
+
   it('未订阅的其他应用保持原占位状态', () => {
     const app = normalizeAppManifest({
       appId: 'fl-hcm',

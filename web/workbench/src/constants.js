@@ -93,6 +93,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/eam',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 合同域占位由前端接管为可启动的合同全生命周期微应用
+  'fl-ctr': {
+    name: '丰麟云合同·合同全生命周期',
+    description: '合同起草、审批、签署、变更续签、履约里程碑与到期归档',
+    entryPath: '/apps/grc',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -117,8 +125,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (app.appId === 'fl-asset') {
+  // 固定资产与合同全生命周期为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
