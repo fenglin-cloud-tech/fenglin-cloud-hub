@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -10,6 +10,7 @@
 > P8 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·考勤与排班」（FL-HCM-02）：班次与排班模板、员工/部门排班、Web/移动打卡（GPS 定位与手工地点、幂等）、我的考勤月历、请假与加班申请及审批、考勤异常申诉与处理、团队出勤看板、月度汇总与月结锁定；月结发布 `fl.hcm.attendance.monthly_closed.v1` 供薪酬核算消费，契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 attendance 部分。
 > P9 在 `domains/eam` + `web/eam-app` 交付「丰麟云资产·固定资产」（FL-EAM-01）：资产分类与折旧政策、存放地点、资产来源、资产台账（购置登记、领用、退库、调拨、借用、归还、维修、报废处置，全程变更时间线）、折旧试算/计提批次/折旧明细、盘点计划/任务/盘盈盘亏差异处理；计提完成发布 `fl.eam.depreciation.posted.v1`，财务会计消费后生成折旧凭证，契约见 `ecosystem/contracts/openapi/eam.yaml`。
 > P13 在 `domains/grc` + `web/grc-app` 交付「丰麟云合同·合同全生命周期」（FL-GRC-01）：合同类型、模板/条款库、相对方、合同主档、起草→提交审批→审批→签署→履约→变更/补充→续签/终止→归档状态机、审批与签署记录、履约里程碑、到期/续签提醒与合同看板；关键节点发布 `fl.grc.contract.created/approved/signed/terminated/renewal.due.v1`，契约见 `ecosystem/contracts/openapi/grc.yaml`。
+> P15 在 `domains/pay` + `web/pay-app` 交付「丰麟云人力·薪酬与个税」（FL-HCM-03）：薪资项目与城市社保公积金配置、专项附加扣除、员工薪资档案、月度算薪批次（试算→提交审批→审批→锁定）、工资表逐人明细、工资条发放与员工自助、累计预扣个税明细、银行代发 CSV；审批通过发布 `fl.pay.payroll.approved.v1` 由财务会计幂等生成工资凭证（借职工薪酬 / 贷社保、公积金、个税、银行存款），工资条发布 `fl.pay.payslip.issued.v1`，契约见 `ecosystem/contracts/openapi/pay.yaml`。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -50,6 +51,9 @@
 | 合同全生命周期（P13 / FL-GRC-01） | 独立微应用「合同全生命周期」：合同看板、合同列表与详情、起草/编辑、提交审批/审批/签署、变更/补充、续签（生成新合同）、终止、归档、模板与条款库、相对方、到期提醒扫描与提醒清单；状态机 `DRAFT/PENDING_APPROVAL/APPROVED/SIGNED/PERFORMING/RENEWED/TERMINATED/ARCHIVED`，非法跳转返回 409 |
 | 合同服务与事件（P13） | `domains/grc` 独立服务与独立库（Flyway V1~V3）；合同/审批/签署/变更/续签/里程碑/提醒均带 `tenant_id`，PostgreSQL 由 `V100__grc_rls.sql` 启用 RLS；发布 `fl.grc.contract.created/approved/signed/terminated/renewal.due.v1` |
 | 合同权限点（P13） | `grc:read`、`grc:contract:write`、`grc:contract:approve`、`grc:contract:sign`、`grc:contract:archive`（IAM `V13__grc_permissions.sql`） |
+| 薪酬与个税（P15 / FL-HCM-03） | 独立微应用：薪资项目（类型/分类/计税/社保基数口径）、城市社保公积金费率与基数上下限、专项附加扣除、员工薪资档案、薪酬看板、算薪向导（建批次→试算→提交审批→审批→锁定）、工资表、工资条与员工自助、个税明细（累计预扣）、银行代发 CSV |
+| 薪酬服务与事件（P15） | `domains/pay` 独立服务与独立库（Flyway V1~V3 + PostgreSQL `V100__pay_rls.sql`；财务会计侧 `V4__payroll_accounts.sql` 补齐工资科目）；批次状态机 `DRAFT/PENDING_APPROVAL/APPROVED/LOCKED`，非法跳转 409；审批通过发布 `fl.pay.payroll.approved.v1`，工资条发布 `fl.pay.payslip.issued.v1`；考勤月结缺失时按无缺勤口径试算并在看板提示 |
+| 薪酬权限点（P15） | `pay:read`、`pay:salary:write`、`pay:payroll:run`、`pay:payroll:approve`、`pay:payslip:read`、`pay:tax:read`（IAM `V14__pay_permissions.sql`）；员工自助仅授予 `pay:payslip:read`，工资条列表与详情由服务端强制本人范围 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -111,6 +115,8 @@ scripts/stop-local.sh
 | 财务会计服务 | http://localhost:8088 | `/api/fin/**`（端口被占用时用 `FL_FIN_PORT=18088` 覆盖，脚本会同步设置网关 `FL_FIN_URI`） |
 | 固定资产服务 | http://localhost:8089 | `/api/eam/**`（端口被占用时用 `FL_EAM_PORT=18089` 覆盖，脚本会同步设置网关 `FL_EAM_URI`） |
 | 合同全生命周期服务 | http://localhost:8091 | `/api/grc/**`（端口被占用时用 `FL_GRC_PORT=18091` 覆盖，脚本会同步设置网关 `FL_GRC_URI`） |
+| 薪酬与个税微应用（独立） | http://localhost:5180 | 独立构建的 ESM 模块，由工作台 `/apps/pay` 动态装载 |
+| 薪酬与个税服务 | http://localhost:8092 | `/api/pay/**`（端口被占用时用 `FL_PAY_PORT=18092` 覆盖，脚本会同步设置网关 `FL_PAY_URI`） |
 
 ### 2.3 演示账号
 
@@ -142,6 +148,7 @@ scripts/stop-local.sh
 10. 前端真实/演示切换：人力微应用右上角可切换「演示数据 / 真实接口」，真实模式全部请求命中 `/api/hcm/**`；也可用 `?hcmMock=0` 强制真实模式。
 11. 固定资产（真实 `/api/eam/**`）：`tenantadmin`（或 `caiwuzhuguan`）登录 → 选租户 → 应用中心 →「丰麟云资产·固定资产」→ 资产总览核对在册数量/原值净值/本月折旧 → 资产台账「购置登记」新增一笔资产（入账状态为在库）→「折旧计提」切换期间预览、执行计提（生成批次）→ 批次明细核对逐资产金额与净值 → 打开财务微应用「凭证」查看自动生成的折旧凭证（来源 `EAM_DEPRECIATION`，借折旧费用/贷累计折旧）→ 回固定资产「资产盘点」新建计划并「开始盘点」，逐条录入盘点结果（账实相符 / 盘亏），对盘亏任务「处理差异 → 盘亏核销」，可「登记盘盈」后处理入账，全部处理完「结束盘点」→ 回到资产卡片对盘亏资产执行「报废处置」（需 `eam:asset:dispose`），状态直接变为已处置并写入时间线。全流程请求均为真实 `/api/eam/**`，无 mock。
 12. 合同全生命周期（真实 `/api/grc/**`）：`tenantadmin` 登录 → 应用中心 →「合同全生命周期」→ 合同看板核对总数/执行中/待审批/待签署/到期 → 合同列表「起草合同」选择类型、相对方、负责人与起止日期保存草稿 → 详情「提交审批」→「审批」通过 →「签署」→「变更」金额/到期日 →「续签」生成新合同 → 对新合同再次提交/审批/签署后「终止」→「归档」；在「到期提醒」点击「扫描到期提醒」后查看清单。全流程请求均为真实 `/api/grc/**`，可通过浏览器 Network 面板确认无 mock。
+13. 薪酬与个税（真实 `/api/pay/**`）：`hradmin`（或 `tenantadmin`）登录 → 应用中心 →「丰麟云人力·薪酬与个税」→ 薪酬看板核对本期应发/实发/个税/社保与部门分布 → 员工薪资档案检索并编辑基本工资、津贴、绩效、社保基数与工资卡 → 薪资项目与社保配置核对 → 算薪向导（2026-12）执行试算 → 提交审批 → 审批通过 → 锁定本期（同时发放工资条、生成银行代发文件）→ 工资表逐人明细 → 工资条与个税明细 → 「银行代发」下载 `代发工资-2026-12.csv`。`zhangsan` 登录进入同一应用只能看到「我的工资条」且仅 1 条本人记录；`caiwu` 登录财务会计「凭证」可看到来源为薪酬的工资凭证（借 660207 职工薪酬 / 贷 2212、2213、2222、1002）。全流程请求均为真实 `/api/pay/**`，无 mock。
 
 也可直接运行：
 
@@ -149,7 +156,7 @@ scripts/stop-local.sh
 python3 scripts/smoke-test.py
 ```
 
-覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），以及财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断）。
+覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），、财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断），以及薪酬与个税主链（元数据字典、薪资档案、社保配置、算薪试算口径、提交/审批/锁定、工资条分页与员工自助本人范围、银行代发 CSV、工资凭证借贷平衡）。
 
 ### 2.5 统一工作台（P1）与 mock 预览
 
@@ -263,6 +270,14 @@ python3 scripts/smoke-test.py
 | `backend.spec.js`（eam-app） | 契约适配层：`{asset,timeline}`/`{plan,tasks}` 展开、动作入参裁剪、预览与盘点字段映射 |
 | `transport.spec.js`（eam-app） | 演示数据层：台账筛选分页、领用校验、折旧同口径与重复计提、盘点差异处理 |
 | `AssetListView/AssetDetail/DepreciationView/InventoryView/OverviewView/AssetFormDialog.spec.js` | 台账与详情、折旧试算与批次、盘点任务与差异、总览口径、购置表单校验 |
+| `PayrollCalculationTest` / `PayrollApprovalLockTest` | 月度算薪应发/社保/公积金/个税/实发口径；草稿→待审批→审批→锁定状态机与非法跳转 |
+| `PayTaxCalculatorTest` / `PayTaxCumulativeTest` | 累计预扣税率档位、速算扣除数与跨月累计 |
+| `PayAttendanceDeductionTest` / `PayPayslipBankFileTest` | 考勤月结缺勤/加班参与试算；工资条幂等发放与银行代发 CSV 表头、行数、金额 |
+| `PayEventIdempotencyTest` / `FinPayrollVoucherTest` | 工资审批事件幂等生成工资凭证、借贷平衡与来源幂等 |
+| `PayTenantIsolationTest` / `PayRlsPolicyMigrationTest` | 跨租户批次与工资条隔离、PostgreSQL RLS 迁移契约 |
+| `permissions.spec.js`（pay-app） | 权限点驱动视图收缩：员工自助仅工资条、无权限空态 |
+| `PayrollWizardView/PayrollTableView/PayslipView/DashboardView.spec.js` | 算薪向导步骤与主操作、工资表合计、工资条详情、看板指标与待办 |
+| `transport.spec.js`（pay-app） | 演示数据层：看板与工资表同口径、档案编辑重算、审批锁定后工资条与代发可用 |
 
 ### 3.1 数据库迁移说明
 
@@ -477,6 +492,60 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 
 ---
 
+### 3.6 薪酬与个税（FL-HCM-03 / P15）集成说明
+
+**交付形态**
+
+- 后端：`domains/pay` 独立服务（8092，独立库 `fl_pay`，Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql`，PostgreSQL `V100__pay_rls.sql`；财务会计 `V4__payroll_accounts.sql` 增加工资凭证科目），网关新增 `/api/pay/**` 路由。
+- 前端：`web/pay-app` 独立 ESM 微应用（5180），由工作台 `/apps/pay` 装载，与管理端分离；权限点驱动「全量 / 员工自助 / 无权限」三种视图。
+- 契约：`ecosystem/contracts/openapi/pay.yaml`（1269 行，26 个操作）、`ecosystem/contracts/events/fl.pay.payroll.approved.v1.schema.json`、`fl.pay.payslip.issued.v1.schema.json`。
+
+**算薪状态机（前后端与契约一致）**
+
+`DRAFT`（草稿/已试算）→ `PENDING_APPROVAL`（提交审批）→ `APPROVED`（审批通过）→ `LOCKED`（锁定归档）；驳回回到 `DRAFT`。工资条状态 `ISSUED`；银行代发文件状态 `GENERATED`。算薪向导按同一状态机呈现 5 步：选择期间 → 薪酬试算 → 提交审批 → 审批 → 锁定归档；「数据校验」以提示项（人员范围 / 考勤月结 / 银行卡 / 薪资档案）呈现，不再占用独立状态。
+
+**契约对齐与最小修正（P15 集成）**
+
+| 项目 | 处理 |
+| --- | --- |
+| 接口路径 | 前端 `api.js` 真实模式全部改为契约路径：`/profiles`、`/salary-items`、`/social-configs`、`/payroll/batches`（含 `/{id}/items|calculate|submit|approve|lock|payslips|bank-file`）、`/payslips`、`/tax-details`、`/attendance/sync`；演示数据路径保留在 `createMockApi` 内，仅 mock 模式命中 |
+| 字段命名 | 适配层 `backend.js` 以契约字段为主键（`periodNo`、`employeeName`、`allowanceAmount`、`bonusAmount`、`grossAmount`、`socialEmployee`、`fundEmployee`、`taxAmount`、`netAmount`、`recordCount`…），并保留演示数据别名兼容 |
+| 状态枚举 | 前端 `PAYROLL_STATUSES` 收敛为契约 4 态，`PAYSLIP_STATUSES` 为 `ISSUED`，`BANK_BATCH_STATUSES` 为 `GENERATED`，薪资档案状态为 `ACTIVE/DISABLED`；演示数据同步改造，避免演示与真实两套枚举 |
+| 算薪向导 | 去掉契约不存在的 `VALIDATED/CALCULATED` 中间态与「数据校验」动作，主操作按状态机切换（试算 / 提交 / 审批 / 锁定）；锁定后由前端串联调用 `POST /payslips` 幂等发放工资条，符合「锁定即可见工资条」的产品口径 |
+| 薪酬看板 | 契约未单列看板接口，由 `/payroll/batches`（本期批次 + 近 6 期）+ `/{id}/items` + `/profiles` 组合聚合出应发/实发/个税/社保、部门分布、趋势、校验项与待办 |
+| 工资条导出 | 契约未提供导出接口，前端按 `/payslips` 结果在端侧生成同口径 CSV（期间/工号/姓名/部门/应发/社保/公积金/个税/其他扣款/实发/开户行/卡号） |
+| 银行代发 | 契约只提供按批次的 `GET /payroll/batches/{batchId}/bank-file`（幂等生成并返回 CSV 文本），前端以批次为维度列出已审批/已锁定批次的代发文件，下载直接复用返回内容；银行选择仅作展示（后端固定 `ICBC` 模板） |
+| 个税明细 | `TaxRecord` 无部门字段，列表部门列留空；月度预扣明细由 `/tax-details?employeeId=` 的历史记录聚合（取近 6 期），不改后端 |
+| 薪资档案字段 | 契约只有 `baseSalary/allowanceAmount/bonusAmount/otherDeduction` 三个收入项，页面把「岗位津贴 + 综合补贴」合并写入 `allowanceAmount`、「绩效标准」写入 `bonusAmount`；专项附加扣除由 `/special-deductions` 台账维护，档案页不再编辑；薪资项目以 `category/defaultAmount/status` 替代演示版的 `formula/remark` |
+| 员工自助范围 | `V14__pay_permissions.sql` 授予 `EMPLOYEE` 仅 `pay:payslip:read`；`PayPayslipService` 对无 `pay:read` 的账号按登录用户在 HCM 花名册解析员工 ID 强制本人范围，列表与详情越权返回 403/空集，前端不再依赖 `pay:read` 接口补充档案信息 |
+| 社保配置选择 | 前端按 `/meta/options` 的 `defaultCity` 选择对应城市配置（避免按城市编码排序误选北京配置） |
+
+**启动与验证**
+
+```bash
+# H2（默认）全量启动：8 个后端服务 + 网关 + 7 个前端应用（含薪酬微应用 5180）
+bash scripts/start-local.sh
+
+# 端口被占用时（本环境 8087/8088 被占用）：
+FL_HCM_PORT=18087 FL_FIN_PORT=18088 \
+FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
+bash scripts/start-local.sh
+
+# 冒烟（含薪酬主链：算薪→审批→工资条→银行代发→工资凭证→锁定→员工自助本人范围）
+python3 scripts/smoke-test.py
+```
+
+**已知限制与未完成项**
+
+- 契约未提供薪酬看板聚合、工资条导出、代发文件列表与下载接口，均在前端组合实现；数据量增大后建议下沉为后端聚合接口。
+- 银行代发文件仅 `ICBC` 固定模板，银行选择未参与文件生成；代发结果回写（已提交/已发放）未纳入本期契约。
+- 工资条「已查看/已确认」回执、工资条推送渠道、反锁定流程未实现；锁定视为终态。
+- 薪资档案不支持按生效日期分段调薪（仅保留单份生效档案），调薪历史依赖审计日志。
+- 个税明细缺少部门与专项附加扣除分项明细，专项附加扣除由独立台账维护，页面未提供维护入口。
+- 工资凭证按审批通过事件生成，科目映射使用固定演示科目（660207/2212/2213/2222/1002），未提供租户级科目映射配置。
+
+---
+
 ## 4. 目录结构
 
 ```
@@ -502,7 +571,9 @@ fenglin-cloud-hub/
 │   ├── admin/                       # 管理端（独立构建）
 │   ├── expense-app/                 # 费用微应用（独立 ESM 产物）
 │   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班，独立 ESM 产物，经 /apps/hcm 装载）
-│   └── eam-app/                     # 固定资产微应用（独立 ESM 产物，经 /apps/eam 装载）
+│   ├── eam-app/                     # 固定资产微应用（独立 ESM 产物，经 /apps/eam 装载）
+│   ├── grc-app/                     # 合同微应用（独立 ESM 产物，经 /apps/grc 装载）
+│   └── pay-app/                     # 薪酬与个税微应用（独立 ESM 产物，经 /apps/pay 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -614,6 +685,11 @@ platform/iam|tenant|audit、domains/expense
 | `FL_EAM_PORT` | `8089` | 固定资产服务端口覆盖（8089 被占用时使用，脚本同步设置网关 `FL_EAM_URI`） |
 | `FL_EXPENSE_HCM_SYNC_ENABLED` | 本地脚本 `true`，服务默认 `false` | 费用域启动时从 HCM 内部接口全量同步员工组织投影；关闭时仍支持首次访问按租户兜底同步 |
 | `FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD` | `0` | 报销审批金额阈值；`0` 表示不启用，大于 0 时达到阈值的单据升级到租户管理员/HR 管理员 |
+| `FL_PAY_PORT` | `8092` | 薪酬与个税服务端口覆盖（8092 被占用时使用，脚本同步设置网关 `FL_PAY_URI`） |
+| `FL_PAY_HCM_URI` | `http://localhost:$HCM_PORT` | 薪酬域调用 HCM 内部接口（考勤月结口径、员工自助身份解析） |
+| `FL_PAY_EVENT_SUBSCRIBERS` | 本地脚本 `http://localhost:$FIN_PORT/internal/events` | 工资审批事件投递财务会计生成工资凭证 |
+| `VITE_PAY_APP_URL` | `http://localhost:5180/pay-app.js` | 薪酬与个税微应用模块地址 |
+| `VITE_PAY_MOCK` | 空 | 薪酬演示数据开关；工作台内嵌且已登录默认真实 `/api/pay/**`，`=1` 强制演示数据，`?payMock=0` 强制真实 |
 
 样例见 [.env.example](.env.example)。
 
@@ -809,3 +885,21 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 全链路完成后的总览（21 项在册、已处置 1、本月折旧已计提） | 资产卡片（真实数据） |
 | --- | --- |
 | ![总览](docs/screenshots/e2e-15-overview-after.png) | ![资产卡片](docs/screenshots/42-eam-asset-detail.png) |
+
+### 12.7 P15 薪酬与个税（真实接口 `/api/pay/**`）
+
+| 薪酬看板（真实数据） | 员工薪资档案 |
+| --- | --- |
+| ![薪酬看板](docs/screenshots/56-pay-dashboard.png) | ![薪资档案](docs/screenshots/57-pay-salary-profiles.png) |
+
+| 薪资项目与社保配置 | 算薪向导 |
+| --- | --- |
+| ![薪酬配置](docs/screenshots/58-pay-payroll-config.png) | ![算薪向导](docs/screenshots/59-pay-payroll-wizard.png) |
+
+| 工资表 | 工资条 |
+| --- | --- |
+| ![工资表](docs/screenshots/60-pay-payroll-table.png) | ![工资条](docs/screenshots/61-pay-payslip.png) |
+
+| 个税明细 | 银行代发 |
+| --- | --- |
+| ![个税明细](docs/screenshots/62-pay-tax-detail.png) | ![银行代发](docs/screenshots/63-pay-bank-payment.png) |

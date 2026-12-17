@@ -34,7 +34,7 @@ const pages = computed(() => Math.max(1, Math.ceil(props.total / props.size)))
 const dialog = reactive({ open: false, saving: false, error: '' })
 const form = reactive({
   id: '', baseSalary: 0, postAllowance: 0, performancePay: 0, allowance: 0,
-  socialBase: 0, housingFundBase: 0, specialAdditional: 0,
+  socialBase: 0, housingFundBase: 0, otherDeduction: 0,
   bankName: '', bankAccount: '', effectiveDate: '', status: 'ACTIVE'
 })
 
@@ -69,7 +69,7 @@ function openEdit(item) {
     allowance: item.allowance,
     socialBase: item.socialBase,
     housingFundBase: item.housingFundBase,
-    specialAdditional: item.specialAdditional,
+    otherDeduction: item.otherDeduction,
     bankName: item.bankName,
     bankAccount: item.bankAccount,
     effectiveDate: item.effectiveDate,
@@ -130,10 +130,8 @@ async function save() {
           <span class="pay-field-label">员工状态</span>
           <select v-model="draft.status" class="pay-select">
             <option value="">全部状态</option>
-            <option value="ACTIVE">在职</option>
-            <option value="PROBATION">试用期</option>
-            <option value="LEAVE">停薪留职</option>
-            <option value="LEFT">已离职</option>
+            <option value="ACTIVE">生效</option>
+            <option value="DISABLED">停用</option>
           </select>
         </label>
         <button class="pay-btn primary" type="button" @click="submitSearch">查询</button>
@@ -258,7 +256,7 @@ async function save() {
             <div><dt>岗位津贴</dt><dd class="pay-num">{{ currency(selected.postAllowance) }}</dd></div>
             <div><dt>绩效标准</dt><dd class="pay-num">{{ currency(selected.performancePay) }}</dd></div>
             <div><dt>综合补贴</dt><dd class="pay-num">{{ currency(selected.allowance) }}</dd></div>
-            <div><dt>专项附加扣除</dt><dd class="pay-num">{{ currency(selected.specialAdditional) }}/月</dd></div>
+            <div><dt>专项附加扣除</dt><dd class="pay-muted">由「专项附加扣除」台账按月维护</dd></div>
             <div><dt>生效日期</dt><dd>{{ selected.effectiveDate || '—' }}</dd></div>
             <div><dt>开户行</dt><dd>{{ selected.bankName || '—' }}</dd></div>
             <div><dt>工资卡</dt><dd class="pay-num">{{ maskAccount(selected.bankAccount) }}</dd></div>
@@ -313,8 +311,8 @@ async function save() {
               <input v-model.number="form.housingFundBase" class="pay-input" type="number" min="0" />
             </label>
             <label class="pay-field">
-              <span class="pay-field-label">专项附加扣除（元/月）</span>
-              <input v-model.number="form.specialAdditional" class="pay-input" type="number" min="0" />
+              <span class="pay-field-label">其他扣款（元）</span>
+              <input v-model.number="form.otherDeduction" class="pay-input" type="number" min="0" />
             </label>
             <label class="pay-field">
               <span class="pay-field-label">生效日期</span>
@@ -331,10 +329,8 @@ async function save() {
             <label class="pay-field">
               <span class="pay-field-label">员工状态</span>
               <select v-model="form.status" class="pay-select">
-                <option value="ACTIVE">在职</option>
-                <option value="PROBATION">试用期</option>
-                <option value="LEAVE">停薪留职</option>
-                <option value="LEFT">已离职</option>
+                <option value="ACTIVE">生效</option>
+                <option value="DISABLED">停用</option>
               </select>
             </label>
           </div>

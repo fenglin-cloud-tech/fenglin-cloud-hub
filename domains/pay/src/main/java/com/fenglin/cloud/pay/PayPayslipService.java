@@ -63,12 +63,26 @@ public class PayPayslipService {
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
     private final PayrollService payrollService;
+    private final PayAttendanceClient hcmClient;
 
     public PayPayslipService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
-                             PayrollService payrollService) {
+                             PayrollService payrollService, PayAttendanceClient hcmClient) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
         this.payrollService = payrollService;
+        this.hcmClient = hcmClient;
+    }
+
+    /**
+     * 员工自助范围：仅持有工资条权限（无 pay:read）的账号强制本人，未绑定员工时返回空范围。
+     * 返回 null 表示全量薪酬权限，不需要追加员工过滤。
+     */
+    private String selfEmployeeScope(String tenantId) {
+        if (TenantContext.permissions().contains("pay:read")) {
+            return null;
+        }
+        String employeeId = hcmClient.findEmployeeIdByUser(tenantId, TenantContext.userId());
+        return employeeId == null ? "" : employeeId;
     }
 
     @Transactional
@@ -116,6 +130,13 @@ public class PayPayslipService {
         String tenantId = PaySupport.requireTenant();
         int currentPage = PaySupport.page(page);
         int pageSize = PaySupport.size(size);
+        String scoped = selfEmployeeScope(tenantId);
+        if (scoped != null) {
+            if (scoped.isBlank()) {
+                return new PayslipPage(List.of(), 0, currentPage, pageSize);
+            }
+            employeeId = scoped;
+        }
         StringBuilder where = new StringBuilder(" WHERE s.tenant_id = ?");
         List<Object> args = new ArrayList<>();
         args.add(tenantId);
@@ -144,10 +165,15 @@ public class PayPayslipService {
 
     public Payslip detail(String payslipId) {
         String tenantId = PaySupport.requireTenant();
-        return jdbc.query("SELECT " + PAYSLIP_COLUMNS + " " + PAYSLIP_FROM
+        Payslip payslip = jdbc.query("SELECT " + PAYSLIP_COLUMNS + " " + PAYSLIP_FROM
                                 + " WHERE s.tenant_id = ? AND s.id = ?",
                         PAYSLIP_MAPPER, tenantId, payslipId).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("工资条不存在：" + payslipId));
+        String scoped = selfEmployeeScope(tenantId);
+        if (scoped != null && !scoped.equals(payslip.employeeId())) {
+            throw ApiException.forbidden("员工自助只能查看本人工资条");
+        }
+        return payslip;
     }
 
     @Transactional

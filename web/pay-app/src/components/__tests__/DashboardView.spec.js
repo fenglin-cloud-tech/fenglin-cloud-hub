@@ -4,7 +4,7 @@ import DashboardView from '../DashboardView.vue'
 
 const overview = {
   period: '2026-12',
-  runStatus: 'CALCULATED',
+  runStatus: 'DRAFT',
   periodMeta: { period: '2026-12', payDate: '2026-12-25' },
   totals: {
     headcount: 12,

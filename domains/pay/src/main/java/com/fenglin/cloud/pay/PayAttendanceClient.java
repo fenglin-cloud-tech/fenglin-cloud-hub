@@ -48,8 +48,7 @@ class PayAttendanceClient {
         this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
-    AttendanceMonth fetch(String tenantId, String month) {
-        if (baseUrl == null || baseUrl.isBlank()) {
+    AttendanceMonth fetch(String tenantId, String month) {        if (baseUrl == null || baseUrl.isBlank()) {
             throw ApiException.unprocessable("未配置考勤服务地址（fl.pay.hcm.base-url），无法同步考勤月结");
         }
         String body;
@@ -83,6 +82,39 @@ class PayAttendanceClient {
             return new AttendanceMonth(closed, rows);
         } catch (Exception ex) {
             throw ApiException.unprocessable("考勤月结返回解析失败：" + ex.getMessage());
+        }
+    }
+
+    /**
+     * 员工自助范围：按登录账号（IAM 用户）在 HCM 员工花名册中解析绑定的员工 ID。
+     * 返回 null 表示 HCM 未配置或未绑定，调用方按空结果处理，绝不回退到全量数据。
+     */
+    String findEmployeeIdByUser(String tenantId, String userId) {
+        if (baseUrl == null || baseUrl.isBlank() || userId == null || userId.isBlank()) {
+            return null;
+        }
+        String body;
+        try {
+            body = restClient.get()
+                    .uri(baseUrl + "/internal/hcm/employees")
+                    .header("X-FL-User", "pay-self-scope")
+                    .header("X-FL-User-Name", "b64:" + java.util.Base64.getEncoder().encodeToString(
+                            "员工自助".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .header("X-FL-Tenant", tenantId)
+                    .header("X-FL-Roles", "EMPLOYEE")
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .body(String.class);
+            JsonNode data = objectMapper.readTree(body == null ? "{}" : body).path("data");
+            for (JsonNode node : data) {
+                if (userId.equals(node.path("iamUserId").asText())) {
+                    return node.path("employeeId").asText(null);
+                }
+            }
+            return null;
+        } catch (RuntimeException | java.io.IOException ex) {
+            log.warn("员工自助身份解析失败 tenant={} userId={}", tenantId, userId, ex);
+            return null;
         }
     }
 

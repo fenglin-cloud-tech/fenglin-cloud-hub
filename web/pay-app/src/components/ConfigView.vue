@@ -2,8 +2,8 @@
 import { reactive, ref, watch } from 'vue'
 import StatusState from './StatusState.vue'
 import StatusBadge from './StatusBadge.vue'
-import { SALARY_ITEM_TYPE_LABELS } from '../constants'
-import { percent } from '../format'
+import { SALARY_ITEM_CATEGORIES, SALARY_ITEM_TYPE_LABELS } from '../constants'
+import { amount, percent } from '../format'
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -20,7 +20,7 @@ const emit = defineEmits(['retry', 'saved'])
 
 const active = ref('items')
 const dialog = reactive({ open: false, saving: false, error: '', mode: 'edit' })
-const form = reactive({ id: '', code: '', name: '', type: 'EARNING', taxable: true, formula: '', enabled: true, remark: '' })
+const form = reactive({ id: '', code: '', name: '', type: 'EARNING', category: 'OTHER', taxable: true, affectsSocialBase: false, defaultAmount: 0, enabled: true, sort: 100 })
 const socialForm = reactive({ region: '', effectiveFrom: '', socialBaseMin: 0, socialBaseMax: 0, fundBaseMin: 0, fundBaseMax: 0, fundRatio: 0, medicalFixed: 0, account: '', rates: [] })
 const socialSaving = ref(false)
 const socialError = ref('')
@@ -50,7 +50,8 @@ watch(
 
 function openCreate() {
   Object.assign(form, {
-    id: '', code: '', name: '', type: 'EARNING', taxable: true, formula: '', enabled: true, remark: ''
+    id: '', code: '', name: '', type: 'EARNING', category: 'OTHER', taxable: true,
+    affectsSocialBase: false, defaultAmount: 0, enabled: true, sort: 100
   })
   dialog.mode = 'create'
   dialog.error = ''
@@ -63,10 +64,12 @@ function openEdit(item) {
     code: item.code,
     name: item.name,
     type: item.type,
+    category: item.category || 'OTHER',
     taxable: item.taxable,
-    formula: item.formula,
+    affectsSocialBase: item.affectsSocialBase,
+    defaultAmount: item.defaultAmount,
     enabled: item.enabled,
-    remark: item.remark
+    sort: item.sort
   })
   dialog.mode = 'edit'
   dialog.error = ''
@@ -154,9 +157,9 @@ async function saveSocial() {
                 <th>项目</th>
                 <th>类型</th>
                 <th>计税</th>
-                <th>计算规则</th>
+                <th>项目分类</th>
+                <th class="pay-cell-amount">默认金额</th>
                 <th>状态</th>
-                <th>说明</th>
                 <th v-if="canWrite" class="pay-actions-cell">操作</th>
               </tr>
             </thead>
@@ -171,9 +174,9 @@ async function saveSocial() {
                 </td>
                 <td><StatusBadge :label="SALARY_ITEM_TYPE_LABELS[item.type] || item.type" :tone="item.type === 'DEDUCTION' ? 'danger' : 'ok'" /></td>
                 <td>{{ item.taxable ? '计税' : '不计税' }}</td>
-                <td class="pay-muted">{{ item.formula }}</td>
+                <td class="pay-muted">{{ item.categoryLabel }}</td>
+                <td class="pay-cell-amount pay-num">{{ amount(item.defaultAmount) }}</td>
                 <td><StatusBadge :label="item.enabled ? '启用' : '停用'" :tone="item.enabled ? 'ok' : 'gray'" /></td>
-                <td class="pay-muted">{{ item.remark }}</td>
                 <td v-if="canWrite" class="pay-actions-cell">
                   <button class="pay-link" type="button" @click="openEdit(item)">编辑</button>
                 </td>
@@ -312,13 +315,24 @@ async function saveSocial() {
                 <option :value="false">不计税</option>
               </select>
             </label>
-            <label class="pay-field span-2">
-              <span class="pay-field-label">计算规则</span>
-              <input v-model="form.formula" class="pay-input" type="text" placeholder="如 业绩 × 提成比例" />
+            <label class="pay-field">
+              <span class="pay-field-label">项目分类</span>
+              <select v-model="form.category" class="pay-select">
+                <option v-for="item in SALARY_ITEM_CATEGORIES" :key="item.value" :value="item.value">
+                  {{ item.label }}
+                </option>
+              </select>
             </label>
-            <label class="pay-field span-2">
-              <span class="pay-field-label">说明</span>
-              <input v-model="form.remark" class="pay-input" type="text" />
+            <label class="pay-field">
+              <span class="pay-field-label">默认金额（元）</span>
+              <input v-model.number="form.defaultAmount" class="pay-input" type="number" min="0" />
+            </label>
+            <label class="pay-field">
+              <span class="pay-field-label">状态</span>
+              <select v-model="form.enabled" class="pay-select">
+                <option :value="true">启用</option>
+                <option :value="false">停用</option>
+              </select>
             </label>
           </div>
         </div>

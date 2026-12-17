@@ -47,14 +47,12 @@ export const TAB_MAP = TABS.reduce((result, item) => {
   return result
 }, {})
 
+// 与 pay.yaml PayrollStatus 一致：DRAFT → PENDING_APPROVAL → APPROVED → LOCKED
 export const PAYROLL_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
-  { value: 'VALIDATED', label: '已校验', tone: 'info' },
-  { value: 'CALCULATED', label: '已试算', tone: 'copper' },
   { value: 'PENDING_APPROVAL', label: '待审批', tone: 'warn' },
-  { value: 'APPROVED', label: '已审批', tone: 'ok' },
-  { value: 'LOCKED', label: '已锁定', tone: 'gray' },
-  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+  { value: 'APPROVED', label: '审批通过', tone: 'ok' },
+  { value: 'LOCKED', label: '已锁定', tone: 'gray' }
 ]
 
 export const PAYROLL_STATUS_MAP = PAYROLL_STATUSES.reduce((result, item) => {
@@ -62,19 +60,19 @@ export const PAYROLL_STATUS_MAP = PAYROLL_STATUSES.reduce((result, item) => {
   return result
 }, {})
 
+// 与后端状态机对齐：创建批次 → 试算 → 提交审批 → 审批 → 锁定归档，数据校验以提示项呈现不占用状态
 export const WIZARD_STEPS = [
   { key: 'period', label: '选择期间', description: '确定计薪期间与发薪批次' },
-  { key: 'validate', label: '数据校验', description: '核对人员、银行卡与考勤月结数据' },
-  { key: 'calculate', label: '薪酬试算', description: '按薪资项目与社保规则逐人试算' },
-  { key: 'approve', label: '提交审批', description: '汇总差异后提交薪酬负责人审批' },
-  { key: 'lock', label: '锁定归档', description: '锁定期间并生成银行代发文件' }
+  { key: 'calculate', label: '薪酬试算', description: '按薪资档案与社保规则逐人试算，并输出数据校验提示' },
+  { key: 'submit', label: '提交审批', description: '汇总差异后提交薪酬负责人审批' },
+  { key: 'approve', label: '审批', description: '薪酬负责人审批通过或驳回退回草稿' },
+  { key: 'lock', label: '锁定归档', description: '锁定期间并发放工资条、生成银行代发文件' }
 ]
 
+// 与 pay.yaml ActiveStatus 一致（薪资档案生效状态）
 export const EMPLOYEE_STATUSES = [
-  { value: 'ACTIVE', label: '在职', tone: 'ok' },
-  { value: 'PROBATION', label: '试用期', tone: 'info' },
-  { value: 'LEAVE', label: '停薪留职', tone: 'warn' },
-  { value: 'LEFT', label: '已离职', tone: 'gray' }
+  { value: 'ACTIVE', label: '生效', tone: 'ok' },
+  { value: 'DISABLED', label: '停用', tone: 'gray' }
 ]
 
 export const EMPLOYEE_STATUS_MAP = EMPLOYEE_STATUSES.reduce((result, item) => {
@@ -92,10 +90,23 @@ export const SALARY_ITEM_TYPE_LABELS = SALARY_ITEM_TYPES.reduce((result, item) =
   return result
 }, {})
 
+// 与 pay.yaml SalaryItem.category 一致
+export const SALARY_ITEM_CATEGORIES = [
+  { value: 'BASIC', label: '基本工资' },
+  { value: 'ALLOWANCE', label: '津贴' },
+  { value: 'BONUS', label: '奖金' },
+  { value: 'OVERTIME', label: '加班费' },
+  { value: 'ATTENDANCE', label: '考勤扣减' },
+  { value: 'OTHER', label: '其他' }
+]
+
+export const SALARY_ITEM_CATEGORY_LABELS = SALARY_ITEM_CATEGORIES.reduce((result, item) => {
+  result[item.value] = item.label
+  return result
+}, {})
+
 export const PAYSLIP_STATUSES = [
-  { value: 'SENT', label: '已发送', tone: 'info' },
-  { value: 'VIEWED', label: '已查看', tone: 'ok' },
-  { value: 'CONFIRMED', label: '已确认', tone: 'ok' }
+  { value: 'ISSUED', label: '已发放', tone: 'ok' }
 ]
 
 export const PAYSLIP_STATUS_MAP = PAYSLIP_STATUSES.reduce((result, item) => {
@@ -103,11 +114,9 @@ export const PAYSLIP_STATUS_MAP = PAYSLIP_STATUSES.reduce((result, item) => {
   return result
 }, {})
 
+// 银行代发文件由后端按批次幂等生成，pay.yaml 仅定义 GENERATED
 export const BANK_BATCH_STATUSES = [
-  { value: 'GENERATED', label: '已生成', tone: 'copper' },
-  { value: 'SUBMITTED', label: '已提交银行', tone: 'info' },
-  { value: 'PAID', label: '已发放', tone: 'ok' },
-  { value: 'FAILED', label: '发放失败', tone: 'danger' }
+  { value: 'GENERATED', label: '已生成', tone: 'copper' }
 ]
 
 export const BANK_BATCH_STATUS_MAP = BANK_BATCH_STATUSES.reduce((result, item) => {

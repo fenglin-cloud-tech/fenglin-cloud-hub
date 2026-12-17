@@ -18,7 +18,7 @@ const checks = [
   { key: 'tax', label: '专项附加扣除', detail: '1 人未确认专项附加扣除', status: 'warn' }
 ]
 
-function run(status = 'CALCULATED') {
+function run(status = 'DRAFT') {
   return {
     id: 'run_2026_12',
     period: '2026-12',
@@ -41,7 +41,7 @@ describe('算薪向导', () => {
       props: {
         periods,
         period: '2026-12',
-        run: run('CALCULATED'),
+        run: run('DRAFT'),
         rows,
         checks,
         canRun: true,

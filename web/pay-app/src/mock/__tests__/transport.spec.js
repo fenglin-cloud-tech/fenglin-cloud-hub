@@ -49,7 +49,7 @@ describe('薪酬演示数据服务', () => {
     const payslips = transport.handle('/api/pay/payslips?period=2026-12&employeeId=E001').items
     expect(payslips).toHaveLength(1)
     expect(payslips[0].employeeName).toBe('陈亦然')
-    expect(payslips[0].status).toBe('CONFIRMED')
+    expect(payslips[0].status).toBe('ISSUED')
 
     const csv = transport.handle('/api/pay/payslips/export?period=2026-12')
     expect(csv.fileName).toContain('工资条_2026-12')

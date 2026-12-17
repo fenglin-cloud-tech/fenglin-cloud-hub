@@ -31,4 +31,6 @@ INSERT INTO role_permission (role, permission) VALUES
  ('FINANCE_MANAGER', 'pay:tax:read'),
  ('FINANCE_ACCOUNTANT', 'pay:read'),
  ('FINANCE_ACCOUNTANT', 'pay:payslip:read'),
- ('FINANCE_ACCOUNTANT', 'pay:tax:read');
+ ('FINANCE_ACCOUNTANT', 'pay:tax:read'),
+ -- 员工自助：仅工资条查询权限，域内按登录账号绑定的员工强制本人范围
+ ('EMPLOYEE', 'pay:payslip:read');

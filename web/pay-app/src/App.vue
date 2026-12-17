@@ -200,7 +200,8 @@ const viewLabel = computed(() => {
 
 const selfEmployee = computed(() => {
   if (props.employeeId) {
-    const matched = directory.value.find(item => item.id === props.employeeId)
+    const matched = directory.value.find(item =>
+      item.employeeId === props.employeeId || item.id === props.employeeId)
     if (matched) {
       return matched
     }
@@ -213,7 +214,16 @@ const selfEmployee = computed(() => {
   }
   return null
 })
-const selfEmployeeId = computed(() => props.employeeId || selfEmployee.value?.id || '')
+const selfEmployeeId = computed(() =>
+  props.employeeId || selfEmployee.value?.employeeId || '')
+
+// 工资条与个税按 HCM 员工 ID 过滤，薪资档案的 id 是档案 ID，因此单独构造员工下拉
+const employeeOptions = computed(() =>
+  directory.value.map(item => ({
+    id: item.employeeId || item.id,
+    name: item.name,
+    department: item.department
+  })))
 
 const wizardChecks = computed(() =>
   wizard.checks.length ? wizard.checks : (dashboard.data?.checks || [])
@@ -277,8 +287,13 @@ async function loadPeriods() {
 }
 
 async function loadDirectory() {
+  // 员工自助没有 pay:read 权限，员工与薪资档案列表由后端拒绝，这里直接跳过
+  if (selfService.value) {
+    directory.value = []
+    return
+  }
   try {
-    const data = await client.value.employees({ page: 1, size: 200 })
+    const data = await client.value.employees({ page: 1, size: 100 })
     directory.value = data.items
     if (data.items.length) {
       departments.value = Array.from(
@@ -417,14 +432,7 @@ async function loadPayslips(employeeId = '') {
   if (!selfService.value) {
     payslips.employeeId = employeeId
   }
-  // 员工自助必须绑定到本人档案，未匹配时不得回退到全员工资条
-  if (selfService.value && !selfEmployeeId.value) {
-    payslips.items = []
-    payslips.selected = null
-    payslips.error = '当前账号未关联员工薪资档案，请联系 HR 在组织人事中完成员工与账号绑定。'
-    payslips.loading = false
-    return
-  }
+  // 员工自助的本人范围由 /api/pay/payslips 服务端强制，前端不再回退到全员工资条
   try {
     const items = await client.value.payslips({
       period: currentPeriod.value,
@@ -573,11 +581,10 @@ async function saveSocial(body) {
 }
 
 const ACTION_MESSAGES = {
-  validate: '数据校验完成，请确认提示项后执行薪酬试算',
   calculate: '薪酬试算完成，应发与实发已按最新档案重算',
   submit: '已提交薪酬审批，等待薪酬经理处理',
   approve: '审批通过，可锁定本期薪酬',
-  lock: '本期薪酬已锁定，工资表、工资条与银行代发已归档'
+  lock: '本期薪酬已锁定，工资条已发放，可生成银行代发文件'
 }
 
 async function handleWizardAction(action, payload = {}) {
@@ -628,10 +635,6 @@ async function exportPayslips(employeeId = '') {
   payslips.actionNotice = ''
   try {
     const id = employeeId || (selfService.value ? selfEmployeeId.value : payslips.employeeId)
-    if (selfService.value && !id) {
-      payslips.actionError = '当前账号未关联员工薪资档案，无法导出工资条。'
-      return
-    }
     const file = await client.value.exportPayslips({
       period: currentPeriod.value,
       employeeId: id
@@ -916,7 +919,7 @@ onBeforeUnmount(() => {
           :period="currentPeriod"
           :periods="periods"
           :employee-id="payslips.employeeId"
-          :employee-options="directory"
+          :employee-options="employeeOptions"
           :is-self-service="selfService"
           :can-export="can(PAY_PERMISSIONS.PAYSLIP_READ)"
           :exporting="payslips.exporting"

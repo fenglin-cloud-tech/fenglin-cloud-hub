@@ -701,9 +701,25 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/pay/payslips?period=2026-12&size=50',
                            manager_token)
+    manager_payslips = payload.get('data', {}).get('items', [])
     check('工资条分页 10 条', status == 200
           and payload.get('data', {}).get('total') == 10,
           f'status={status} total={payload.get("data", {}).get("total")}')
+
+    status, payload = call('GET', f'{USER}/api/pay/payslips?period=2026-12&size=50',
+                           tenant_token)
+    self_payslips = payload.get('data', {}).get('items', [])
+    check('员工自助仅能看到本人工资条', status == 200
+          and len(self_payslips) == 1
+          and self_payslips[0].get('employeeName') == '张三',
+          f'status={status} items={self_payslips}')
+
+    others = [item for item in manager_payslips
+              if item.get('employeeName') != '张三']
+    if others:
+        status, payload = call('GET', f'{USER}/api/pay/payslips/{others[0].get("id")}',
+                               tenant_token)
+        check('员工不能查看他人工资条详情', status == 403, f'status={status} body={payload}')
 
     status, payload = call('GET',
                            f'{USER}/api/pay/payroll/batches/{pay_batch_id}/bank-file',

@@ -109,7 +109,7 @@ function bankContent(state, batch) {
 
 function listPayslips(state, period, employeeId) {
   const run = runOf(state, period)
-  const list = payslipsFor(period, run?.status || 'CALCULATED', state.employees)
+  const list = payslipsFor(period, run?.status || 'DRAFT', state.employees)
   return employeeId ? list.filter(item => item.employeeId === employeeId) : list
 }
 
@@ -310,7 +310,6 @@ export function createMockTransport(initialState = createMockState()) {
           if (run.status === 'LOCKED') {
             fail('已锁定的薪酬批次不可重复校验', 409)
           }
-          run.status = 'VALIDATED'
           return { run, checks: CHECKS, checkedAt: nowText() }
         }
         if (action === 'calculate') {
@@ -320,15 +319,18 @@ export function createMockTransport(initialState = createMockState()) {
           state.rows[run.period] = rowsFor(run.period, periodFactor(run.period), state.employees)
           const totals = totalsOf(state.rows[run.period])
           Object.assign(run, totals, {
-            status: 'CALCULATED',
             calculatedAt: nowText(),
             headcount: totals.headcount
           })
           return { run, rows: state.rows[run.period], totals }
         }
         if (action === 'submit') {
-          if (!['CALCULATED', 'VALIDATED'].includes(run.status)) {
+          if (run.status !== 'DRAFT') {
             fail('请先完成试算再提交审批', 409)
+          }
+          const runRows = state.rows[run.period] || []
+          if (!runRows.length) {
+            fail('工资表为空，请先执行薪酬试算', 409)
           }
           run.status = 'PENDING_APPROVAL'
           run.comment = body.comment || run.comment
@@ -429,7 +431,7 @@ export function createMockTransport(initialState = createMockState()) {
           accountCount: rows.filter(item => item.accountStatus === 'VALID').length,
           totalAmount: Number(totalsOf(rows).net.toFixed(2)),
           status: 'GENERATED',
-          fileName: `代发工资_${period.replace('-', '')}_招商银行.xls`,
+          fileName: `代发工资-${period}.csv`,
           createdAt: nowText(),
           operator: body.operator || '林知夏'
         }

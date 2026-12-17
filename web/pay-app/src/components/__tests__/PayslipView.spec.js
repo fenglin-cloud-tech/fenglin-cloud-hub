@@ -15,7 +15,7 @@ const selected = {
   employeeName: '陈亦然',
   department: '平台研发部',
   position: '高级前端工程师',
-  status: 'SENT',
+  status: 'ISSUED',
   sentAt: '2026-12-09T09:00:00',
   gross: 40300,
   net: 28338.15,

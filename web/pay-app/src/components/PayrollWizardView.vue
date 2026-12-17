@@ -30,22 +30,21 @@ const status = computed(() => props.run?.status || 'DRAFT')
 const statusMeta = computed(() => PAYROLL_STATUS_MAP[status.value] || PAYROLL_STATUS_MAP.DRAFT)
 const periodMeta = computed(() => props.periods.find(item => item.period === props.period) || null)
 const locked = computed(() => status.value === 'LOCKED')
+const hasRows = computed(() => props.rows.length > 0)
 
+// 与后端状态机一致：DRAFT（试算前/试算后）→ PENDING_APPROVAL → APPROVED → LOCKED
 const stepIndex = computed(() => {
   switch (status.value) {
     case 'DRAFT':
-      return 1
-    case 'VALIDATED':
-      return 2
-    case 'CALCULATED':
+      return hasRows.value ? 3 : 2
     case 'PENDING_APPROVAL':
-      return 3
-    case 'APPROVED':
       return 4
-    case 'LOCKED':
+    case 'APPROVED':
       return 5
+    case 'LOCKED':
+      return 6
     default:
-      return 1
+      return 2
   }
 })
 
@@ -65,11 +64,9 @@ const warningChecks = computed(() => props.checks.filter(item => item.status !==
 const primaryAction = computed(() => {
   switch (status.value) {
     case 'DRAFT':
-      return { key: 'validate', label: '开始数据校验', permission: props.canRun }
-    case 'VALIDATED':
-      return { key: 'calculate', label: '执行薪酬试算', permission: props.canRun }
-    case 'CALCULATED':
-      return { key: 'submit', label: '提交审批', permission: props.canRun }
+      return hasRows.value
+        ? { key: 'submit', label: '提交审批', permission: props.canRun }
+        : { key: 'calculate', label: '执行薪酬试算', permission: props.canRun }
     case 'PENDING_APPROVAL':
       return { key: 'approve', label: '审批通过', permission: props.canApprove }
     case 'APPROVED':
@@ -193,7 +190,7 @@ function resetConfirm() {
                 <input v-model="comment" class="pay-input" type="text" placeholder="如：同意发放，差异已核对" />
               </label>
             </div>
-            <div v-else-if="status === 'CALCULATED'" class="pay-inline-note" style="margin-top: 4px;">
+            <div v-else-if="status === 'DRAFT' && hasRows" class="pay-inline-note" style="margin-top: 4px;">
               试算已完成。{{ warningChecks.length }} 项提示需确认，确认无误后提交薪酬负责人审批。
             </div>
             <div v-else-if="locked" class="pay-lock-note">
@@ -216,22 +213,13 @@ function resetConfirm() {
                   {{ actionLoading ? '处理中…' : primaryAction.label }}
                 </button>
                 <button
-                  v-if="status === 'CALCULATED' && canRun"
+                  v-if="status === 'DRAFT' && hasRows && canRun"
                   class="pay-btn"
                   type="button"
                   :disabled="actionLoading"
                   @click="emit('action', 'calculate')"
                 >
                   重新试算
-                </button>
-                <button
-                  v-if="status === 'VALIDATED' && canRun"
-                  class="pay-btn"
-                  type="button"
-                  :disabled="actionLoading"
-                  @click="emit('action', 'validate')"
-                >
-                  重新校验
                 </button>
                 <span v-if="!primaryAction.permission && !locked" class="pay-muted" style="font-size: 11.5px;">
                   当前角色无此步骤操作权限
@@ -301,7 +289,7 @@ function resetConfirm() {
                 </div>
               </li>
             </ol>
-            <p v-else class="pay-muted">完成「开始数据校验」后展示校验结果。</p>
+            <p v-else class="pay-muted">数据校验提示随薪资档案与试算结果实时生成。</p>
           </div>
         </section>
 

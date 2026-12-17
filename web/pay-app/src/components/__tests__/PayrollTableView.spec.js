@@ -12,7 +12,7 @@ const rows = [
   { id: 'pr_2', employeeId: 'E002', employeeNo: 'FL-2018-0007', name: '林知夏', departmentId: 'd_fin', department: '财务中心', position: '薪酬绩效主管', gross: 30500, socialPersonal: 2310, fundPersonal: 2640, tax: 3710, otherDeduction: 120, net: 21720, bankName: '中国工商银行', bankAccount: '6222021200097745', accountStatus: 'VALID' }
 ]
 
-const run = { id: 'run_2026_12', period: '2026-12', status: 'CALCULATED' }
+const run = { id: 'run_2026_12', period: '2026-12', status: 'DRAFT' }
 
 describe('工资表', () => {
   it('展示汇总、逐人应发扣款实发与合计行', () => {
@@ -34,7 +34,7 @@ describe('工资表', () => {
     expect(screen.getByText('40,300.00')).toBeInTheDocument()
     expect(screen.getByText('28,338.15')).toBeInTheDocument()
     expect(screen.getByText('合计 · 2 人')).toBeInTheDocument()
-    expect(screen.getByText('已试算')).toBeInTheDocument()
+    expect(screen.getByText('草稿')).toBeInTheDocument()
   })
 
   it('按部门筛选时向上抛出查询条件', async () => {

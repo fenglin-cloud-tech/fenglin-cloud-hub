@@ -306,7 +306,7 @@ function buildRun(period, status, rows, extra = {}) {
     approver: '',
     comment: '',
     createdAt: `${period}-02T09:10:00`,
-    calculatedAt: status === 'DRAFT' || status === 'VALIDATED' ? '' : `${period}-05T16:20:00`,
+    calculatedAt: status === 'DRAFT' ? '' : `${period}-05T16:20:00`,
     approvedAt: ['APPROVED', 'LOCKED'].includes(status) ? `${period}-08T10:05:00` : '',
     lockedAt: status === 'LOCKED' ? `${period}-09T14:30:00` : '',
     ...extra
@@ -318,7 +318,9 @@ const rows202611 = rowsFor('2026-11', 0.96)
 const rows202610 = rowsFor('2026-10', 0.94)
 
 export const PAYROLL_RUNS = [
-  buildRun('2026-12', 'CALCULATED', rows202612, { operator: '林知夏' }),
+  buildRun('2026-12', 'DRAFT', rows202612, {
+    operator: '林知夏', calculatedAt: '2026-12-05T16:20:00'
+  }),
   buildRun('2026-11', 'LOCKED', rows202611, {
     operator: '林知夏', approver: '周敏', comment: '11 月薪酬批次已审批并锁定，银行代发完成。'
   }),
@@ -354,12 +356,12 @@ export const TREND = [
 export const BANK_BATCHES = [
   {
     id: 'bb_2026_11', period: '2026-11', bank: '招商银行', accountCount: 12,
-    totalAmount: totalsOf(rows202611).net, status: 'PAID', fileName: '代发工资_202611_招商银行.xls',
+    totalAmount: totalsOf(rows202611).net, status: 'GENERATED', fileName: '代发工资-2026-11.csv',
     createdAt: '2026-11-09T14:30:00', operator: '林知夏'
   },
   {
     id: 'bb_2026_10', period: '2026-10', bank: '招商银行', accountCount: 12,
-    totalAmount: totalsOf(rows202610).net, status: 'PAID', fileName: '代发工资_202610_招商银行.xls',
+    totalAmount: totalsOf(rows202610).net, status: 'GENERATED', fileName: '代发工资-2026-10.csv',
     createdAt: '2026-10-09T15:10:00', operator: '林知夏'
   }
 ]
@@ -375,7 +377,7 @@ export function payslipOf(emp, period, runStatus) {
     employeeName: emp.name,
     department: emp.department,
     position: emp.position,
-    status: runStatus === 'LOCKED' ? 'CONFIRMED' : 'SENT',
+    status: 'ISSUED',
     sentAt: `${period}-09T09:00:00`,
     viewedAt: runStatus === 'LOCKED' ? `${period}-09T10:22:00` : '',
     gross: row.gross,
@@ -407,7 +409,7 @@ export function payslipOf(emp, period, runStatus) {
   }
 }
 
-export function payslipsFor(period, runStatus = 'CALCULATED', employees = EMPLOYEES) {
+export function payslipsFor(period, runStatus = 'DRAFT', employees = EMPLOYEES) {
   return employees.map(emp => payslipOf(emp, period, runStatus))
 }
 
