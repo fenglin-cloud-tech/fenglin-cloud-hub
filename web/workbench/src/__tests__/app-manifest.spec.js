@@ -38,6 +38,24 @@ describe('工作台应用清单接管', () => {
     expect(app.availability).toBe('READY')
   })
 
+  it('薪酬占位接管为可启动的薪酬与个税入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-pay',
+      name: '丰麟云人力·薪酬',
+      brand: '丰麟云人力',
+      domain: 'PAY',
+      description: '薪酬核算与工资发放',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云人力·薪酬与个税')
+    expect(app.entryPath).toBe('/apps/pay')
+    expect(app.subscription).toBe('SUBSCRIBED')
+    expect(app.availability).toBe('READY')
+  })
+
   it('未订阅的其他应用保持原占位状态', () => {
     const app = normalizeAppManifest({
       appId: 'fl-hcm',

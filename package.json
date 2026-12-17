@@ -9,10 +9,11 @@
     "web/hcm-app",
     "web/fin-app",
     "web/eam-app",
-    "web/grc-app"
+    "web/grc-app",
+    "web/pay-app"
   ],
   "scripts": {
-    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app",
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app && npm run build -w @fl/pay-app",
     "dev:workbench": "npm run dev -w @fl/workbench",
     "dev:admin": "npm run dev -w @fl/admin",
     "dev:expense": "npm run dev -w @fl/expense-app",
@@ -23,7 +24,9 @@
     "dev:eam": "npm run dev -w @fl/eam-app",
     "test:eam": "npm run test -w @fl/eam-app",
     "dev:grc": "npm run dev -w @fl/grc-app",
-    "test:grc": "npm run test -w @fl/grc-app"
+    "test:grc": "npm run test -w @fl/grc-app",
+    "dev:pay": "npm run dev -w @fl/pay-app",
+    "test:pay": "npm run test -w @fl/pay-app"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",

@@ -423,6 +423,17 @@ export function createSeed() {
         lastUsedAt: null
       },
       {
+        appId: 'fl-pay',
+        name: '丰麟云人力·薪酬与个税',
+        brand: '丰麟云人力',
+        domain: 'PAY',
+        description: '薪资档案、薪资项目与社保、算薪向导、工资表、工资条、个税与银行代发',
+        subscription: 'SUBSCRIBED',
+        availability: 'READY',
+        entryPath: '/apps/pay',
+        lastUsedAt: null
+      },
+      {
         appId: 'fl-bi',
         name: '丰麟云数据',
         brand: '丰麟云数据',
