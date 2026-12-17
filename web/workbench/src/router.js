@@ -8,6 +8,7 @@ import MessageCenterView from './views/MessageCenterView.vue'
 import AppCenterView from './views/AppCenterView.vue'
 import ExpenseAppView from './views/ExpenseAppView.vue'
 import HcmAppView from './views/HcmAppView.vue'
+import FinAppView from './views/FinAppView.vue'
 
 const routes = [
   { path: '/', redirect: '/workbench' },
@@ -18,7 +19,8 @@ const routes = [
   { path: '/workbench/messages', name: 'messages', component: MessageCenterView, meta: { requiresTenant: true } },
   { path: '/workbench/apps', name: 'apps', component: AppCenterView, meta: { requiresTenant: true } },
   { path: '/apps/expense', name: 'expense', component: ExpenseAppView, meta: { requiresTenant: true } },
-  { path: '/apps/hcm', name: 'hcm', component: HcmAppView, meta: { requiresTenant: true } }
+  { path: '/apps/hcm', name: 'hcm', component: HcmAppView, meta: { requiresTenant: true } },
+  { path: '/apps/fin', name: 'fin', component: FinAppView, meta: { requiresTenant: true } }
 ]
 
 export const router = createRouter({

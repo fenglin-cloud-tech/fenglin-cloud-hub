@@ -135,7 +135,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         expiresIn: 1800,
         tenantId: tenant.tenantId,
         roles: tenant.roles,
-        // 演示账号授予完整组织人事权限，应用内可切换 HR / 部门经理 / 员工自助视角
+        // 演示账号授予完整组织人事与财务会计权限，应用内可切换角色视角
         permissions: [
           'expense.report.read',
           'expense.report.submit',
@@ -144,7 +144,13 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'hcm:read',
           'hcm:employee:write',
           'hcm:org:write',
-          'hcm:employee:offboard'
+          'hcm:employee:offboard',
+          'fin:read',
+          'fin:voucher:write',
+          'fin:voucher:review',
+          'fin:voucher:post',
+          'fin:period:close',
+          'fin:report:read'
         ]
       }
     }

@@ -68,17 +68,32 @@ export function appInitial(app) {
   return name.charAt(0) || '应'
 }
 
-// 组织人事（P3）入口在工作台清单服务化之前由前端接管：
-// 后端清单仍可能返回「丰麟云人力」占位，这里统一改为「组织人事」并指向 /apps/hcm
+// 应用入口在工作台清单服务化之前由前端接管：
+// 后端清单仍可能返回「丰麟云人力」「丰麟云财务」占位，这里统一为带业务域的全称并指向微应用路由
+const APP_MANIFEST_OVERRIDES = {
+  'fl-hcm': {
+    name: '丰麟云人力·组织人事',
+    description: '组织架构、编制、员工花名册、入转调离与通讯录',
+    entryPath: '/apps/hcm'
+  },
+  'fl-fin': {
+    name: '丰麟云财务·财务会计',
+    description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
+    entryPath: '/apps/fin'
+  }
+}
+
 export function normalizeAppManifest(app) {
-  if (!app || app.appId !== 'fl-hcm' || app.subscription !== 'SUBSCRIBED') {
+  if (!app || app.subscription !== 'SUBSCRIBED') {
+    return app
+  }
+  const override = APP_MANIFEST_OVERRIDES[app.appId]
+  if (!override) {
     return app
   }
   return {
     ...app,
-    name: '丰麟云人力·组织人事',
-    description: '组织架构、编制、员工花名册、入转调离与通讯录',
-    availability: 'READY',
-    entryPath: '/apps/hcm'
+    ...override,
+    availability: 'READY'
   }
 }
