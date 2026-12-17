@@ -8,7 +8,7 @@ import AppShell from '../components/AppShell.vue'
 import StatusState from '../components/StatusState.vue'
 import AppTile from '../components/AppTile.vue'
 import { formatRelative } from '../format'
-import { normalizeAppManifest } from '../constants'
+import { normalizeAppManifest, expandAppEntries } from '../constants'
 
 const router = useRouter()
 
@@ -39,7 +39,7 @@ async function load() {
   error.value = ''
   try {
     const data = await api.apps(session.token, { keyword: keyword.value })
-    subscribed.value = (data.subscribed || []).map(normalizeAppManifest)
+    subscribed.value = expandAppEntries((data.subscribed || []).map(normalizeAppManifest))
     available.value = (data.available || []).map(normalizeAppManifest)
     recent.value = keyword.value ? [] : (data.recent || []).map(normalizeAppManifest)
   } catch (e) {
@@ -154,7 +154,7 @@ onMounted(load)
       <section v-if="subscribed.length" class="app-section">
         <div class="section-head">
           <h2>已订阅应用</h2>
-          <span class="muted">费用报销、组织人事与财务会计已可启动，其余应用按产品矩阵逐步上线</span>
+          <span class="muted">费用报销、组织人事、考勤与排班与财务会计已可启动，其余应用按产品矩阵逐步上线</span>
         </div>
         <div class="app-grid">
           <AppTile

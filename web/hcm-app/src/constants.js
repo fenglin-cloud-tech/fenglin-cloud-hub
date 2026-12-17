@@ -22,11 +22,13 @@ export const OFFBOARD_TYPES = ['主动离职', '协商解除', '辞退', '退休
 export const TABS = [
   { key: 'org', label: '组织架构' },
   { key: 'roster', label: '员工花名册' },
+  { key: 'attendance', label: '考勤与排班' },
   { key: 'directory', label: '通讯录' }
 ]
 
 export const SELF_TABS = [
   { key: 'me', label: '我的信息' },
+  { key: 'attendance', label: '考勤与排班' },
   { key: 'org', label: '组织架构' },
   { key: 'directory', label: '通讯录' }
 ]
@@ -50,21 +52,31 @@ export const PERSONAS = [
     key: 'hr',
     label: 'HR 管理员',
     roles: ['HR_ADMIN'],
-    permissions: ['hcm:read', 'hcm:employee:write', 'hcm:org:write', 'hcm:employee:offboard'],
+    permissions: [
+      'hcm:read',
+      'hcm:employee:write',
+      'hcm:org:write',
+      'hcm:employee:offboard',
+      'att:read',
+      'att:clock',
+      'att:schedule:write',
+      'att:leave:approve',
+      'att:summary:close'
+    ],
     scopeDepartmentId: ''
   },
   {
     key: 'manager',
     label: '部门经理',
     roles: ['DEPT_MANAGER'],
-    permissions: ['hcm:read', 'hcm:employee:write'],
+    permissions: ['hcm:read', 'hcm:employee:write', 'att:read', 'att:clock', 'att:leave:approve'],
     scopeDepartmentId: 'd_rd_platform'
   },
   {
     key: 'self',
     label: '员工自助',
     roles: ['EMPLOYEE'],
-    permissions: ['hcm:read'],
+    permissions: ['hcm:read', 'att:read', 'att:clock'],
     scopeDepartmentId: 'd_rd_platform'
   }
 ]

@@ -1,4 +1,5 @@
 import { createMockTransport } from './mock/transport'
+import { createAttendanceMockTransport } from './attendance/mock'
 import {
   toDepartmentRequest,
   toDepartmentUpdate,
@@ -85,10 +86,14 @@ function unwrap(payload) {
   return payload
 }
 
-export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnabled(), transport } = {}) {
+export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnabled(), transport, attendanceTransport } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
+  const attendanceMock = mock ? (attendanceTransport || createAttendanceMockTransport()) : null
 
   async function request(path, { method = 'GET', body } = {}) {
+    if (attendanceMock && attendanceMock.handles(path)) {
+      return attendanceMock.handle(path, { method, body })
+    }
     if (mockTransport) {
       return mockTransport.handle(path, { method, body })
     }
@@ -120,10 +125,49 @@ export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnable
     return unwrap(payload)
   }
 
+  // 考勤与排班：mock 与真实接口共用同一组路径，响应结构由后端契约约束
+  const attendance = {
+    attendanceMeta: () => request('/api/hcm/attendance/meta'),
+    attendanceToday: () => request('/api/hcm/attendance/today'),
+    clockAttendance: body => request('/api/hcm/attendance/clock', { method: 'POST', body }),
+    attendanceRecords: (params = {}) => request(withQuery('/api/hcm/attendance/records', params)),
+    attendanceCalendar: (params = {}) => request(withQuery('/api/hcm/attendance/calendar', params)),
+    attendanceShifts: () => request('/api/hcm/attendance/shifts'),
+    createAttendanceShift: body => request('/api/hcm/attendance/shifts', { method: 'POST', body }),
+    updateAttendanceShift: (id, body) =>
+      request(`/api/hcm/attendance/shifts/${id}`, { method: 'PUT', body }),
+    attendanceSchedules: (params = {}) => request(withQuery('/api/hcm/attendance/schedules', params)),
+    createAttendanceSchedule: body =>
+      request('/api/hcm/attendance/schedules', { method: 'POST', body }),
+    attendanceLeaves: (params = {}) => request(withQuery('/api/hcm/attendance/leaves', params)),
+    createAttendanceLeave: body => request('/api/hcm/attendance/leaves', { method: 'POST', body }),
+    approveAttendanceLeave: (id, body = {}) =>
+      request(`/api/hcm/attendance/leaves/${id}/approve`, { method: 'POST', body }),
+    rejectAttendanceLeave: (id, body = {}) =>
+      request(`/api/hcm/attendance/leaves/${id}/reject`, { method: 'POST', body }),
+    attendanceOvertimes: (params = {}) => request(withQuery('/api/hcm/attendance/overtimes', params)),
+    createAttendanceOvertime: body =>
+      request('/api/hcm/attendance/overtimes', { method: 'POST', body }),
+    approveAttendanceOvertime: (id, body = {}) =>
+      request(`/api/hcm/attendance/overtimes/${id}/approve`, { method: 'POST', body }),
+    rejectAttendanceOvertime: (id, body = {}) =>
+      request(`/api/hcm/attendance/overtimes/${id}/reject`, { method: 'POST', body }),
+    attendanceExceptions: (params = {}) => request(withQuery('/api/hcm/attendance/exceptions', params)),
+    appealAttendanceException: (id, body) =>
+      request(`/api/hcm/attendance/exceptions/${id}/appeal`, { method: 'POST', body }),
+    resolveAttendanceException: (id, body) =>
+      request(`/api/hcm/attendance/exceptions/${id}/resolve`, { method: 'POST', body }),
+    attendanceSummary: (params = {}) => request(withQuery('/api/hcm/attendance/summary', params)),
+    closeAttendanceSummary: (month, body = {}) =>
+      request(`/api/hcm/attendance/summary/${month}/close`, { method: 'POST', body }),
+    attendanceTeam: (params = {}) => request(withQuery('/api/hcm/attendance/team', params))
+  }
+
   // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段
   if (mockTransport) {
     return {
       mock: true,
+      ...attendance,
       orgTree: () => request('/api/hcm/org/tree'),
       departments: (params = {}) => request(withQuery('/api/hcm/departments', params)),
       createDepartment: body => request('/api/hcm/departments', { method: 'POST', body }),
@@ -145,6 +189,7 @@ export function createApi({ token, tenantId, apiBase = BASE, mock = isMockEnable
 
   return {
     mock: false,
+    ...attendance,
     orgTree: async () => {
       const [tree, headcounts] = await Promise.all([
         request('/api/hcm/org/tree'),
