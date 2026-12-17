@@ -66,13 +66,15 @@ class WorkbenchAppTest {
 
     @Test
     @Order(4)
-    void launchRejectsUnsubscribedOrPlannedApps() throws Exception {
+    void launchRejectsUnsubscribedAppAndOpensHcmEntry() throws Exception {
         mockMvc.perform(as(post("/api/workbench/apps/fl-asset/launch"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FL100403"));
 
         mockMvc.perform(as(post("/api/workbench/apps/fl-hcm/launch"), "tnt_demo", "workbench:read"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appId").value("fl-hcm"))
+                .andExpect(jsonPath("$.data.entryPath").value("/apps/hcm"));
     }
 
     @Test

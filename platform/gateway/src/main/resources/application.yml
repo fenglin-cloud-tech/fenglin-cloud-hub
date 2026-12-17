@@ -41,6 +41,10 @@ spring:
           uri: ${FL_WORKBENCH_URI:http://localhost:8086}
           predicates:
             - Path=/api/workbench/**
+        - id: hcm
+          uri: ${FL_HCM_URI:http://localhost:8087}
+          predicates:
+            - Path=/api/hcm/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

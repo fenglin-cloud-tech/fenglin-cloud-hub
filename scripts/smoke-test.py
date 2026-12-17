@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """丰麟云枢 P1 冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 消息已读 → 应用中心 → 费用域 → 审计 → 管理端隔离。"""
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -10,6 +11,7 @@ import uuid
 USER = 'http://localhost:8080'
 ADMIN = 'http://localhost:8090'
 WORKBENCH = 'http://localhost:8086'
+HCM_HEALTH = os.environ.get('FL_HCM_HEALTH_URL', 'http://localhost:8087')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -69,9 +71,12 @@ def poll(description, fn, timeout=15):
 
 def main():
     print('== 健康检查 ==')
-    for port in (8080, 8081, 8082, 8083, 8084, 8085, 8086, 8090):
-        status, _ = call('GET', f'http://localhost:{port}/actuator/health')
-        check(f'服务 {port} 健康', status == 200)
+    health_urls = [f'http://localhost:{port}'
+                   for port in (8080, 8081, 8082, 8083, 8084, 8085, 8086, 8090)]
+    health_urls.append(HCM_HEALTH)
+    for base in health_urls:
+        status, _ = call('GET', f'{base}/actuator/health')
+        check(f'服务 {base} 健康', status == 200)
 
     print('== 用户端主链 ==')
     zhangsan = login('zhangsan', 'User@12345')
@@ -272,6 +277,112 @@ def main():
     check('重复事件只生成一条待办', status == 200
           and payload.get('data', {}).get('total') == 1,
           f'status={status} total={payload.get("data", {}).get("total")}')
+
+    print('== 组织人事（HCM）主链 ==')
+    status, payload = call('GET', f'{USER}/api/hcm/org/tree', manager_token)
+    tree = payload.get('data', {})
+    check('组织架构树', status == 200 and tree.get('departmentCount', 0) >= 3
+          and tree.get('employeeCount', 0) >= 10,
+          f'status={status} tree={tree}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/employees', manager_token)
+    roster = payload.get('data', {})
+    check('员工花名册分页', status == 200 and roster.get('total', 0) >= 10
+          and len(roster.get('items', [])) >= 10,
+          f'status={status} total={roster.get("total")}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/employees?status=PROBATION', manager_token)
+    check('按状态筛选试用期员工', status == 200
+          and payload.get('data', {}).get('total', 0) >= 1,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/directory', manager_token)
+    check('通讯录按租户返回', status == 200
+          and payload.get('data', {}).get('total', 0) >= 10,
+          f'status={status} total={payload.get("data", {}).get("total")}')
+
+    employee_no = 'EMP-SMOKE-' + uuid.uuid4().hex[:6].upper()
+    username_seed = 'smoke' + uuid.uuid4().hex[:6]
+    status, payload = call('POST', f'{USER}/api/hcm/employees', manager_token, {
+        'employeeNo': employee_no,
+        'name': '冒烟员工',
+        'gender': 'FEMALE',
+        'mobile': '13800007777',
+        'email': f'{username_seed}@fenglin.demo',
+        'departmentId': 'dept_demo_hr',
+        'positionId': 'pos_demo_hrbp',
+        'managerId': 'emp_demo_003',
+        'employmentType': 'FULL_TIME',
+        'hireDate': '2026-12-18',
+        'probationMonths': 3,
+        'username': username_seed,
+    })
+    created = payload.get('data', {}).get('employee', {})
+    check('入职并开通 IAM 账号', status == 200 and created.get('status') == 'PROBATION'
+          and created.get('iamAccount', {}).get('username'),
+          f'status={status} employee={created}')
+    employee_id = created.get('id')
+    iam_username = created.get('iamAccount', {}).get('username')
+
+    status, payload = call('GET', f'{USER}/api/users', manager_token)
+    iam_users = {item['username']: item for item in payload.get('data', [])}
+    check('IAM 账号绑定员工且待激活',
+          status == 200 and iam_users.get(iam_username, {}).get('status') == 'PENDING',
+          f'status={status} user={iam_users.get(iam_username)}')
+
+    status, payload = call('POST', f'{USER}/api/hcm/employees/{employee_id}/regularize',
+                           manager_token, {'effectiveDate': '2027-03-18', 'remark': '冒烟转正'})
+    check('办理转正', status == 200
+          and payload.get('data', {}).get('employee', {}).get('status') == 'ACTIVE',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/hcm/employees/{employee_id}/transfer',
+                           manager_token, {
+                               'departmentId': 'dept_demo_fin',
+                               'positionId': 'pos_demo_finance',
+                               'managerId': 'emp_demo_008',
+                               'effectiveDate': '2027-04-01',
+                               'remark': '冒烟调岗',
+                           })
+    check('办理调岗', status == 200
+          and payload.get('data', {}).get('employee', {}).get('department', {}).get('id')
+          == 'dept_demo_fin',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/employees/{employee_id}/timeline', manager_token)
+    check('员工异动时间线', status == 200
+          and len(payload.get('data', {}).get('items', [])) >= 3,
+          f'status={status} timeline={payload.get("data")}')
+
+    status, payload = call('POST', f'{USER}/api/hcm/employees/{employee_id}/offboard',
+                           manager_token, {'leaveDate': '2027-06-30', 'reason': '冒烟测试离职'})
+    check('办理离职并停用账号', status == 200
+          and payload.get('data', {}).get('employee', {}).get('status') == 'LEFT'
+          and payload.get('data', {}).get('employee', {}).get('iamAccount', {}).get('status')
+          == 'DISABLED',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/users', manager_token)
+    iam_users = {item['username']: item for item in payload.get('data', [])}
+    check('离职后 IAM 账号已停用',
+          status == 200 and iam_users.get(iam_username, {}).get('status') == 'DISABLED',
+          f'status={status} user={iam_users.get(iam_username)}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/employees', tenant_token)
+    check('员工自助仅见本人档案', status == 200
+          and payload.get('data', {}).get('total') == 1
+          and payload['data']['items'][0]['id'] == 'emp_demo_001',
+          f'status={status} data={payload.get("data")}')
+
+    status, _ = call('POST', f'{USER}/api/hcm/employees/emp_demo_001/offboard', tenant_token,
+                     {'reason': '员工无权办理离职'})
+    check('员工无离职权限返回 403', status == 403, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/hcm/employees', second['token'])
+    check('跨租户员工档案隔离', status == 200
+          and payload.get('data', {}).get('total') == 1
+          and payload['data']['items'][0]['id'] == 'emp_second_001',
+          f'status={status} data={payload.get("data")}')
 
     print('== 管理端与用户端分离 ==')
     status, _ = call('GET', f'{USER}/api/admin/tenants', zhangsan['token'])
