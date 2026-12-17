@@ -1,0 +1,1340 @@
+openapi: 3.0.3
+info:
+  title: 丰麟云枢 · 丰麟云财务·财务会计（FL-FIN-03）API
+  version: 0.1.0
+  description: |
+    财务会计 P0 接口：科目表、币种与汇率、会计期间、核算维度、期初余额、
+    凭证（录入/提交/审核/记账/红冲）、期末结转关账与财务报表。
+
+    统一约定：
+    - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
+      域内按 `@RequirePermission` 二次校验（纵深防御）。
+    - 响应体统一为 `{ code, message, requestId, data }`；成功时 `code=OK`。
+    - 金额为 DECIMAL(20,4)，JSON 中为数字；会计期间以 `YYYY-MM` 表示。
+    - 制单、审核、记账三权分离：同一凭证的 `createdBy`、`reviewedBy`、`postedBy`
+      必须为三个不同用户，否则返回 403。
+    - 关账后禁止在已关账期间录入或记账；跨期费用按期间规则落入之后最早的开放期间，
+      并在凭证 `crossPeriod=true` 与 `memo` 中标记。
+    - 权限点：`fin:read`、`fin:voucher:write`、`fin:voucher:review`、`fin:voucher:post`、
+      `fin:period:close`、`fin:report:read`。
+servers:
+  - url: http://localhost:8080
+    description: 本地用户端网关
+tags:
+  - name: 科目
+  - name: 期间
+  - name: 凭证
+  - name: 报表
+  - name: 基础资料
+  - name: 元数据
+
+paths:
+  /api/fin/accounts/tree:
+    get:
+      tags: [科目]
+      summary: 科目树
+      description: 返回按父子层级组织的会计科目树；默认只返回启用科目。
+      operationId: getAccountTree
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按科目编码或名称模糊匹配
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/AccountType' }
+        - name: includeDisabled
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: 科目树
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountTree' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/fin/accounts:
+    get:
+      tags: [科目]
+      summary: 科目列表
+      operationId: listAccounts
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/AccountType' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, DISABLED] }
+      responses:
+        '200':
+          description: 科目列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Account' }
+    post:
+      tags: [科目]
+      summary: 新增科目
+      description: 科目编码为 4 位或 6 位数字，同一租户内唯一；未指定类型与余额方向时继承父科目。
+      operationId: createAccount
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAccountRequest' }
+      responses:
+        '200':
+          description: 新增后的科目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    put:
+      tags: [科目]
+      summary: 修改科目（请求体携带 id）
+      operationId: updateAccount
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountRequest' }
+      responses:
+        '200':
+          description: 修改后的科目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/accounts/{accountId}:
+    put:
+      tags: [科目]
+      summary: 修改科目（路径携带 id）
+      operationId: updateAccountById
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountRequest' }
+      responses:
+        '200':
+          description: 修改后的科目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Account' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/periods:
+    get:
+      tags: [期间]
+      summary: 会计期间列表
+      operationId: listPeriods
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: 期间列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Period' }
+
+  /api/fin/periods/{periodId}/close:
+    post:
+      tags: [期间]
+      summary: 月结关账
+      description: |
+        关账前置校验：本期不存在未记账（DRAFT/SUBMITTED/REVIEWED）凭证，且全账套借贷平衡。
+        关账时自动结转本期损益至本年利润（4103），生成一张已记账的 `PERIOD_CLOSE` 凭证，
+        并发布 `fl.fin.period.closed.v1` 事件。关账后该期间禁止录入与记账。
+      operationId: closePeriod
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:period:close
+      parameters:
+        - name: periodId
+          in: path
+          required: true
+          schema: { type: string, example: tnt_demo_p_2026-12 }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeriodCloseRequest' }
+      responses:
+        '200':
+          description: 关账结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PeriodCloseResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/fin/vouchers:
+    get:
+      tags: [凭证]
+      summary: 凭证分页列表
+      operationId: listVouchers
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/VoucherStatus' }
+        - name: periodId
+          in: query
+          schema: { type: string }
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: source
+          in: query
+          schema: { $ref: '#/components/schemas/VoucherSource' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按凭证号、摘要或来源单号模糊匹配
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 凭证分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/VoucherPage' }
+    post:
+      tags: [凭证]
+      summary: 手工录入凭证
+      description: 借贷必须平衡且金额大于 0；只能使用启用状态的末级科目；科目要求的辅助核算维度必须填写。
+      operationId: createVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVoucherRequest' }
+      responses:
+        '200':
+          description: 新建凭证（草稿）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    put:
+      tags: [凭证]
+      summary: 修改凭证（请求体携带 id，仅草稿）
+      operationId: updateVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVoucherRequest' }
+      responses:
+        '200':
+          description: 修改后的凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/vouchers/{voucherId}:
+    get:
+      tags: [凭证]
+      summary: 凭证详情
+      operationId: getVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      responses:
+        '200':
+          description: 凭证详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [凭证]
+      summary: 修改凭证（路径携带 id，仅草稿）
+      operationId: updateVoucherById
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVoucherRequest' }
+      responses:
+        '200':
+          description: 修改后的凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/vouchers/{voucherId}/submit:
+    post:
+      tags: [凭证]
+      summary: 提交审核
+      description: 草稿 → 待审核（SUBMITTED）；提交时再次校验借贷平衡与期间开放状态。
+      operationId: submitVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      responses:
+        '200':
+          description: 提交后的凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/vouchers/{voucherId}/review:
+    post:
+      tags: [凭证]
+      summary: 审核凭证
+      description: 待审核 → 已审核（REVIEWED）；审核人不得为制单人，否则返回 403。
+      operationId: reviewVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:review
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 审核后的凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/vouchers/{voucherId}/post:
+    post:
+      tags: [凭证]
+      summary: 记账
+      description: 已审核 → 已记账（POSTED）；记账人不得为制单人或审核人；期间必须开放。记账后发布 `fl.fin.voucher.posted.v1`。
+      operationId: postVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:post
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 记账后的凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/vouchers/{voucherId}/reverse:
+    post:
+      tags: [凭证]
+      summary: 红冲
+      description: |
+        对已记账凭证生成同科目、负数金额的红字凭证并直接记账，原凭证状态置为 REVERSED。
+        红字凭证记入当前开放期间；原期间已关账时按跨期规则处理。红字凭证不允许再次红冲。
+      operationId: reverseVoucher
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:post
+      parameters:
+        - $ref: '#/components/parameters/VoucherId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 红字凭证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/reports/balance-sheet:
+    get:
+      tags: [报表]
+      summary: 资产负债表
+      description: 按期间取累计发生额与期初余额计算；`balanced` 表示资产 = 负债 + 所有者权益（含未结转损益）。
+      operationId: getBalanceSheet
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:report:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/PeriodQuery'
+      responses:
+        '200':
+          description: 资产负债表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BalanceSheet' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/reports/profit-loss:
+    get:
+      tags: [报表]
+      summary: 利润表
+      description: 返回本期数与本年累计数；结账凭证（PERIOD_CLOSE）不参与利润表发生额，关账后仍可查看本期经营结果。
+      operationId: getProfitLoss
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:report:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/PeriodQuery'
+      responses:
+        '200':
+          description: 利润表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ProfitLoss' }
+
+  /api/fin/reports/cash-flow:
+    get:
+      tags: [报表]
+      summary: 现金流量表（直接法简版）
+      description: 以库存现金、银行存款、其他货币资金的发生额归集；按对方科目区分经营/投资/筹资活动，`reconciled` 表示期末现金勾稽一致。
+      operationId: getCashFlow
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:report:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/PeriodQuery'
+      responses:
+        '200':
+          description: 现金流量表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CashFlow' }
+
+  /api/fin/reports/ledger:
+    get:
+      tags: [报表]
+      summary: 科目余额表与明细账
+      description: 返回科目余额表（期初/本期发生/期末）与合计；传入 `accountId` 时同时返回该科目的明细账与逐笔余额。`balanced` 即试算平衡结果。
+      operationId: getLedger
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:report:read
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/PeriodQuery'
+        - name: accountId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 科目余额表与明细账
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Ledger' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/meta/options:
+    get:
+      tags: [元数据]
+      summary: 表单选项
+      description: 返回科目类型、余额方向、辅助核算维度、凭证状态/来源、币种、核算维度值、会计期间与费用类别科目映射。
+      operationId: getMetaOptions
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      responses:
+        '200':
+          description: 选项集合
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MetaOptions' }
+
+  /api/fin/currencies:
+    get:
+      tags: [基础资料]
+      summary: 币种列表
+      operationId: listCurrencies
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      responses:
+        '200':
+          description: 币种列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Currency' }
+
+  /api/fin/exchange-rates:
+    get:
+      tags: [基础资料]
+      summary: 汇率列表
+      operationId: listExchangeRates
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: fromCurrency
+          in: query
+          schema: { type: string, example: USD }
+      responses:
+        '200':
+          description: 汇率列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ExchangeRate' }
+    post:
+      tags: [基础资料]
+      summary: 维护汇率
+      description: 同一原币/目标币/日期已存在时更新汇率。
+      operationId: upsertExchangeRate
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExchangeRateRequest' }
+      responses:
+        '200':
+          description: 汇率
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ExchangeRate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/fin/dimensions:
+    get:
+      tags: [基础资料]
+      summary: 核算维度值
+      operationId: listDimensions
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/DimensionType' }
+      responses:
+        '200':
+          description: 维度值列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Dimension' }
+
+  /api/fin/opening-balances:
+    get:
+      tags: [基础资料]
+      summary: 期初余额
+      operationId: listOpeningBalances
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:read
+      parameters:
+        - name: fiscalYear
+          in: query
+          schema: { type: integer, default: 2026 }
+      responses:
+        '200':
+          description: 期初余额
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OpeningBalancePage' }
+    put:
+      tags: [基础资料]
+      summary: 维护期初余额
+      description: 按科目覆盖维护；提交后整体借贷必须平衡，否则返回 422 并回滚。
+      operationId: upsertOpeningBalances
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:voucher:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpeningBalanceUpsertRequest' }
+      responses:
+        '200':
+          description: 维护后的期初余额
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OpeningBalancePage' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    VoucherId:
+      name: voucherId
+      in: path
+      required: true
+      schema: { type: string }
+    PeriodId:
+      name: periodId
+      in: query
+      schema: { type: string, example: tnt_demo_p_2026-12 }
+      description: 会计期间 ID；与 period 二选一，缺省取当前开放期间
+    PeriodQuery:
+      name: period
+      in: query
+      schema: { type: string, example: '2026-12' }
+      description: 会计期间 YYYY-MM
+
+  responses:
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: 无权限或违反三权分离
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: 资源不存在或不属于当前租户
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    BadRequest:
+      description: 参数非法（含借贷不平衡）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: 状态冲突（重复处理、已关账、未记账凭证阻断关账等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unprocessable:
+      description: 业务前置条件不满足（科目停用/非末级、期间已关账、辅助核算缺失等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: OK }
+        message: { type: string, example: success }
+        requestId: { type: string, format: uuid }
+        data: { nullable: true }
+    ErrorEnvelope:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: FL100422 }
+        message: { type: string, example: 会计期间 2026-12 已关账，禁止录入或记账 }
+        requestId: { type: string, format: uuid }
+        data: { nullable: true }
+
+    AccountType:
+      type: string
+      enum: [ASSET, LIABILITY, EQUITY, COST, REVENUE, EXPENSE]
+    BalanceDirection:
+      type: string
+      enum: [DEBIT, CREDIT]
+    DimensionType:
+      type: string
+      enum: [LEGAL_ENTITY, DEPARTMENT, COST_CENTER, PROJECT]
+    VoucherStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, REVIEWED, POSTED, REVERSED]
+    VoucherSource:
+      type: string
+      enum: [MANUAL, EXPENSE, PERIOD_CLOSE]
+
+    Option:
+      type: object
+      required: [code, label]
+      properties:
+        code: { type: string }
+        label: { type: string }
+
+    Account:
+      type: object
+      required: [id, code, name, level, accountType, balanceDirection, leaf, status]
+      properties:
+        id: { type: string }
+        code: { type: string, example: '660201' }
+        name: { type: string, example: 差旅费 }
+        parentId: { type: string, nullable: true }
+        parentName: { type: string, nullable: true }
+        level: { type: integer, example: 2 }
+        accountType: { $ref: '#/components/schemas/AccountType' }
+        accountTypeLabel: { type: string, example: 费用 }
+        balanceDirection: { $ref: '#/components/schemas/BalanceDirection' }
+        auxiliaryDimensions:
+          type: array
+          items: { $ref: '#/components/schemas/DimensionType' }
+        leaf: { type: boolean }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        sortOrder: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    AccountNode:
+      allOf:
+        - $ref: '#/components/schemas/Account'
+        - type: object
+          properties:
+            children:
+              type: array
+              items: { $ref: '#/components/schemas/AccountNode' }
+
+    AccountTree:
+      type: object
+      required: [tenantId, items, accountCount, leafCount, maxLevel]
+      properties:
+        tenantId: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccountNode' }
+        accountCount: { type: integer }
+        leafCount: { type: integer }
+        maxLevel: { type: integer }
+
+    CreateAccountRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: '660208' }
+        name: { type: string, example: 培训费 }
+        parentId: { type: string, nullable: true }
+        accountType: { $ref: '#/components/schemas/AccountType' }
+        balanceDirection: { $ref: '#/components/schemas/BalanceDirection' }
+        auxiliaryDimensions:
+          type: array
+          items: { $ref: '#/components/schemas/DimensionType' }
+        sortOrder: { type: integer }
+
+    UpdateAccountRequest:
+      type: object
+      properties:
+        id: { type: string, description: 使用 PUT /api/fin/accounts 时必填 }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        auxiliaryDimensions:
+          type: array
+          items: { $ref: '#/components/schemas/DimensionType' }
+        sortOrder: { type: integer }
+
+    Currency:
+      type: object
+      properties:
+        code: { type: string, example: CNY }
+        name: { type: string, example: 人民币 }
+        symbol: { type: string, example: ¥ }
+        decimalPlaces: { type: integer, example: 2 }
+        baseCurrency: { type: boolean }
+        status: { type: string, example: ACTIVE }
+
+    ExchangeRate:
+      type: object
+      properties:
+        id: { type: string }
+        fromCurrency: { type: string }
+        toCurrency: { type: string }
+        rateDate: { type: string, format: date }
+        rate: { type: number, format: double, example: 7.1 }
+
+    ExchangeRateRequest:
+      type: object
+      required: [fromCurrency, toCurrency, rateDate, rate]
+      properties:
+        fromCurrency: { type: string, example: USD }
+        toCurrency: { type: string, example: CNY }
+        rateDate: { type: string, format: date, example: '2026-12-01' }
+        rate: { type: number, format: double, example: 7.1 }
+
+    Period:
+      type: object
+      properties:
+        id: { type: string }
+        year: { type: integer, example: 2026 }
+        month: { type: integer, example: 12 }
+        periodNo: { type: string, example: '2026-12' }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        status: { type: string, enum: [OPEN, CLOSED] }
+        closedAt: { type: string, format: date-time, nullable: true }
+        closedBy: { type: string, nullable: true }
+
+    Dimension:
+      type: object
+      properties:
+        id: { type: string }
+        type: { $ref: '#/components/schemas/DimensionType' }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string }
+
+    OpeningBalance:
+      type: object
+      properties:
+        accountId: { type: string }
+        accountCode: { type: string }
+        accountName: { type: string }
+        accountType: { $ref: '#/components/schemas/AccountType' }
+        balanceDirection: { $ref: '#/components/schemas/BalanceDirection' }
+        debitAmount: { type: number, example: 5000000.0 }
+        creditAmount: { type: number, example: 0.0 }
+
+    OpeningBalancePage:
+      type: object
+      properties:
+        fiscalYear: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OpeningBalance' }
+        totalDebit: { type: number }
+        totalCredit: { type: number }
+        balanced: { type: boolean }
+
+    OpeningBalanceRequest:
+      type: object
+      properties:
+        accountId: { type: string }
+        accountCode: { type: string }
+        debitAmount: { type: number }
+        creditAmount: { type: number }
+
+    OpeningBalanceUpsertRequest:
+      type: object
+      required: [items]
+      properties:
+        fiscalYear: { type: integer, default: 2026 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OpeningBalanceRequest' }
+
+    Attachment:
+      type: object
+      properties:
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        storageKey: { type: string }
+
+    AttachmentRequest:
+      type: object
+      properties:
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        storageKey: { type: string }
+
+    VoucherLineRequest:
+      type: object
+      properties:
+        accountId: { type: string }
+        accountCode: { type: string, example: '660201' }
+        summary: { type: string }
+        debitAmount: { type: number, example: 1280.5 }
+        creditAmount: { type: number, example: 0 }
+        legalEntity: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        costCenter: { type: string, nullable: true }
+        project: { type: string, nullable: true }
+
+    VoucherLine:
+      allOf:
+        - $ref: '#/components/schemas/VoucherLineRequest'
+        - type: object
+          properties:
+            id: { type: string }
+            lineNo: { type: integer }
+            accountName: { type: string }
+
+    CreateVoucherRequest:
+      type: object
+      required: [voucherDate, summary, lines]
+      properties:
+        id: { type: string, description: 由服务端生成，可忽略 }
+        voucherDate: { type: string, format: date, example: '2026-12-17' }
+        periodId: { type: string, nullable: true }
+        summary: { type: string }
+        memo: { type: string, nullable: true }
+        currency: { type: string, default: CNY }
+        attachment: { $ref: '#/components/schemas/AttachmentRequest' }
+        lines:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/VoucherLineRequest' }
+
+    UpdateVoucherRequest:
+      type: object
+      properties:
+        id: { type: string, description: 使用 PUT /api/fin/vouchers 时必填 }
+        voucherDate: { type: string, format: date }
+        periodId: { type: string }
+        summary: { type: string }
+        memo: { type: string }
+        currency: { type: string }
+        attachment: { $ref: '#/components/schemas/AttachmentRequest' }
+        lines:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/VoucherLineRequest' }
+
+    ActionRequest:
+      type: object
+      properties:
+        comment: { type: string, description: 审核/记账/红冲意见 }
+
+    Voucher:
+      type: object
+      properties:
+        id: { type: string }
+        voucherNo: { type: string, example: 记-202612-0001 }
+        voucherDate: { type: string, format: date }
+        periodId: { type: string }
+        periodNo: { type: string, example: '2026-12' }
+        status: { $ref: '#/components/schemas/VoucherStatus' }
+        source: { $ref: '#/components/schemas/VoucherSource' }
+        sourceRef: { type: string }
+        summary: { type: string }
+        memo: { type: string, nullable: true }
+        currency: { type: string }
+        totalDebit: { type: number }
+        totalCredit: { type: number }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/VoucherLine' }
+        attachment: { $ref: '#/components/schemas/Attachment' }
+        createdBy: { type: string }
+        createdByName: { type: string }
+        reviewedBy: { type: string, nullable: true }
+        reviewedByName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        postedBy: { type: string, nullable: true }
+        postedByName: { type: string, nullable: true }
+        postedAt: { type: string, format: date-time, nullable: true }
+        reversedBy: { type: string, nullable: true }
+        reversedByName: { type: string, nullable: true }
+        reversedAt: { type: string, format: date-time, nullable: true }
+        reversalOf: { type: string, nullable: true }
+        crossPeriod: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    VoucherPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Voucher' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+
+    PeriodCloseRequest:
+      type: object
+      properties:
+        comment: { type: string }
+
+    PeriodCloseResult:
+      type: object
+      properties:
+        period: { $ref: '#/components/schemas/Period' }
+        closingVoucher:
+          description: 结转损益凭证；本期无损益时为空
+          allOf:
+            - $ref: '#/components/schemas/Voucher'
+        closingGenerated: { type: boolean }
+        periodProfit: { type: number }
+        totalDebit: { type: number }
+        totalCredit: { type: number }
+
+    StatementLine:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        amount: { type: number }
+
+    StatementSection:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/StatementLine' }
+        total: { type: number }
+
+    BalanceSheet:
+      type: object
+      properties:
+        periodId: { type: string }
+        periodNo: { type: string }
+        asOfDate: { type: string, format: date }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/StatementSection' }
+        totalAssets: { type: number }
+        totalLiabilities: { type: number }
+        totalEquity: { type: number }
+        unclosedProfit: { type: number }
+        totalLiabilitiesAndEquity: { type: number }
+        balanced: { type: boolean }
+
+    ProfitLossLine:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        currentAmount: { type: number }
+        yearAmount: { type: number }
+
+    ProfitLossSection:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ProfitLossLine' }
+        currentTotal: { type: number }
+        yearTotal: { type: number }
+
+    ProfitLoss:
+      type: object
+      properties:
+        periodId: { type: string }
+        periodNo: { type: string }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/ProfitLossSection' }
+        currentRevenue: { type: number }
+        currentCost: { type: number }
+        currentExpense: { type: number }
+        currentProfit: { type: number }
+        yearRevenue: { type: number }
+        yearCost: { type: number }
+        yearExpense: { type: number }
+        yearProfit: { type: number }
+
+    CashFlowItem:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        amount: { type: number }
+
+    CashFlow:
+      type: object
+      properties:
+        periodId: { type: string }
+        periodNo: { type: string }
+        operating:
+          type: array
+          items: { $ref: '#/components/schemas/CashFlowItem' }
+        investing:
+          type: array
+          items: { $ref: '#/components/schemas/CashFlowItem' }
+        financing:
+          type: array
+          items: { $ref: '#/components/schemas/CashFlowItem' }
+        operatingNet: { type: number }
+        investingNet: { type: number }
+        financingNet: { type: number }
+        netIncrease: { type: number }
+        openingCash: { type: number }
+        closingCash: { type: number }
+        reconciled: { type: boolean }
+
+    LedgerAccountRow:
+      type: object
+      properties:
+        accountId: { type: string }
+        accountCode: { type: string }
+        accountName: { type: string }
+        accountType: { $ref: '#/components/schemas/AccountType' }
+        balanceDirection: { $ref: '#/components/schemas/BalanceDirection' }
+        openingDebit: { type: number }
+        openingCredit: { type: number }
+        periodDebit: { type: number }
+        periodCredit: { type: number }
+        closingDebit: { type: number }
+        closingCredit: { type: number }
+
+    LedgerEntry:
+      type: object
+      properties:
+        voucherId: { type: string }
+        voucherNo: { type: string }
+        voucherDate: { type: string, format: date }
+        summary: { type: string }
+        debitAmount: { type: number }
+        creditAmount: { type: number }
+        runningBalance: { type: number }
+        direction: { type: string, enum: [DEBIT, CREDIT] }
+
+    Ledger:
+      type: object
+      properties:
+        periodId: { type: string }
+        periodNo: { type: string }
+        accountId: { type: string, nullable: true }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/LedgerAccountRow' }
+        totalOpeningDebit: { type: number }
+        totalOpeningCredit: { type: number }
+        totalPeriodDebit: { type: number }
+        totalPeriodCredit: { type: number }
+        totalClosingDebit: { type: number }
+        totalClosingCredit: { type: number }
+        balanced: { type: boolean }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/LedgerEntry' }
+        entriesTotal: { type: integer }
+
+    ExpenseCategoryMapping:
+      type: object
+      properties:
+        category: { type: string, example: TRAVEL }
+        categoryLabel: { type: string, example: 差旅费 }
+        expenseAccountId: { type: string }
+        expenseAccountCode: { type: string }
+        expenseAccountName: { type: string }
+        payableAccountId: { type: string }
+        payableAccountCode: { type: string }
+        payableAccountName: { type: string }
+
+    MetaOptions:
+      type: object
+      properties:
+        accountTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        balanceDirections:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        auxiliaryDimensionTypes:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        voucherStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        voucherSources:
+          type: array
+          items: { $ref: '#/components/schemas/Option' }
+        currencies:
+          type: array
+          items: { $ref: '#/components/schemas/Currency' }
+        dimensions:
+          type: array
+          items: { $ref: '#/components/schemas/Dimension' }
+        periods:
+          type: array
+          items: { $ref: '#/components/schemas/Period' }
+        expenseCategoryMappings:
+          type: array
+          items: { $ref: '#/components/schemas/ExpenseCategoryMapping' }
+
+  x-events:
+    consumed:
+      - topic: fl.expense.report.approved
+        source: fl-biz-expense
+        description: 费用报销审批通过；自动生成“借费用科目、贷其他应付款—员工报销款”的草稿凭证
+    published:
+      - topic: fl.fin.voucher.posted.v1
+        description: 凭证记账
+      - topic: fl.fin.period.closed.v1
+        description: 会计期间关账

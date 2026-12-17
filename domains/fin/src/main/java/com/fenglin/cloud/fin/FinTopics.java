@@ -1,0 +1,18 @@
+package com.fenglin.cloud.fin;
+
+/**
+ * 财务会计领域事件 topic。
+ *
+ * <p>消费费用域实际发布的审批通过事件 {@code fl.expense.report.approved}（见
+ * fl-biz-expense 的 ExpenseEventConsumer），不另造 topic；
+ * 本域对外发布凭证记账与期间关账事件。</p>
+ */
+final class FinTopics {
+
+    static final String EXPENSE_REPORT_APPROVED = "fl.expense.report.approved";
+    static final String VOUCHER_POSTED = "fl.fin.voucher.posted.v1";
+    static final String PERIOD_CLOSED = "fl.fin.period.closed.v1";
+
+    private FinTopics() {
+    }
+}

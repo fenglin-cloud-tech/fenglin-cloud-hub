@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""丰麟云枢 P1 冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 消息已读 → 应用中心 → 费用域 → 审计 → 管理端隔离。"""
+"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 审计 → 管理端隔离。"""
 import json
 import os
 import sys
@@ -13,6 +13,7 @@ USER = 'http://localhost:8080'
 ADMIN = 'http://localhost:8090'
 WORKBENCH = 'http://localhost:8086'
 HCM_HEALTH = os.environ.get('FL_HCM_HEALTH_URL', 'http://localhost:8087')
+FIN_HEALTH = os.environ.get('FL_FIN_HEALTH_URL', 'http://localhost:8088')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -75,6 +76,7 @@ def main():
     health_urls = [f'http://localhost:{port}'
                    for port in (8080, 8081, 8082, 8083, 8084, 8085, 8086, 8090)]
     health_urls.append(HCM_HEALTH)
+    health_urls.append(FIN_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -171,6 +173,11 @@ def main():
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
           str(expense_app))
+    fin_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-fin'), {})
+    check('财务会计应用已上线并返回 /apps/fin',
+          fin_app.get('name') == '财务会计' and fin_app.get('availability') == 'READY'
+          and fin_app.get('entryPath') == '/apps/fin',
+          str(fin_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',
@@ -261,6 +268,118 @@ def main():
 
     poll('审批结果事件回流费用域', expense_report_approved)
 
+    print('== 财务会计（FL-FIN-03）主链 ==')
+    caiwu = login('caiwu', 'User@12345')
+    caiwu_tenant = switch_tenant(caiwu, 'tnt_demo')
+    accountant_token = caiwu_tenant['token']
+    check('财务会计划分制单/审核/记账权限',
+          'fin:voucher:write' in caiwu_tenant['permissions']
+          and 'fin:voucher:post' not in caiwu_tenant['permissions'],
+          str(caiwu_tenant['permissions']))
+
+    status, _ = call('GET', f'{USER}/api/fin/accounts/tree', tenant_token)
+    check('普通员工无财务会计权限返回 403', status == 403, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/fin/accounts/tree', accountant_token)
+    check('科目树含演示科目', status == 200 and payload['data']['accountCount'] >= 30
+          and payload['data']['maxLevel'] >= 2, f'status={status} tree={payload.get("data")}')
+
+    status, payload = call('POST', f'{USER}/api/fin/vouchers', accountant_token, {
+        'voucherDate': '2026-12-17', 'summary': '借贷不平校验',
+        'lines': [
+            {'accountCode': '660201', 'debitAmount': 100, 'creditAmount': 0},
+            {'accountCode': '224101', 'debitAmount': 0, 'creditAmount': 90},
+        ],
+    })
+    check('借贷不平凭证被拒绝', status == 400, f'status={status} body={payload}')
+
+    def expense_voucher_ready():
+        status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword=EXP202612010001',
+                               accountant_token)
+        items = payload.get('data', {}).get('items') or []
+        return status == 200 and len(items) == 1 and items[0]['source'] == 'EXPENSE'
+
+    poll('报销审批通过自动生成凭证', expense_voucher_ready)
+
+    status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword=EXP202612010001',
+                           accountant_token)
+    auto_voucher = (payload.get('data', {}).get('items') or [{}])[0]
+    voucher_id = auto_voucher.get('id')
+    check('自动凭证借贷与来源正确', auto_voucher.get('status') == 'DRAFT'
+          and float(auto_voucher.get('totalDebit') or 0) == 1280.5
+          and float(auto_voucher.get('totalCredit') or 0) == 1280.5
+          and auto_voucher.get('sourceRef') == 'exp_demo_001',
+          str(auto_voucher))
+
+    status, _ = call('POST', f'{USER}/api/fin/vouchers/{voucher_id}/review', accountant_token,
+                     {'comment': '制单人自审'})
+    check('制单人不能审核自己的凭证', status == 403, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/fin/vouchers/{voucher_id}/submit',
+                           accountant_token)
+    check('提交凭证审核', status == 200 and payload['data']['status'] == 'SUBMITTED',
+          f'status={status} body={payload}')
+
+    manager_fin = login('caiwuzhuguan', 'User@12345')
+    manager_fin_tenant = switch_tenant(manager_fin, 'tnt_demo')
+    manager_fin_token = manager_fin_tenant['token']
+    check('财务主管含审核与关账权限',
+          'fin:voucher:review' in manager_fin_tenant['permissions']
+          and 'fin:period:close' in manager_fin_tenant['permissions'],
+          str(manager_fin_tenant['permissions']))
+
+    status, payload = call('POST', f'{USER}/api/fin/vouchers/{voucher_id}/review',
+                           manager_fin_token, {'comment': '票据齐全'})
+    check('财务主管审核凭证', status == 200 and payload['data']['status'] == 'REVIEWED',
+          f'status={status} body={payload}')
+
+    status, _ = call('POST', f'{USER}/api/fin/vouchers/{voucher_id}/post', manager_fin_token)
+    check('审核人不能兼任记账人', status == 403, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/fin/vouchers/{voucher_id}/post', manager_token)
+    check('租户管理员记账', status == 200 and payload['data']['status'] == 'POSTED',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/fin/reports/balance-sheet?period=2026-12',
+                           manager_fin_token)
+    sheet = payload.get('data', {})
+    check('资产负债表平衡', status == 200 and sheet.get('balanced') is True
+          and float(sheet.get('totalAssets') or 0) == 9400000.0,
+          f'status={status} sheet={sheet}')
+
+    status, payload = call('GET', f'{USER}/api/fin/reports/profit-loss?period=2026-12',
+                           manager_fin_token)
+    profit = payload.get('data', {})
+    check('利润表反映本期费用', status == 200
+          and float(profit.get('yearExpense') or 0) >= 1280.5,
+          f'status={status} profit={profit}')
+
+    status, payload = call('GET', f'{USER}/api/fin/reports/ledger?period=2026-12',
+                           manager_fin_token)
+    ledger = payload.get('data', {})
+    check('科目余额表试算平衡', status == 200 and ledger.get('balanced') is True,
+          f'status={status} ledger={ledger}')
+
+    status, payload = call('GET', f'{USER}/api/fin/vouchers?keyword=EXP202612010001',
+                           manager_fin_token)
+    posted = (payload.get('data', {}).get('items') or [{}])[0]
+    check('账证一致：凭证已记账', posted.get('status') == 'POSTED'
+          and posted.get('postedBy') == 'u_tadmin', str(posted))
+
+    status, payload = call('POST', f'{USER}/api/fin/periods/tnt_demo_p_2026-11/close',
+                           manager_fin_token, {'comment': '十一月关账'})
+    check('月结关账', status == 200 and payload['data']['period']['status'] == 'CLOSED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/fin/vouchers', accountant_token, {
+        'voucherDate': '2026-11-20', 'summary': '关账后录入',
+        'lines': [
+            {'accountCode': '660201', 'debitAmount': 10, 'creditAmount': 0},
+            {'accountCode': '224101', 'debitAmount': 0, 'creditAmount': 10},
+        ],
+    })
+    check('关账后禁止录入凭证', status == 422, f'status={status} body={payload}')
+
     print('== 租户隔离 ==')
     lisi = login('lisi', 'User@12345')
     second = switch_tenant(lisi, 'tnt_second')
@@ -282,6 +401,9 @@ def main():
 
     status, _ = call('GET', f'{USER}/api/workbench/todos/td_exp_exp_demo_001', second['token'])
     check('跨租户读取待办详情返回 404', status == 404, f'status={status}')
+
+    status, _ = call('GET', f'{USER}/api/fin/vouchers', second['token'])
+    check('第二租户无财务会计权限返回 403', status == 403, f'status={status}')
 
     print('== 事件消费幂等 ==')
     event_id = 'evt_smoke_' + uuid.uuid4().hex[:12]
