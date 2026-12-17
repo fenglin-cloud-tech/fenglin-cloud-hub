@@ -42,7 +42,7 @@ const tree = [
     name: '应收账款',
     category: 'ASSET',
     direction: 'DEBIT',
-    auxiliary: ['CUSTOMER'],
+    auxiliary: ['LEGAL_ENTITY'],
     status: 'ACTIVE',
     opening: 1240000,
     debit: 318000,
@@ -66,7 +66,7 @@ describe('科目表视图', () => {
 
     expect(screen.getByText('银行存款')).toBeInTheDocument()
     expect(screen.getByText('基本存款账户')).toBeInTheDocument()
-    expect(screen.getByText('辅助 客户')).toBeInTheDocument()
+    expect(screen.getByText('辅助 法人主体')).toBeInTheDocument()
     expect(screen.getByText('2,552,310.00')).toBeInTheDocument()
     expect(screen.getByText(/科目 3 个/)).toBeInTheDocument()
   })
@@ -78,14 +78,14 @@ describe('科目表视图', () => {
     await fireEvent.update(screen.getByLabelText('搜索科目'), ' 1002 ')
     await fireEvent.update(screen.getByLabelText('科目类型筛选'), 'ASSET')
     await fireEvent.update(screen.getByLabelText('余额方向筛选'), 'DEBIT')
-    await fireEvent.update(screen.getByLabelText('辅助核算筛选'), 'CUSTOMER')
+    await fireEvent.update(screen.getByLabelText('辅助核算筛选'), 'LEGAL_ENTITY')
     await fireEvent.click(screen.getByRole('button', { name: '查询' }))
 
     expect(onSearch).toHaveBeenCalledWith({
       keyword: '1002',
       category: 'ASSET',
       direction: 'DEBIT',
-      auxiliary: 'CUSTOMER'
+      auxiliary: 'LEGAL_ENTITY'
     })
   })
 
@@ -96,7 +96,7 @@ describe('科目表视图', () => {
     await fireEvent.click(screen.getByRole('button', { name: '列表' }))
 
     const table = within(screen.getByRole('table'))
-    expect(table.getByText('客户')).toBeInTheDocument()
+    expect(table.getByText('法人主体')).toBeInTheDocument()
     expect(table.getByText('1,346,000.00')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增科目' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()

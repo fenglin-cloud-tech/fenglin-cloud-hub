@@ -60,7 +60,16 @@ public final class FinDtos {
     // ---------------------------------------------------------------- 期间
 
     public record Period(String id, int year, int month, String periodNo, String startDate,
-                         String endDate, String status, String closedAt, String closedBy) {
+                         String endDate, String status, String closedAt, String closedBy,
+                         int voucherCount, int pendingCount, int draftCount,
+                         BigDecimal debitTotal, BigDecimal creditTotal, boolean balanced) {
+
+        /** 单期间返回（关账结果、期间详情、元数据）不带统计口径，统计仅用于期间列表。 */
+        public Period(String id, int year, int month, String periodNo, String startDate,
+                      String endDate, String status, String closedAt, String closedBy) {
+            this(id, year, month, periodNo, startDate, endDate, status, closedAt, closedBy,
+                    0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, true);
+        }
     }
 
     public record PeriodCloseResult(Period period, Voucher closingVoucher,

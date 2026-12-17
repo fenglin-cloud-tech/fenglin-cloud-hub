@@ -7,17 +7,17 @@ const BASE_ACCOUNTS = [
   { code: '100201', name: '基本存款账户', category: 'ASSET', direction: 'DEBIT', opening: 1860000, debit: 742310, credit: 690000, auxiliary: [], parentCode: '1002', remark: '招商银行上海分行' },
   { code: '100202', name: '一般存款账户', category: 'ASSET', direction: 'DEBIT', opening: 640000, debit: 120000, credit: 96000, auxiliary: [], parentCode: '1002', remark: '工商银行苏州分行' },
   { code: '1012', name: '其他货币资金', category: 'ASSET', direction: 'DEBIT', opening: 85000, debit: 0, credit: 12000, auxiliary: [], remark: '银行承兑汇票保证金' },
-  { code: '1122', name: '应收账款', category: 'ASSET', direction: 'DEBIT', opening: 1240000, debit: 318000, credit: 212000, auxiliary: ['CUSTOMER'], remark: '按客户核算，含账龄分析' },
-  { code: '1123', name: '预付账款', category: 'ASSET', direction: 'DEBIT', opening: 96000, debit: 0, credit: 0, auxiliary: ['SUPPLIER'], remark: '预付供应商货款' },
-  { code: '1221', name: '其他应收款', category: 'ASSET', direction: 'DEBIT', opening: 58000, debit: 24000, credit: 6000, auxiliary: ['EMPLOYEE'], remark: '备用金与员工借款' },
+  { code: '1122', name: '应收账款', category: 'ASSET', direction: 'DEBIT', opening: 1240000, debit: 318000, credit: 212000, auxiliary: ['LEGAL_ENTITY'], remark: '按客户核算，含账龄分析' },
+  { code: '1123', name: '预付账款', category: 'ASSET', direction: 'DEBIT', opening: 96000, debit: 0, credit: 0, auxiliary: ['LEGAL_ENTITY'], remark: '预付供应商货款' },
+  { code: '1221', name: '其他应收款', category: 'ASSET', direction: 'DEBIT', opening: 58000, debit: 24000, credit: 6000, auxiliary: ['DEPARTMENT'], remark: '备用金与员工借款' },
   { code: '1403', name: '原材料', category: 'ASSET', direction: 'DEBIT', opening: 420000, debit: 88000, credit: 62000, auxiliary: [], remark: '按仓库与物料类别核算' },
   { code: '1405', name: '库存商品', category: 'ASSET', direction: 'DEBIT', opening: 780000, debit: 0, credit: 168000, auxiliary: [], remark: '产成品库存' },
   { code: '1601', name: '固定资产', category: 'ASSET', direction: 'DEBIT', opening: 3600000, debit: 0, credit: 0, auxiliary: [], remark: '房屋建筑物、设备与办公资产' },
   { code: '1602', name: '累计折旧', category: 'ASSET', direction: 'CREDIT', opening: 720000, debit: 0, credit: 34400, auxiliary: [], remark: '固定资产备抵科目' },
   { code: '1701', name: '无形资产', category: 'ASSET', direction: 'DEBIT', opening: 480000, debit: 0, credit: 0, auxiliary: [], remark: '软件著作权与土地使用权' },
   { code: '2001', name: '短期借款', category: 'LIABILITY', direction: 'CREDIT', opening: 500000, debit: 0, credit: 0, auxiliary: [], remark: '银行流动资金贷款' },
-  { code: '2202', name: '应付账款', category: 'LIABILITY', direction: 'CREDIT', opening: 620000, debit: 156800, credit: 99440, auxiliary: ['SUPPLIER'], remark: '按供应商核算' },
-  { code: '2203', name: '预收账款', category: 'LIABILITY', direction: 'CREDIT', opening: 120000, debit: 0, credit: 0, auxiliary: ['CUSTOMER'], remark: '预收客户服务款' },
+  { code: '2202', name: '应付账款', category: 'LIABILITY', direction: 'CREDIT', opening: 620000, debit: 156800, credit: 99440, auxiliary: ['LEGAL_ENTITY'], remark: '按供应商核算' },
+  { code: '2203', name: '预收账款', category: 'LIABILITY', direction: 'CREDIT', opening: 120000, debit: 0, credit: 0, auxiliary: ['LEGAL_ENTITY'], remark: '预收客户服务款' },
   { code: '2211', name: '应付职工薪酬', category: 'LIABILITY', direction: 'CREDIT', opening: 0, debit: 0, credit: 279000, auxiliary: ['DEPARTMENT'], remark: '工资、奖金与社会保险' },
   { code: '2221', name: '应交税费', category: 'LIABILITY', direction: 'CREDIT', opening: 0, debit: 0, credit: 0, auxiliary: [], remark: '按税种设置明细科目' },
   { code: '222101', name: '应交增值税', category: 'LIABILITY', direction: 'CREDIT', opening: 0, debit: 11440, credit: 18000, auxiliary: [], parentCode: '2221', remark: '销项税额与进项税额' },
@@ -28,7 +28,7 @@ const BASE_ACCOUNTS = [
   { code: '3104', name: '利润分配', category: 'EQUITY', direction: 'CREDIT', opening: 1094600, debit: 0, credit: 0, auxiliary: [], remark: '提取盈余公积与未分配利润' },
   { code: '4001', name: '生产成本', category: 'COST', direction: 'DEBIT', opening: 0, debit: 92600, credit: 0, auxiliary: ['PROJECT'], remark: '在制产品成本归集' },
   { code: '4101', name: '制造费用', category: 'COST', direction: 'DEBIT', opening: 0, debit: 24800, credit: 0, auxiliary: ['DEPARTMENT'], remark: '车间间接费用' },
-  { code: '6001', name: '主营业务收入', category: 'PROFIT_LOSS', direction: 'CREDIT', opening: 0, debit: 0, credit: 300000, auxiliary: ['CUSTOMER'], remark: '软件与实施服务收入' },
+  { code: '6001', name: '主营业务收入', category: 'PROFIT_LOSS', direction: 'CREDIT', opening: 0, debit: 0, credit: 300000, auxiliary: ['LEGAL_ENTITY'], remark: '软件与实施服务收入' },
   { code: '6051', name: '其他业务收入', category: 'PROFIT_LOSS', direction: 'CREDIT', opening: 0, debit: 0, credit: 0, auxiliary: [], remark: '技术服务与租赁收入' },
   { code: '6401', name: '主营业务成本', category: 'PROFIT_LOSS', direction: 'DEBIT', opening: 0, debit: 168000, credit: 0, auxiliary: [], remark: '项目交付成本' },
   { code: '6601', name: '销售费用', category: 'PROFIT_LOSS', direction: 'DEBIT', opening: 0, debit: 0, credit: 0, auxiliary: ['DEPARTMENT'], remark: '市场推广与销售人员费用' },
@@ -69,7 +69,7 @@ const RAW_VOUCHERS = [
     no: '记-2026-12-0002',
     period: '2026-12',
     date: '2026-12-05',
-    status: 'PENDING',
+    status: 'SUBMITTED',
     summary: '支付苏州精密机械供应商货款',
     createdBy: '朱峰',
     createdAt: '2026-12-05T14:20:00+08:00',
@@ -79,7 +79,7 @@ const RAW_VOUCHERS = [
     postedAt: '',
     attachments: [{ name: '付款申请单.pdf', size: 186000 }, { name: '银行回单.pdf', size: 96500 }],
     lines: [
-      { summary: '支付9月采购货款', accountCode: '2202', debit: 156800, credit: 0, auxiliary: { SUPPLIER: '苏州精密机械有限公司' } },
+      { summary: '支付9月采购货款', accountCode: '2202', debit: 156800, credit: 0, auxiliary: { LEGAL_ENTITY: '苏州精密机械有限公司' } },
       { summary: '基本户转账', accountCode: '100201', debit: 0, credit: 156800, auxiliary: {} }
     ]
   },
@@ -98,8 +98,8 @@ const RAW_VOUCHERS = [
     postedAt: '',
     attachments: [{ name: '验收单-云枢平台.pdf', size: 312000 }],
     lines: [
-      { summary: '应收实施服务款', accountCode: '1122', debit: 318000, credit: 0, auxiliary: { CUSTOMER: '华东制造集团' } },
-      { summary: '实施服务收入', accountCode: '6001', debit: 0, credit: 300000, auxiliary: { CUSTOMER: '华东制造集团' } },
+      { summary: '应收实施服务款', accountCode: '1122', debit: 318000, credit: 0, auxiliary: { LEGAL_ENTITY: '华东制造集团' } },
+      { summary: '实施服务收入', accountCode: '6001', debit: 0, credit: 300000, auxiliary: { LEGAL_ENTITY: '华东制造集团' } },
       { summary: '销项税额（6%）', accountCode: '222101', debit: 0, credit: 18000, auxiliary: {} }
     ]
   },
@@ -120,7 +120,7 @@ const RAW_VOUCHERS = [
     lines: [
       { summary: '原材料入库', accountCode: '1403', debit: 88000, credit: 0, auxiliary: {} },
       { summary: '进项税额（13%）', accountCode: '222101', debit: 11440, credit: 0, auxiliary: {} },
-      { summary: '应付供应商货款', accountCode: '2202', debit: 0, credit: 99440, auxiliary: { SUPPLIER: '宁波金属材料有限公司' } }
+      { summary: '应付供应商货款', accountCode: '2202', debit: 0, credit: 99440, auxiliary: { LEGAL_ENTITY: '宁波金属材料有限公司' } }
     ]
   },
   {
@@ -158,7 +158,7 @@ const RAW_VOUCHERS = [
     attachments: [{ name: '银行进账单.pdf', size: 88200 }],
     lines: [
       { summary: '收到项目进度款', accountCode: '100201', debit: 212000, credit: 0, auxiliary: {} },
-      { summary: '冲减应收账款', accountCode: '1122', debit: 0, credit: 212000, auxiliary: { CUSTOMER: '华东制造集团' } }
+      { summary: '冲减应收账款', accountCode: '1122', debit: 0, credit: 212000, auxiliary: { LEGAL_ENTITY: '华东制造集团' } }
     ]
   },
   {
@@ -166,7 +166,7 @@ const RAW_VOUCHERS = [
     no: '记-2026-12-0007',
     period: '2026-12',
     date: '2026-12-11',
-    status: 'PENDING',
+    status: 'SUBMITTED',
     summary: '计提12月固定资产折旧',
     createdBy: '林清',
     createdAt: '2026-12-11T09:05:00+08:00',
@@ -295,8 +295,8 @@ const RAW_VOUCHERS = [
     postedAt: '2026-11-25T14:00:00+08:00',
     attachments: [],
     lines: [
-      { summary: '应收运维服务款', accountCode: '1122', debit: 106000, credit: 0, auxiliary: { CUSTOMER: '南方能源科技' } },
-      { summary: '运维服务收入', accountCode: '6001', debit: 0, credit: 100000, auxiliary: { CUSTOMER: '南方能源科技' } },
+      { summary: '应收运维服务款', accountCode: '1122', debit: 106000, credit: 0, auxiliary: { LEGAL_ENTITY: '南方能源科技' } },
+      { summary: '运维服务收入', accountCode: '6001', debit: 0, credit: 100000, auxiliary: { LEGAL_ENTITY: '南方能源科技' } },
       { summary: '销项税额（6%）', accountCode: '222101', debit: 0, credit: 6000, auxiliary: {} }
     ]
   },

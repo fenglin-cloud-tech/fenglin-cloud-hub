@@ -18,6 +18,7 @@ import {
   voucherActionState
 } from './permissions'
 import { TABS } from './constants'
+import { currentPeriod } from './format'
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -180,7 +181,11 @@ async function loadMeta() {
     meta.directions = data?.directions || []
     meta.auxiliaryTypes = data?.auxiliaryTypes || []
     if (!period.value) {
-      period.value = meta.periods.find(item => item.status === 'OPEN')?.id || meta.periods[0]?.id || ''
+      // 优先当前自然月，其次最近一个开放期间，避免默认落到年初空期间
+      const current = currentPeriod()
+      const matched = meta.periods.find(item => (item.periodNo || item.name) === current)
+      const latestOpen = [...meta.periods].reverse().find(item => item.status === 'OPEN')
+      period.value = matched?.id || latestOpen?.id || meta.periods[meta.periods.length - 1]?.id || ''
     }
     if (!vouchers.filters.period) {
       vouchers.filters.period = period.value
@@ -567,7 +572,7 @@ onBeforeUnmount(() => {
           :error="accounts.error"
           :period="period"
           :filters="accounts.filters"
-          :can-write="permission(FIN_PERMISSIONS.VOUCHER_WRITE)"
+          :can-write="permission(FIN_PERMISSIONS.ACCOUNT_WRITE)"
           :save-account="saveAccount"
           :categories="meta.categories"
           :directions="meta.directions"

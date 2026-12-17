@@ -405,7 +405,9 @@ public class FinVoucherService {
                 .reduce(FinSupport.ZERO, FinSupport::sum);
         String id = FinSupport.id("vch");
         Timestamp now = Timestamp.from(Instant.now());
-        insertVoucher(tenantId, id, period, period.endDate(), "PERIOD_CLOSE", period.id(),
+        // 同一期间可反关账后再次关账，来源标识需按次唯一（uk_fin_voucher_source）
+        String sourceRef = period.id() + ":CLOSE:" + now.toInstant().toEpochMilli();
+        insertVoucher(tenantId, id, period, period.endDate(), "PERIOD_CLOSE", sourceRef,
                 summary, "期末结转损益，期间=" + period.periodNo(), FinSupport.DEFAULT_CURRENCY,
                 new ValidatedLines(lines, totalDebit, totalCredit), "POSTED",
                 FinSupport.SYSTEM_ACTOR, "期末结转", FinSupport.SYSTEM_ACTOR, "系统自动审核",

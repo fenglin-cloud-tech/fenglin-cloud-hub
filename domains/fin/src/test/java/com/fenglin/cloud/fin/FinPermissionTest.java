@@ -51,8 +51,24 @@ class FinPermissionTest {
     }
 
     @Test
-    void reviewPostAndCloseUseDedicatedPermissions() throws Exception {
-        mockMvc.perform(as(post("/api/fin/vouchers/vch_missing/review"), "tnt_demo", "u_x",
+    void accountWriteRequiresAccountWritePermission() throws Exception {
+        String body = """
+                {"code":"660901","name":"培训费2","accountType":"EXPENSE","balanceDirection":"DEBIT"}
+                """;
+        mockMvc.perform(as(post("/api/fin/accounts"), "tnt_demo", "u_x", "fin:read",
+                        "fin:voucher:write")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(as(post("/api/fin/accounts"), "tnt_demo", "u_x", "fin:read",
+                        "fin:account:write")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.code").value("660901"));
+    }
+
+    @Test
+    void reviewPostAndCloseUseDedicatedPermissions() throws Exception {        mockMvc.perform(as(post("/api/fin/vouchers/vch_missing/review"), "tnt_demo", "u_x",
                         "fin:read", "fin:voucher:write"))
                 .andExpect(status().isForbidden());
 

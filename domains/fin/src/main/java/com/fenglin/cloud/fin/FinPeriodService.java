@@ -51,7 +51,10 @@ public class FinPeriodService {
 
     public List<Period> list(Integer year) {
         String tenantId = FinSupport.requireTenant();
-        return calendar.list(tenantId, year).stream().map(this::toPeriod).toList();
+        Map<String, PeriodStats> stats = periodStats(tenantId);
+        return calendar.list(tenantId, year).stream()
+                .map(row -> toPeriod(row, stats.getOrDefault(row.id(), PeriodStats.EMPTY)))
+                .toList();
     }
 
     public List<Period> list(String tenantId, Integer year) {
@@ -231,9 +234,85 @@ public class FinPeriodService {
                 FinSupport.money((BigDecimal) totals.get("total_credit"))};
     }
 
+    /**
+     * 反关账：撤销关账时生成的结转凭证（置为 REVERSED，报表仅取 POSTED 故自动剔除），
+     * 期间恢复为 OPEN。需 fin:period:close 权限并写入审计。
+     */
+    @Transactional
+    public Period reopen(String periodId, PeriodCloseRequest request) {
+        String tenantId = FinSupport.requireTenant();
+        FinCalendar.PeriodRow period = calendar.requireById(tenantId, periodId);
+        if (!"CLOSED".equals(period.status())) {
+            throw ApiException.conflict("会计期间 " + period.periodNo() + " 未关账，无需反关账");
+        }
+        Timestamp now = Timestamp.from(Instant.now());
+        List<String> closingVouchers = jdbc.query("""
+                SELECT id FROM fin_voucher
+                WHERE tenant_id = ? AND period_id = ? AND source = 'PERIOD_CLOSE' AND status = 'POSTED'
+                """, (rs, index) -> rs.getString("id"), tenantId, periodId);
+        for (String voucherId : closingVouchers) {
+            jdbc.update("""
+                    UPDATE fin_voucher SET status = 'REVERSED', reversed_by = ?, reversed_by_name = ?,
+                        reversed_at = ?, updated_at = ?
+                    WHERE tenant_id = ? AND id = ? AND status = 'POSTED'
+                    """, FinSupport.operatorId(), FinSupport.operatorName(), now, now,
+                    tenantId, voucherId);
+        }
+        calendar.markOpen(tenantId, periodId, now);
+        FinCalendar.PeriodRow reopened = calendar.requireById(tenantId, periodId);
+        String comment = request == null || request.comment() == null
+                ? "" : request.comment().trim();
+        auditClient.record(new AuditEvent(null, tenantId, TenantContext.userId(),
+                TenantContext.userName(), TenantContext.clientId(), "FIN_PERIOD_REOPEN",
+                "fin_period", periodId, "SUCCESS",
+                "反关账期间 " + reopened.periodNo()
+                        + (closingVouchers.isEmpty() ? "，无结转凭证需要撤销"
+                        : "，撤销结转凭证 " + closingVouchers.size() + " 张")
+                        + (comment.isEmpty() ? "" : "，备注：" + comment),
+                null, null, Instant.now()));
+        return toPeriod(reopened);
+    }
+
+    /**
+     * 期间列表统计口径：凭证数、待审核/草稿数、已记账借贷合计，用于期间管理页与关账前检查。
+     */
+    private Map<String, PeriodStats> periodStats(String tenantId) {
+        Map<String, PeriodStats> stats = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT period_id,
+                       COUNT(*) AS voucher_count,
+                       SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END) AS pending_count,
+                       SUM(CASE WHEN status = 'DRAFT' THEN 1 ELSE 0 END) AS draft_count,
+                       SUM(CASE WHEN status = 'POSTED' THEN total_debit ELSE 0 END) AS debit_total,
+                       SUM(CASE WHEN status = 'POSTED' THEN total_credit ELSE 0 END) AS credit_total
+                FROM fin_voucher WHERE tenant_id = ?
+                GROUP BY period_id
+                """, rs -> {
+            stats.put(rs.getString("period_id"), new PeriodStats(rs.getInt("voucher_count"),
+                    rs.getInt("pending_count"), rs.getInt("draft_count"),
+                    FinSupport.money(rs.getBigDecimal("debit_total")),
+                    FinSupport.money(rs.getBigDecimal("credit_total"))));
+        }, tenantId);
+        return stats;
+    }
+
     private Period toPeriod(FinCalendar.PeriodRow row) {
+        return toPeriod(row, PeriodStats.EMPTY);
+    }
+
+    private Period toPeriod(FinCalendar.PeriodRow row, PeriodStats stats) {
+        boolean balanced = stats.debitTotal().compareTo(stats.creditTotal()) == 0;
         return new Period(row.id(), row.year(), row.month(), row.periodNo(),
                 row.startDate().toString(), row.endDate().toString(), row.status(),
-                FinSupport.iso(row.closedAt()), row.closedBy());
+                FinSupport.iso(row.closedAt()), row.closedBy(), stats.voucherCount(),
+                stats.pendingCount(), stats.draftCount(), stats.debitTotal(),
+                stats.creditTotal(), balanced);
     }
+
+    record PeriodStats(int voucherCount, int pendingCount, int draftCount,
+                       BigDecimal debitTotal, BigDecimal creditTotal) {
+
+        static final PeriodStats EMPTY = new PeriodStats(0, 0, 0, FinSupport.ZERO, FinSupport.ZERO);
+    }
+
 }

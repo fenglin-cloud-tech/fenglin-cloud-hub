@@ -63,13 +63,13 @@ public class FinController {
     }
 
     @PostMapping("/accounts")
-    @RequirePermission({"fin:voucher:write"})
+    @RequirePermission({"fin:account:write"})
     public ApiResponse<Account> createAccount(@RequestBody CreateAccountRequest request) {
         return ApiResponse.ok(accountService.createAccount(request));
     }
 
     @PutMapping("/accounts")
-    @RequirePermission({"fin:voucher:write"})
+    @RequirePermission({"fin:account:write"})
     public ApiResponse<Account> updateAccount(@RequestBody UpdateAccountRequest request) {
         if (request.id() == null || request.id().isBlank()) {
             throw ApiException.badRequest("缺少科目 ID");
@@ -78,7 +78,7 @@ public class FinController {
     }
 
     @PutMapping("/accounts/{accountId}")
-    @RequirePermission({"fin:voucher:write"})
+    @RequirePermission({"fin:account:write"})
     public ApiResponse<Account> updateAccountById(@PathVariable String accountId,
                                                   @RequestBody UpdateAccountRequest request) {
         return ApiResponse.ok(accountService.updateAccount(accountId, request));
@@ -100,6 +100,14 @@ public class FinController {
             @PathVariable String periodId,
             @RequestBody(required = false) PeriodCloseRequest request) {
         return ApiResponse.ok(periodService.close(periodId, request));
+    }
+
+    @PostMapping("/periods/{periodId}/reopen")
+    @RequirePermission({"fin:period:close"})
+    public ApiResponse<Period> reopenPeriod(
+            @PathVariable String periodId,
+            @RequestBody(required = false) PeriodCloseRequest request) {
+        return ApiResponse.ok(periodService.reopen(periodId, request));
     }
 
     // ---------------------------------------------------------------- 币种与汇率

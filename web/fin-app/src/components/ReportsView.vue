@@ -15,6 +15,11 @@ const props = defineProps({
 
 const active = ref('balance-sheet')
 const period = ref(props.defaultPeriod || props.periods.find(item => item.status === 'OPEN')?.id || props.periods[0]?.id || '')
+// 界面内的期间是 ID，报表标题按期间编码展示
+const periodText = computed(() => {
+  const matched = props.periods.find(item => item.id === period.value)
+  return matched?.periodNo || matched?.name || periodLabel(period.value)
+})
 const journalAccount = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -243,7 +248,7 @@ function rowClass(row) {
 
         <div v-else-if="active === 'profit-loss' || active === 'cash-flow'" class="fin-report-block">
           <div class="fin-report-block-head">
-            <h4>{{ active === 'profit-loss' ? '利润表' : '现金流量表' }} · {{ periodLabel(period) }}</h4>
+            <h4>{{ active === 'profit-loss' ? '利润表' : '现金流量表' }} · {{ periodText }}</h4>
             <span class="fin-muted">金额单位：人民币元</span>
           </div>
           <table class="fin-table fin-report-table">
@@ -266,7 +271,7 @@ function rowClass(row) {
 
         <div v-else-if="active === 'ledger'" class="fin-report-block">
           <div class="fin-report-block-head">
-            <h4>科目余额表 · {{ periodLabel(period) }}</h4>
+            <h4>科目余额表 · {{ periodText }}</h4>
             <StatusBadge :label="data.balanced ? '借贷平衡' : '借贷不平衡'" :tone="data.balanced ? 'ok' : 'danger'" outline />
           </div>
           <div class="fin-table-wrap">
@@ -314,7 +319,7 @@ function rowClass(row) {
 
         <div v-else class="fin-report-block">
           <div class="fin-report-block-head">
-            <h4>明细账 · {{ data.account?.code }} {{ data.account?.name }} · {{ periodLabel(period) }}</h4>
+            <h4>明细账 · {{ data.account?.code }} {{ data.account?.name }} · {{ periodText }}</h4>
             <span class="fin-muted">仅含已记账凭证 · 余额方向 {{ directionLabel(data.account?.direction) }}</span>
           </div>
           <div class="fin-journal-opening">

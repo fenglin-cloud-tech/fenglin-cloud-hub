@@ -59,6 +59,13 @@ function normalizeDirection(value) {
   return 'DEBIT'
 }
 
+// 契约凭证状态为 DRAFT/SUBMITTED/REVIEWED/POSTED/REVERSED；
+// 历史演示数据使用 PENDING 表示待审核，这里统一收敛到契约枚举。
+function normalizeVoucherStatus(value) {
+  const text = String(value || '').toUpperCase()
+  return text === 'PENDING' ? 'SUBMITTED' : (text || 'DRAFT')
+}
+
 export function toAccount(node = {}) {
   const children = node.children || node.subAccounts || node.childrenAccounts || []
   const auxiliary = pick(node, ['auxiliary', 'auxiliaryTypes', 'auxiliaryAccounting', 'auxiliaryItems'], [])
@@ -78,7 +85,7 @@ export function toAccount(node = {}) {
     status: pick(node, ['status'], 'ACTIVE'),
     parentId: pick(node, ['parentId', 'parentAccountId'], ''),
     level: Number(pick(node, ['level'], 1)) || 1,
-    isLeaf: children.length === 0,
+    isLeaf: node.leaf !== undefined ? Boolean(node.leaf) : children.length === 0,
     opening,
     debit,
     credit,
@@ -119,27 +126,51 @@ export function toVoucher(voucher = {}) {
     credit: num(pick(line, ['credit', 'creditAmount'], 0)),
     auxiliary: pick(line, ['auxiliary', 'auxiliaryItems', 'assist'], {})
   }))
+  // 契约中辅助核算按维度平铺在分录上，组件按 {维度: 值} 渲染
+  lines.forEach((line, index) => {
+    const raw = (voucher.lines || [])[index] || {}
+    if (!line.auxiliary || !Object.keys(line.auxiliary).length) {
+      line.auxiliary = {
+        LEGAL_ENTITY: raw.legalEntity,
+        DEPARTMENT: raw.department,
+        COST_CENTER: raw.costCenter,
+        PROJECT: raw.project
+      }
+    }
+  })
   const debitTotal = round2(lines.reduce((sum, line) => sum + line.debit, 0))
   const creditTotal = round2(lines.reduce((sum, line) => sum + line.credit, 0))
   const attachments = pick(voucher, ['attachments', 'attachmentList'], [])
+  const attachment = pick(voucher, ['attachment'], null)
+  const attachmentList = Array.isArray(attachments) && attachments.length
+    ? attachments
+    : (attachment ? [{
+      name: pick(attachment, ['fileName', 'name'], '附件'),
+      size: pick(attachment, ['sizeBytes', 'size'], 0)
+    }] : [])
   return {
     id: String(pick(voucher, ['id', 'voucherId'], '')),
     no: pick(voucher, ['no', 'voucherNo', 'number'], ''),
-    period: pick(voucher, ['period', 'periodId'], ''),
+    period: pick(voucher, ['periodId', 'period'], ''),
+    periodNo: pick(voucher, ['periodNo'], ''),
     date: pick(voucher, ['date', 'voucherDate', 'bizDate'], ''),
     type: pick(voucher, ['type', 'voucherType', 'word'], '记'),
-    status: pick(voucher, ['status'], 'DRAFT'),
+    status: normalizeVoucherStatus(pick(voucher, ['status'], 'DRAFT')),
+    source: pick(voucher, ['source'], 'MANUAL'),
+    sourceRef: pick(voucher, ['sourceRef'], ''),
+    crossPeriod: pick(voucher, ['crossPeriod'], false),
+    memo: pick(voucher, ['memo'], ''),
     summary: pick(voucher, ['summary', 'remark', 'description'], ''),
-    createdBy: pick(voucher, ['createdBy', 'creatorName', 'createdByName'], ''),
+    createdBy: pick(voucher, ['createdByName', 'createdBy', 'creatorName'], ''),
     createdAt: pick(voucher, ['createdAt', 'createTime'], ''),
-    reviewedBy: pick(voucher, ['reviewedBy', 'reviewerName'], ''),
+    reviewedBy: pick(voucher, ['reviewedByName', 'reviewedBy', 'reviewerName'], ''),
     reviewedAt: pick(voucher, ['reviewedAt', 'reviewTime'], ''),
-    postedBy: pick(voucher, ['postedBy', 'posterName'], ''),
+    postedBy: pick(voucher, ['postedByName', 'postedBy', 'posterName'], ''),
     postedAt: pick(voucher, ['postedAt', 'postTime'], ''),
-    reversedBy: pick(voucher, ['reversedBy'], ''),
+    reversedBy: pick(voucher, ['reversedByName', 'reversedBy'], ''),
     reversedAt: pick(voucher, ['reversedAt'], ''),
     reversalOf: pick(voucher, ['reversalOf', 'reversalVoucherId'], ''),
-    attachments: Array.isArray(attachments) ? attachments : [],
+    attachments: attachmentList,
     lines,
     debitTotal: num(pick(voucher, ['debitTotal', 'totalDebit'], debitTotal)),
     creditTotal: num(pick(voucher, ['creditTotal', 'totalCredit'], creditTotal)),
@@ -157,32 +188,50 @@ export function toVoucherPage(payload) {
 }
 
 export function toVoucherRequest(body = {}) {
-  return {
-    period: body.period,
-    date: body.date,
-    type: body.type || '记',
-    summary: (body.summary || '').trim(),
-    attachments: body.attachments || [],
-    lines: (body.lines || []).map(line => ({
-      summary: (line.summary || '').trim(),
+  const lines = (body.lines || []).map(line => {
+    const auxiliary = line.auxiliary || {}
+    return {
       accountId: line.accountId || null,
       accountCode: line.accountCode || null,
-      debit: num(line.debit),
-      credit: num(line.credit),
-      auxiliary: line.auxiliary || {}
-    }))
+      summary: (line.summary || '').trim(),
+      debitAmount: num(line.debit),
+      creditAmount: num(line.credit),
+      legalEntity: auxiliary.LEGAL_ENTITY || null,
+      department: auxiliary.DEPARTMENT || null,
+      costCenter: auxiliary.COST_CENTER || null,
+      project: auxiliary.PROJECT || null
+    }
+  })
+  // 契约只承载单个附件元数据；界面为多附件占位，取第一份落库
+  const attachment = (body.attachments || [])[0]
+  return {
+    voucherDate: body.date || body.voucherDate,
+    periodId: body.period || body.periodId || null,
+    summary: (body.summary || '').trim(),
+    memo: body.memo || null,
+    currency: body.currency || 'CNY',
+    attachment: attachment
+      ? {
+        fileName: attachment.name || attachment.fileName,
+        contentType: attachment.contentType || 'application/pdf',
+        sizeBytes: Number(attachment.size || attachment.sizeBytes) || 0,
+        storageKey: attachment.storageKey || `placeholder/${attachment.name || 'attachment.pdf'}`
+      }
+      : null,
+    lines
   }
 }
 
 export function toAccountRequest(body = {}) {
+  const category = String(body.category || 'ASSET').toUpperCase()
   return {
     code: (body.code || '').trim(),
     name: (body.name || '').trim(),
-    category: body.category,
-    direction: body.direction,
     parentId: body.parentId || null,
-    auxiliary: body.auxiliary || [],
-    remark: body.remark || ''
+    // 界面把损益类合并展示，创建时按费用类科目落库
+    accountType: category === 'PROFIT_LOSS' ? 'EXPENSE' : category,
+    balanceDirection: normalizeDirection(body.direction),
+    auxiliaryDimensions: body.auxiliary || []
   }
 }
 
@@ -190,15 +239,16 @@ export function toAccountUpdate(body = {}) {
   return {
     name: (body.name || '').trim(),
     status: body.status || 'ACTIVE',
-    auxiliary: body.auxiliary || [],
-    remark: body.remark || ''
+    auxiliaryDimensions: body.auxiliary || []
   }
 }
 
 export function toPeriod(period = {}) {
+  const periodNo = pick(period, ['periodNo'], '')
   return {
     id: String(pick(period, ['id', 'period', 'periodId', 'code'], '')),
-    name: pick(period, ['name', 'periodName', 'label'], ''),
+    name: pick(period, ['name', 'periodName', 'label'], periodNo),
+    periodNo,
     status: pick(period, ['status'], 'OPEN'),
     startDate: pick(period, ['startDate', 'beginDate'], ''),
     endDate: pick(period, ['endDate'], ''),
@@ -217,108 +267,143 @@ export function toPeriods(payload) {
   return { items: listOf(payload).map(toPeriod) }
 }
 
-export function toMetaOptions(payload, periods = []) {
-  return {
-    categories: payload?.categories || [],
-    directions: payload?.directions || [],
-    auxiliaryTypes: payload?.auxiliaryTypes || [],
-    voucherStatuses: payload?.voucherStatuses || [],
-    periods: payload?.periods ? toPeriods(payload.periods).items : periods,
-    accounts: (payload?.accounts || []).map(item => ({
-      id: String(pick(item, ['id', 'accountId'], '')),
-      code: String(pick(item, ['code', 'accountCode'], '')),
-      name: pick(item, ['name', 'accountName'], ''),
-      direction: normalizeDirection(pick(item, ['direction', 'balanceDirection'], 'DEBIT')),
-      category: normalizeCategory(pick(item, ['category', 'accountType'], 'ASSET')),
-      auxiliary: pick(item, ['auxiliary', 'auxiliaryTypes'], [])
-    }))
-  }
-}
-
-function reportRows(rows = []) {
-  return listOf({ items: rows }).map(row => ({
-    kind: row.kind || (row.total ? 'total' : (row.subtotal ? 'subtotal' : 'row')),
-    name: pick(row, ['name', 'label', 'item', 'itemName'], ''),
-    closing: num(pick(row, ['closing', 'endingBalance', 'endAmount', 'amount'], 0)),
-    opening: num(pick(row, ['opening', 'beginningBalance', 'beginAmount'], 0)),
-    current: num(pick(row, ['current', 'currentAmount', 'periodAmount', 'amount'], 0)),
-    year: num(pick(row, ['year', 'yearAmount', 'annualAmount', 'ytdAmount'], 0)),
-    indent: Number(pick(row, ['indent', 'level'], 0)) || 0
+function toOptions(list) {
+  return (Array.isArray(list) ? list : []).map(item => ({
+    value: pick(item, ['code', 'value'], ''),
+    label: pick(item, ['label', 'name'], '')
   }))
 }
 
-function sectionRows(section) {
-  if (!section) {
-    return []
+export function toMetaOptions(payload = {}, periods = [], accounts = []) {
+  const source = accounts.length ? accounts : (payload?.accounts || [])
+  return {
+    categories: toOptions(payload?.accountTypes),
+    directions: toOptions(payload?.balanceDirections),
+    auxiliaryTypes: toOptions(payload?.auxiliaryDimensionTypes),
+    voucherStatuses: toOptions(payload?.voucherStatuses),
+    periods: payload?.periods ? toPeriods(payload.periods).items : periods,
+    // 凭证录入只能选启用状态的末级科目
+    accounts: source
+      .filter(item => item && item.isLeaf !== false && item.status !== 'DISABLED')
+      .map(item => ({
+        id: String(pick(item, ['id', 'accountId'], '')),
+        code: String(pick(item, ['code', 'accountCode'], '')),
+        name: pick(item, ['name', 'accountName'], ''),
+        direction: normalizeDirection(pick(item, ['direction', 'balanceDirection'], 'DEBIT')),
+        category: normalizeCategory(pick(item, ['category', 'accountType'], 'ASSET')),
+        auxiliary: pick(item, ['auxiliary', 'auxiliaryDimensions', 'auxiliaryTypes'], [])
+      }))
   }
-  if (Array.isArray(section)) {
-    return reportRows(section)
-  }
-  return reportRows(section.items || section.rows || section.lines)
+}
+
+// ---------------------------------------------------------------- 报表
+// 契约口径：资产负债表 sections[].lines[].amount 为期末数（无年初数字段）；
+// 利润表 sections[].lines 区分本期/本年累计；现金流量表按经营/投资/筹资三类活动归集；
+// 科目余额表 balanced 即试算平衡结果。
+
+function statementRows(lines = []) {
+  return (Array.isArray(lines) ? lines : []).map(line => ({
+    kind: 'row',
+    code: pick(line, ['code'], ''),
+    name: pick(line, ['name', 'label'], ''),
+    closing: num(pick(line, ['amount', 'closing'], 0)),
+    opening: undefined
+  }))
+}
+
+function sectionOf(payload, code) {
+  const sections = payload?.sections || []
+  return sections.find(section => String(section.code || '').toUpperCase() === code)
 }
 
 export function toBalanceSheet(payload = {}) {
-  const assets = sectionRows(payload.assets || payload.asset)
-  const liabilities = sectionRows(payload.liabilities || payload.liability)
-  const equity = sectionRows(payload.equity || payload.ownerEquity)
-  const totals = payload.totals || {}
+  const assets = statementRows(sectionOf(payload, 'ASSET')?.lines)
+  const liabilities = statementRows(sectionOf(payload, 'LIABILITY')?.lines)
+  const equity = statementRows(sectionOf(payload, 'EQUITY')?.lines)
   return {
-    period: payload.period || '',
+    period: pick(payload, ['periodNo'], ''),
     currency: payload.currency || 'CNY',
+    asOfDate: pick(payload, ['asOfDate'], ''),
     assets,
     liabilities,
     equity,
     totals: {
-      assets: {
-        closing: num(totals.assets?.closing ?? payload.assetTotal ?? payload.totalAssets),
-        opening: num(totals.assets?.opening ?? payload.assetOpeningTotal)
-      },
-      liabilities: {
-        closing: num(totals.liabilities?.closing ?? payload.liabilityTotal ?? payload.totalLiabilities),
-        opening: num(totals.liabilities?.opening ?? payload.liabilityOpeningTotal)
-      },
-      equity: {
-        closing: num(totals.equity?.closing ?? payload.equityTotal ?? payload.totalEquity),
-        opening: num(totals.equity?.opening ?? payload.equityOpeningTotal)
-      },
-      liabilitiesAndEquity: {
-        closing: num(totals.liabilitiesAndEquity?.closing ?? payload.totalLiabilitiesAndEquity),
-        opening: num(totals.liabilitiesAndEquity?.opening ?? payload.liabilityAndEquityOpeningTotal)
-      }
+      assets: { closing: num(payload.totalAssets) },
+      liabilities: { closing: num(payload.totalLiabilities) },
+      equity: { closing: num(payload.totalEquity) },
+      liabilitiesAndEquity: { closing: num(payload.totalLiabilitiesAndEquity) }
     },
+    unclosedProfit: num(payload.unclosedProfit),
     balanced: payload.balanced !== false
   }
 }
 
 export function toIncomeStatement(payload = {}) {
-  const rows = reportRows(payload.rows || payload.items || payload.lines)
-  const last = rows[rows.length - 1] || {}
+  const rows = []
+  ;(payload.sections || []).forEach(section => {
+    rows.push({ kind: 'heading', name: section.name, current: 0, year: 0 })
+    ;(section.lines || []).forEach(line => {
+      rows.push({
+        kind: 'row',
+        code: line.code,
+        name: line.name,
+        current: num(line.currentAmount),
+        year: num(line.yearAmount)
+      })
+    })
+    rows.push({
+      kind: 'subtotal',
+      name: `${section.name}合计`,
+      current: num(section.currentTotal),
+      year: num(section.yearTotal)
+    })
+  })
+  rows.push({
+    kind: 'total',
+    name: '净利润',
+    current: num(payload.currentProfit),
+    year: num(payload.yearProfit)
+  })
   return {
-    period: payload.period || '',
+    period: pick(payload, ['periodNo'], ''),
     rows,
     totals: {
-      current: num(payload.totals?.current ?? payload.currentNetProfit ?? last.current),
-      year: num(payload.totals?.year ?? payload.yearNetProfit ?? last.year)
+      current: num(payload.currentProfit),
+      year: num(payload.yearProfit)
     }
   }
 }
 
 export function toCashFlow(payload = {}) {
-  const rows = reportRows(payload.rows || payload.items || payload.lines)
-  const total = rows.find(row => row.kind === 'total')
+  const rows = []
+  const group = (label, items, net, netLabel) => {
+    rows.push({ kind: 'heading', name: label })
+    ;(items || []).forEach(item => {
+      rows.push({ kind: 'row', code: item.code, name: item.name, current: num(item.amount) })
+    })
+    rows.push({ kind: 'subtotal', name: netLabel, current: num(net) })
+  }
+  group('经营活动产生的现金流量', payload.operating, payload.operatingNet,
+    '经营活动产生的现金流量净额')
+  group('投资活动产生的现金流量', payload.investing, payload.investingNet,
+    '投资活动产生的现金流量净额')
+  group('筹资活动产生的现金流量', payload.financing, payload.financingNet,
+    '筹资活动产生的现金流量净额')
+  rows.push({ kind: 'total', name: '现金及现金等价物净增加额', current: num(payload.netIncrease) })
   return {
-    period: payload.period || '',
+    period: pick(payload, ['periodNo'], ''),
     rows,
     totals: {
-      netIncrease: num(payload.totals?.netIncrease ?? total?.current),
-      closing: num(payload.totals?.closing ?? payload.closingCash)
+      netIncrease: num(payload.netIncrease),
+      opening: num(payload.openingCash),
+      closing: num(payload.closingCash)
     },
-    balanced: payload.balanced !== false
+    balanced: payload.reconciled !== false
   }
 }
 
 export function toLedger(payload = {}) {
-  const rows = listOf(payload).map(row => ({
+  const rows = (payload.accounts || []).map(row => ({
     accountId: String(pick(row, ['accountId'], '')),
     accountCode: String(pick(row, ['accountCode', 'code'], '')),
     accountName: pick(row, ['accountName', 'name'], ''),
@@ -330,49 +415,51 @@ export function toLedger(payload = {}) {
     closingDebit: num(pick(row, ['closingDebit', 'endDebit'], 0)),
     closingCredit: num(pick(row, ['closingCredit', 'endCredit'], 0))
   }))
-  const totals = rows.reduce(
-    (acc, row) => ({
-      openingDebit: round2(acc.openingDebit + row.openingDebit),
-      openingCredit: round2(acc.openingCredit + row.openingCredit),
-      periodDebit: round2(acc.periodDebit + row.periodDebit),
-      periodCredit: round2(acc.periodCredit + row.periodCredit),
-      closingDebit: round2(acc.closingDebit + row.closingDebit),
-      closingCredit: round2(acc.closingCredit + row.closingCredit)
-    }),
-    { openingDebit: 0, openingCredit: 0, periodDebit: 0, periodCredit: 0, closingDebit: 0, closingCredit: 0 }
-  )
+  const totals = {
+    openingDebit: num(payload.totalOpeningDebit),
+    openingCredit: num(payload.totalOpeningCredit),
+    periodDebit: num(payload.totalPeriodDebit),
+    periodCredit: num(payload.totalPeriodCredit),
+    closingDebit: num(payload.totalClosingDebit),
+    closingCredit: num(payload.totalClosingCredit)
+  }
+  const periodDiff = round2(totals.periodDebit - totals.periodCredit)
   return {
-    period: payload.period || '',
-    periodName: payload.periodName || payload.period || '',
+    period: pick(payload, ['periodNo'], ''),
+    periodName: pick(payload, ['periodNo'], ''),
     rows,
     totals,
-    balanced: payload.balanced !== false && totals.periodDebit === totals.periodCredit
+    balanced: payload.balanced !== false && periodDiff === 0
   }
 }
 
 export function toJournal(payload = {}) {
-  const rows = listOf(payload).map(row => ({
-    date: pick(row, ['date', 'voucherDate'], ''),
+  const accountId = pick(payload, ['accountId'], '')
+  const accountRow = (payload.accounts || []).find(row => row.accountId === accountId) || {}
+  const rows = (payload.entries || []).map(row => ({
+    date: pick(row, ['voucherDate', 'date'], ''),
     voucherId: pick(row, ['voucherId'], ''),
     voucherNo: pick(row, ['voucherNo', 'no'], ''),
     summary: pick(row, ['summary', 'digest'], ''),
-    debit: num(pick(row, ['debit', 'debitAmount'], 0)),
-    credit: num(pick(row, ['credit', 'creditAmount'], 0)),
-    balance: num(pick(row, ['balance'], 0))
+    debit: num(pick(row, ['debitAmount', 'debit'], 0)),
+    credit: num(pick(row, ['creditAmount', 'credit'], 0)),
+    balance: num(pick(row, ['runningBalance', 'balance'], 0))
   }))
+  const direction = normalizeDirection(pick(accountRow, ['balanceDirection', 'direction'], 'DEBIT'))
+  const opening = round2(num(accountRow.openingDebit) - num(accountRow.openingCredit))
   return {
-    period: payload.period || '',
+    period: pick(payload, ['periodNo'], ''),
     account: {
-      code: pick(payload.account, ['code', 'accountCode'], ''),
-      name: pick(payload.account, ['name', 'accountName'], ''),
-      direction: normalizeDirection(pick(payload.account, ['direction'], 'DEBIT'))
+      code: pick(accountRow, ['accountCode'], ''),
+      name: pick(accountRow, ['accountName'], ''),
+      direction
     },
-    opening: num(payload.opening ?? payload.openingBalance),
+    opening,
     rows,
     totals: {
       debit: round2(rows.reduce((sum, row) => sum + row.debit, 0)),
       credit: round2(rows.reduce((sum, row) => sum + row.credit, 0)),
-      balance: num(payload.closingBalance ?? payload.totals?.balance)
+      balance: round2(num(accountRow.closingDebit) - num(accountRow.closingCredit))
     }
   }
 }

@@ -125,7 +125,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         return {
           ...item,
           voucherCount: vouchers.length,
-          pendingCount: vouchers.filter(voucher => voucher.status === 'PENDING').length,
+          pendingCount: vouchers.filter(voucher => voucher.status === 'SUBMITTED').length,
           draftCount: vouchers.filter(voucher => voucher.status === 'DRAFT').length,
           debitTotal: ledger.totals.periodDebit,
           creditTotal: ledger.totals.periodCredit,
@@ -258,12 +258,12 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       if (debitTotal !== creditTotal) {
         throw fail(400, 'FL400006', '借贷不平衡，无法提交审核')
       }
-      voucher.status = 'PENDING'
+      voucher.status = 'SUBMITTED'
       voucher.submittedAt = nowIso()
       return voucher
     }
     if (action === 'review') {
-      if (voucher.status !== 'PENDING') {
+      if (voucher.status !== 'SUBMITTED') {
         throw fail(409, 'FL409011', '仅待审核凭证可审核')
       }
       if (name && voucher.createdBy === name) {
@@ -478,10 +478,12 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       return periodsPayload()
     }
 
-    const periodAction = pathname.match(/^\/api\/fin\/periods\/([^/]+)\/close$/)
+    const periodAction = pathname.match(/^\/api\/fin\/periods\/([^/]+)\/(close|reopen)$/)
     if (periodAction && verb === 'POST') {
       const meta = periodMeta(periodAction[1])
-      const action = (body?.action || 'CLOSE').toUpperCase()
+      const action = periodAction[2] === 'reopen'
+        ? 'REOPEN'
+        : (body?.action || 'CLOSE').toUpperCase()
       if (action === 'REOPEN') {
         if (meta.status !== 'CLOSED') {
           throw fail(409, 'FL409030', '仅已关账期间可反关账')
@@ -499,7 +501,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         throw fail(409, 'FL409032', '试算不平衡，无法关账')
       }
       const vouchers = state.vouchers.filter(item => item.period === meta.id)
-      const pending = vouchers.filter(item => item.status === 'PENDING' || item.status === 'DRAFT')
+      const pending = vouchers.filter(item => item.status === 'SUBMITTED' || item.status === 'DRAFT')
       if (pending.length) {
         throw fail(409, 'FL409033', `存在 ${pending.length} 张未审核凭证，无法关账`)
       }

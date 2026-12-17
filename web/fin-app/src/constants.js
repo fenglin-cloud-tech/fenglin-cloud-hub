@@ -3,6 +3,7 @@
 
 export const FIN_PERMISSIONS = {
   READ: 'fin:read',
+  ACCOUNT_WRITE: 'fin:account:write',
   VOUCHER_WRITE: 'fin:voucher:write',
   VOUCHER_REVIEW: 'fin:voucher:review',
   VOUCHER_POST: 'fin:voucher:post',
@@ -29,21 +30,26 @@ export const BALANCE_DIRECTIONS = [
 ]
 
 export const AUXILIARY_TYPES = [
-  { value: 'CUSTOMER', label: '客户' },
-  { value: 'SUPPLIER', label: '供应商' },
-  { value: 'EMPLOYEE', label: '员工' },
+  { value: 'LEGAL_ENTITY', label: '法人主体' },
   { value: 'DEPARTMENT', label: '部门' },
+  { value: 'COST_CENTER', label: '成本中心' },
   { value: 'PROJECT', label: '项目' }
 ]
 
-export const AUXILIARY_LABELS = AUXILIARY_TYPES.reduce((acc, item) => {
-  acc[item.value] = item.label
-  return acc
-}, {})
+export const AUXILIARY_LABELS = {
+  ...AUXILIARY_TYPES.reduce((acc, item) => {
+    acc[item.value] = item.label
+    return acc
+  }, {}),
+  // 历史演示数据/旧接口使用过的核算维度，仅保留展示兼容
+  CUSTOMER: '客户',
+  SUPPLIER: '供应商',
+  EMPLOYEE: '员工'
+}
 
 export const VOUCHER_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
-  { value: 'PENDING', label: '待审核', tone: 'warn' },
+  { value: 'SUBMITTED', label: '待审核', tone: 'warn' },
   { value: 'REVIEWED', label: '已审核', tone: 'info' },
   { value: 'POSTED', label: '已记账', tone: 'ok' },
   { value: 'REVERSED', label: '已红冲', tone: 'danger' }
@@ -89,6 +95,7 @@ export const PERSONAS = [
     roles: ['FIN_MANAGER'],
     permissions: [
       'fin:read',
+      'fin:account:write',
       'fin:voucher:write',
       'fin:voucher:review',
       'fin:voucher:post',
@@ -101,8 +108,8 @@ export const PERSONAS = [
     key: 'maker',
     label: '制单会计',
     roles: ['FIN_ACCOUNTANT'],
-    permissions: ['fin:read', 'fin:voucher:write', 'fin:report:read'],
-    note: '可制单与查看报表，无审核、记账与关账权限'
+    permissions: ['fin:read', 'fin:account:write', 'fin:voucher:write', 'fin:report:read'],
+    note: '可维护科目、制单与查看报表，无审核、记账与关账权限'
   },
   {
     key: 'reviewer',

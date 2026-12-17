@@ -175,7 +175,7 @@ function formatTime(value) {
           </div>
           <dl class="fin-kv">
             <dt>会计期间</dt>
-            <dd>{{ voucher.period }}</dd>
+            <dd>{{ periodName || voucher.period }}</dd>
             <dt>凭证日期</dt>
             <dd>{{ voucher.date }}</dd>
             <dt>凭证类型</dt>

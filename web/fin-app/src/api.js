@@ -152,11 +152,9 @@ export function createApi({
       createAccount: body => request('/api/fin/accounts', { method: 'POST', body }),
       updateAccount: (id, body) => request(`/api/fin/accounts/${id}`, { method: 'PUT', body }),
       periods: () => request('/api/fin/periods'),
-      // fin.yaml 仅定义关账端点，反关账复用同一路径并以 action=REOPEN 区分（待后端确认）
       closePeriod: (id, remark) =>
-        request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { action: 'CLOSE', remark } }),
-      reopenPeriod: id =>
-        request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { action: 'REOPEN' } }),
+        request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { comment: remark } }),
+      reopenPeriod: id => request(`/api/fin/periods/${id}/reopen`, { method: 'POST', body: {} }),
       vouchers: params => request(withQuery('/api/fin/vouchers', params)),
       voucher: id => request(`/api/fin/vouchers/${id}`),
       createVoucher: body => request('/api/fin/vouchers', { method: 'POST', body }),
@@ -175,22 +173,65 @@ export function createApi({
   }
 
   // 真实接口：出入参经 backend.js 适配到统一视图模型
+  // 契约中会计期间查询参数为 periodId（界面内部统一用期间 ID），这里统一翻译。
+  const voucherQuery = params => withQuery('/api/fin/vouchers', {
+    periodId: params?.period,
+    status: params?.status && params.status !== 'ALL' ? params.status : undefined,
+    keyword: params?.keyword,
+    page: params?.page,
+    size: params?.size
+  })
+
+  // 科目筛选：契约仅支持 keyword/type/status，界面额外的类型/方向/辅助核算在本地过滤
+  const accountFilters = params => {
+    const { category, direction, auxiliary, ...rest } = params || {}
+    const typeMap = { ASSET: 'ASSET', LIABILITY: 'LIABILITY', EQUITY: 'EQUITY', COST: 'COST' }
+    const query = withQuery('/api/fin/accounts/tree', {
+      keyword: rest.keyword,
+      type: typeMap[category]
+    })
+    return { query, category, direction, auxiliary }
+  }
+
+  const filterAccounts = (nodes, { category, direction, auxiliary }) => (nodes || [])
+    .map(node => ({ ...node, children: filterAccounts(node.children, { category, direction, auxiliary }) }))
+    .filter(node => {
+      const categoryOk = !category || category === 'ALL' || node.category === category
+      const directionOk = !direction || direction === 'ALL' || node.direction === direction
+      const auxiliaryOk = !auxiliary || auxiliary === 'ALL'
+        || (node.auxiliary || []).includes(auxiliary)
+      const parentOk = node.children.length > 0
+      return (categoryOk && directionOk && auxiliaryOk) || parentOk
+    })
+
   return {
     mock: false,
     accountsTree: async params => {
-      const data = toAccountTree(await request(withQuery('/api/fin/accounts/tree', params)))
-      return { ...data, items: data.items.length ? data.items : flattenTree(data.roots) }
+      const filters = accountFilters(params)
+      let data = toAccountTree(await request(filters.query))
+      if (filters.category && filters.category !== 'ALL'
+          || (filters.direction && filters.direction !== 'ALL')
+          || (filters.auxiliary && filters.auxiliary !== 'ALL')) {
+        data = { ...data, roots: filterAccounts(data.roots, filters) }
+      }
+      const items = data.items.length ? data.items : flattenTree(data.roots)
+      return { ...data, items }
     },
-    accounts: async params => toAccountList(await request(withQuery('/api/fin/accounts', params))),
+    accounts: async params => toAccountList(await request(withQuery('/api/fin/accounts', {
+      keyword: params?.keyword,
+      type: params?.category && params.category !== 'ALL' && params.category !== 'PROFIT_LOSS'
+        ? params.category : undefined,
+      status: params?.status
+    }))),
     createAccount: body => request('/api/fin/accounts', { method: 'POST', body: toAccountRequest(body) }),
     updateAccount: (id, body) =>
       request(`/api/fin/accounts/${id}`, { method: 'PUT', body: toAccountUpdate(body) }),
     periods: async () => toPeriods(await request('/api/fin/periods')),
     closePeriod: (id, remark) =>
-      request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { action: 'CLOSE', remark } }),
+      request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { comment: remark } }),
     reopenPeriod: id =>
-      request(`/api/fin/periods/${id}/close`, { method: 'POST', body: { action: 'REOPEN' } }),
-    vouchers: async params => toVoucherPage(await request(withQuery('/api/fin/vouchers', params))),
+      request(`/api/fin/periods/${id}/reopen`, { method: 'POST', body: {} }),
+    vouchers: async params => toVoucherPage(await request(voucherQuery(params))),
     voucher: async id => toVoucher(await request(`/api/fin/vouchers/${id}`)),
     createVoucher: async body =>
       toVoucher(await request('/api/fin/vouchers', { method: 'POST', body: toVoucherRequest(body) })),
@@ -199,16 +240,28 @@ export function createApi({
     submitVoucher: async id => toVoucher(await request(`/api/fin/vouchers/${id}/submit`, { method: 'POST', body: {} })),
     reviewVoucher: async id => toVoucher(await request(`/api/fin/vouchers/${id}/review`, { method: 'POST', body: {} })),
     postVoucher: async id => toVoucher(await request(`/api/fin/vouchers/${id}/post`, { method: 'POST', body: {} })),
-    reverseVoucher: id => request(`/api/fin/vouchers/${id}/reverse`, { method: 'POST', body: {} }),
-    balanceSheet: async period => toBalanceSheet(await request(withQuery('/api/fin/reports/balance-sheet', { period }))),
-    profitLoss: async period => toIncomeStatement(await request(withQuery('/api/fin/reports/profit-loss', { period }))),
-    cashFlow: async period => toCashFlow(await request(withQuery('/api/fin/reports/cash-flow', { period }))),
-    ledger: async params => toLedger(await request(withQuery('/api/fin/reports/ledger', params))),
-    journal: async params => toJournal(await request(withQuery('/api/fin/reports/ledger', params))),
+    reverseVoucher: async id => toVoucher(await request(`/api/fin/vouchers/${id}/reverse`, { method: 'POST', body: {} })),
+    balanceSheet: async period =>
+      toBalanceSheet(await request(withQuery('/api/fin/reports/balance-sheet', { periodId: period }))),
+    profitLoss: async period =>
+      toIncomeStatement(await request(withQuery('/api/fin/reports/profit-loss', { periodId: period }))),
+    cashFlow: async period =>
+      toCashFlow(await request(withQuery('/api/fin/reports/cash-flow', { periodId: period }))),
+    ledger: async params => toLedger(await request(withQuery('/api/fin/reports/ledger', {
+      periodId: params?.period,
+      accountId: params?.accountId
+    }))),
+    journal: async params => toJournal(await request(withQuery('/api/fin/reports/ledger', {
+      periodId: params?.period,
+      accountId: params?.accountId
+    }))),
     metaOptions: async params => {
       const periods = toPeriods(await request('/api/fin/periods')).items
-      const meta = await request(withQuery('/api/fin/meta/options', params)).catch(() => null)
-      return toMetaOptions(meta, periods)
+      const [meta, accounts] = await Promise.all([
+        request(withQuery('/api/fin/meta/options', params)).catch(() => null),
+        request(withQuery('/api/fin/accounts', {})).catch(() => null)
+      ])
+      return toMetaOptions(meta, periods, toAccountList(accounts).items)
     }
   }
 }

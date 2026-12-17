@@ -157,6 +157,17 @@ class FinCalendar {
         }
     }
 
+    void markOpen(String tenantId, String periodId, Timestamp updatedAt) {
+        int updated = jdbc.update("""
+                UPDATE fin_period SET status = 'OPEN', closed_at = NULL, closed_by = NULL,
+                    updated_at = ?
+                WHERE tenant_id = ? AND id = ? AND status = 'CLOSED'
+                """, updatedAt, tenantId, periodId);
+        if (updated == 0) {
+            throw ApiException.conflict("该会计期间未关账，请刷新后重试");
+        }
+    }
+
     private PeriodRow map(ResultSet rs, int index) throws SQLException {
         java.sql.Date start = rs.getDate("start_date");
         java.sql.Date end = rs.getDate("end_date");

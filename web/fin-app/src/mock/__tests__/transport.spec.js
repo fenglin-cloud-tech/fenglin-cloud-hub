@@ -19,8 +19,8 @@ describe('财务会计 mock 接口', () => {
     expect(assets.roots.length).toBeGreaterThan(0)
     expect(assets.roots.every(node => node.category === 'ASSET')).toBe(true)
 
-    const auxiliary = await transport.handle('/api/fin/accounts?auxiliary=CUSTOMER')
-    expect(auxiliary.items.every(node => node.auxiliary.includes('CUSTOMER'))).toBe(true)
+    const auxiliary = await transport.handle('/api/fin/accounts?auxiliary=LEGAL_ENTITY')
+    expect(auxiliary.items.every(node => node.auxiliary.includes('LEGAL_ENTITY'))).toBe(true)
   })
 
   it('新增与编辑科目写入 mock 状态', async () => {
@@ -50,8 +50,8 @@ describe('财务会计 mock 接口', () => {
     expect(page.items).toHaveLength(5)
     expect(page.total).toBeGreaterThan(5)
 
-    const pending = await transport.handle('/api/fin/vouchers?status=PENDING')
-    expect(pending.items.every(item => item.status === 'PENDING')).toBe(true)
+    const pending = await transport.handle('/api/fin/vouchers?status=SUBMITTED')
+    expect(pending.items.every(item => item.status === 'SUBMITTED')).toBe(true)
 
     const keyword = await transport.handle('/api/fin/vouchers?keyword=折旧')
     expect(keyword.items[0].summary).toContain('折旧')
@@ -65,7 +65,7 @@ describe('财务会计 mock 接口', () => {
       method: 'POST',
       actor: '林清'
     })
-    expect(submitted.status).toBe('PENDING')
+    expect(submitted.status).toBe('SUBMITTED')
 
     await expect(
       transport.handle('/api/fin/vouchers/vch_202612_0004/review', { method: 'POST', actor: '林清' })

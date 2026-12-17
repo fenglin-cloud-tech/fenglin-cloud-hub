@@ -8,7 +8,7 @@ const voucher = {
   period: '2026-12',
   date: '2026-12-05',
   type: '记',
-  status: 'PENDING',
+  status: 'SUBMITTED',
   summary: '支付苏州精密机械供应商货款',
   createdBy: '朱峰',
   createdAt: '2026-12-05T14:20:00+08:00',
@@ -26,7 +26,7 @@ const voucher = {
       accountName: '应付账款',
       debit: 156800,
       credit: 0,
-      auxiliary: { SUPPLIER: '苏州精密机械有限公司' }
+      auxiliary: { LEGAL_ENTITY: '苏州精密机械有限公司' }
     },
     {
       id: 'l2',
@@ -55,7 +55,7 @@ describe('凭证详情', () => {
     expect(screen.getByText('记-2026-12-0002')).toBeInTheDocument()
     expect(screen.getByText('支付苏州精密机械供应商货款')).toBeInTheDocument()
     expect(screen.getByText('应付账款')).toBeInTheDocument()
-    expect(screen.getByText('供应商：苏州精密机械有限公司')).toBeInTheDocument()
+    expect(screen.getByText('法人主体：苏州精密机械有限公司')).toBeInTheDocument()
     expect(screen.getAllByText('156,800.00').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('付款申请单.pdf')).toBeInTheDocument()
     expect(screen.getByText('朱峰 · 2026-12-05 14:20:00')).toBeInTheDocument()

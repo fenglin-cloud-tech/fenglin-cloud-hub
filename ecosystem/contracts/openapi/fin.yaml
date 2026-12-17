@@ -15,8 +15,8 @@ info:
       必须为三个不同用户，否则返回 403。
     - 关账后禁止在已关账期间录入或记账；跨期费用按期间规则落入之后最早的开放期间，
       并在凭证 `crossPeriod=true` 与 `memo` 中标记。
-    - 权限点：`fin:read`、`fin:voucher:write`、`fin:voucher:review`、`fin:voucher:post`、
-      `fin:period:close`、`fin:report:read`。
+    - 权限点：`fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、
+      `fin:voucher:post`、`fin:period:close`、`fin:report:read`。
 servers:
   - url: http://localhost:8080
     description: 本地用户端网关
@@ -98,7 +98,7 @@ paths:
       description: 科目编码为 4 位或 6 位数字，同一租户内唯一；未指定类型与余额方向时继承父科目。
       operationId: createAccount
       security: [{ bearerAuth: [] }]
-      x-permission: fin:voucher:write
+      x-permission: fin:account:write
       requestBody:
         required: true
         content:
@@ -122,7 +122,7 @@ paths:
       summary: 修改科目（请求体携带 id）
       operationId: updateAccount
       security: [{ bearerAuth: [] }]
-      x-permission: fin:voucher:write
+      x-permission: fin:account:write
       requestBody:
         required: true
         content:
@@ -148,7 +148,7 @@ paths:
       summary: 修改科目（路径携带 id）
       operationId: updateAccountById
       security: [{ bearerAuth: [] }]
-      x-permission: fin:voucher:write
+      x-permission: fin:account:write
       parameters:
         - name: accountId
           in: path
@@ -229,6 +229,42 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/PeriodCloseResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/fin/periods/{periodId}/reopen:
+    post:
+      tags: [期间]
+      summary: 反关账
+      description: |
+        撤销关账：将关账时自动生成的 `PERIOD_CLOSE` 结转凭证置为 `REVERSED`（报表仅统计 `POSTED`，
+        因此自动剔除），期间恢复为 `OPEN`。反关账需 `fin:period:close` 权限并写入审计
+        （`FIN_PERIOD_REOPEN`）；未关账期间返回 409。
+      operationId: reopenPeriod
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:period:close
+      parameters:
+        - name: periodId
+          in: path
+          required: true
+          schema: { type: string, example: tnt_demo_p_2026-12 }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeriodCloseRequest' }
+      responses:
+        '200':
+          description: 反关账后的期间
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Period' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -949,6 +985,24 @@ components:
         status: { type: string, enum: [OPEN, CLOSED] }
         closedAt: { type: string, format: date-time, nullable: true }
         closedBy: { type: string, nullable: true }
+        voucherCount:
+          type: integer
+          description: 本期间凭证总数（仅期间列表返回，单期间返回为 0）
+        pendingCount:
+          type: integer
+          description: 待审核（SUBMITTED）凭证数
+        draftCount:
+          type: integer
+          description: 草稿（DRAFT）凭证数
+        debitTotal:
+          type: number
+          description: 本期间已记账凭证借方合计
+        creditTotal:
+          type: number
+          description: 本期间已记账凭证贷方合计
+        balanced:
+          type: boolean
+          description: 已记账借贷合计是否相等
 
     Dimension:
       type: object

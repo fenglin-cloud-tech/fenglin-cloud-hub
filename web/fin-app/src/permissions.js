@@ -96,7 +96,7 @@ export function voucherActionState(voucher, { can, userName = '', periodStatus =
 
   const review = !hasReview
     ? { visible: false, allowed: false, reason: '缺少审核权限 fin:voucher:review' }
-    : status !== 'PENDING'
+    : status !== 'SUBMITTED'
       ? deny('仅待审核凭证可审核')
       : isCreator
         ? deny('三权分离：制单人不可审核本人凭证')

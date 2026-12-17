@@ -23,7 +23,7 @@ function canWith(list) {
 function voucher(overrides = {}) {
   return {
     id: 'vch_1',
-    status: 'PENDING',
+    status: 'SUBMITTED',
     createdBy: '朱峰',
     reviewedBy: '',
     postedBy: '',

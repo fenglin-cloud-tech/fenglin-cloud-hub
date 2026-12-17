@@ -101,6 +101,44 @@ class FinPeriodCloseTest {
                         MANAGER, ALL_PERMISSIONS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.balanced").value(true));
+
+        // 反关账：撤销结转凭证并恢复开放，之后可继续录入；重复反关账返回 409。
+        mockMvc.perform(as(post("/api/fin/periods/tnt_demo_p_2026-12/reopen"), "tnt_demo",
+                        MANAGER, ALL_PERMISSIONS)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"反关账复核\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OPEN"));
+
+        mockMvc.perform(as(get("/api/fin/vouchers?source=PERIOD_CLOSE"), "tnt_demo", MANAGER,
+                        ALL_PERMISSIONS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value("REVERSED"));
+
+        String extraId = MAPPER.readTree(mockMvc.perform(
+                        as(post("/api/fin/vouchers"), "tnt_demo", ACCOUNTANT, ALL_PERMISSIONS)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(voucherBody("反关账后补录", 20)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asText();
+
+        mockMvc.perform(as(post("/api/fin/periods/tnt_demo_p_2026-12/reopen"), "tnt_demo",
+                        MANAGER, ALL_PERMISSIONS)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isConflict());
+
+        // 反关账后可再次关账：结转凭证来源标识按次生成，不会命中唯一索引。
+        mockMvc.perform(as(post("/api/fin/vouchers/" + extraId + "/submit"), "tnt_demo",
+                ACCOUNTANT, ALL_PERMISSIONS)).andExpect(status().isOk());
+        mockMvc.perform(as(post("/api/fin/vouchers/" + extraId + "/review"), "tnt_demo",
+                MANAGER, ALL_PERMISSIONS)).andExpect(status().isOk());
+        mockMvc.perform(as(post("/api/fin/vouchers/" + extraId + "/post"), "tnt_demo",
+                POSTER, ALL_PERMISSIONS)).andExpect(status().isOk());
+        mockMvc.perform(as(post("/api/fin/periods/tnt_demo_p_2026-12/close"), "tnt_demo",
+                        MANAGER, ALL_PERMISSIONS)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"二次关账\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.period.status").value("CLOSED"))
+                .andExpect(jsonPath("$.data.closingGenerated").value(true));
     }
 
     private String createAndPost(double amount) throws Exception {

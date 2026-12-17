@@ -8,7 +8,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 final class FinTestSupport {
 
     static final String ALL_PERMISSIONS = "fin:read,fin:voucher:write,fin:voucher:review,"
-            + "fin:voucher:post,fin:period:close,fin:report:read";
+            + "fin:voucher:post,fin:period:close,fin:report:read,fin:account:write";
 
     static final String ACCOUNTANT = "u_caiwu";
     static final String MANAGER = "u_caiwuzhuguan";

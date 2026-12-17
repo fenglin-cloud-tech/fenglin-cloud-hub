@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -6,6 +6,7 @@
 > 同时在 `web/workbench` 内交付 P1 统一工作台前端（统一待办、消息中心、应用中心与工作台首页），接口契约见 `ecosystem/contracts/openapi/workbench.yaml`。
 > P3 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·组织人事」业务域：法人/部门/岗位/编制、组织树、员工花名册、入职（同步开通 IAM 账号）/转正/调岗（同步 IAM 组织归属）/离职（停用 IAM 账号）、异动时间线、劳动合同元数据与通讯录，契约见 `ecosystem/contracts/openapi/hcm.yaml`。
 > P5 打通「组织人事 × 费用报销」主数据与审批链路：费用域消费 HCM 员工事件并保存员工组织投影，报销单自动带出部门/成本中心/直属上级，审批路由直属上级优先、无上级回退租户管理员/HR 管理员，离职后阻断新报销并在工作台提示。
+> P7 在 `domains/fin` + `web/fin-app` 交付「丰麟云财务·财务会计」（FL-FIN-03）：会计科目、币种汇率、会计期间、核算维度、期初余额、凭证录入/提交/审核/记账/红冲、期末结转关账与反关账、资产负债表/利润表/现金流量表/科目余额表/明细账；费用报销审批通过自动生成凭证，制单/审核/记账三权分离，契约见 `ecosystem/contracts/openapi/fin.yaml`。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -35,6 +36,9 @@
 | 审批路由（P5） | 直属上级可审批时优先由上级审批；无上级/上级离职或无平台账号时回退租户管理员/HR 管理员；金额阈值 `FL_EXPENSE_APPROVAL_AMOUNT_THRESHOLD` 可配置，默认 0 不启用 |
 | 离职联动（P5） | 员工离职事件后费用域投影置为 LEFT，新建报销返回 409；工作台消费同一事件生成「员工离职提醒」消息，重复投递幂等 |
 | 工作台待办（P5） | 待办展示申请人、部门、金额与审批人；仅路由审批人可处理，防止越权审批 |
+| 财务会计（P7 / FL-FIN-03） | 独立微应用：科目表（树形/列表、辅助核算、科目维护）、凭证（录入/编辑/提交/审核/记账/红冲、三权分离）、期间管理（试算平衡、月结关账、反关账）、财务报表（资产负债表、利润表、现金流量表、科目余额表、明细账）与 CSV 导出 |
+| 财务事件与自动凭证（P7） | 消费 `fl.expense.report.approved` 自动生成「借费用科目 / 贷其他应付款—员工报销款」草稿凭证，按 `(tenant, EXPENSE, reportId)` 幂等；记账发布 `fl.fin.voucher.posted.v1`，关账发布 `fl.fin.period.closed.v1` |
+| 财务权限点（P7） | `fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、`fin:voucher:post`、`fin:period:close`、`fin:report:read`；制单、审核、记账三权分离，关账与反关账写审计 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -87,9 +91,11 @@ scripts/stop-local.sh
 | 管理端 | http://localhost:5174 | 独立部署单元 |
 | 费用微应用（独立） | http://localhost:5175 | 独立构建的 ESM 模块 |
 | 组织人事微应用（独立） | http://localhost:5176 | 独立构建的 ESM 模块，由工作台 `/apps/hcm` 动态装载 |
+| 财务会计微应用（独立） | http://localhost:5177 | 独立构建的 ESM 模块，由工作台 `/apps/fin` 动态装载 |
 | 用户端网关 | http://localhost:8080 | `/api/**` |
 | 管理端网关 | http://localhost:8090 | `/api/admin/**`、`/api/audit/**` |
 | 组织人事服务 | http://localhost:8087 | `/api/hcm/**`（端口被占用时用 `FL_HCM_PORT=18087` 覆盖，脚本会同步设置网关 `FL_HCM_URI`） |
+| 财务会计服务 | http://localhost:8088 | `/api/fin/**`（端口被占用时用 `FL_FIN_PORT=18088` 覆盖，脚本会同步设置网关 `FL_FIN_URI`） |
 
 ### 2.3 演示账号
 
@@ -101,6 +107,8 @@ scripts/stop-local.sh
 | `tenantadmin2` | `User@12345` | 租户管理员（tnt_second） | 用户端，第二租户回退审批人 |
 | `hradmin` | `User@12345` | HR 管理员（tnt_demo） | 用户端，组织人事全量权限（含组织维护与离职） |
 | `hrmanager` | `User@12345` | HR 经理（tnt_demo） | 用户端，组织人事员工写权限、无组织维护 |
+| `caiwu` | `User@12345` | 财务会计（tnt_demo，`FINANCE_ACCOUNTANT`） | 用户端，科目维护 + 制单 + 报表，无审核/记账/关账 |
+| `caiwuzhuguan` | `User@12345` | 财务主管（tnt_demo，`FINANCE_MANAGER`） | 用户端，审核 + 记账 + 关账/反关账 + 报表，无制单 |
 | `platformadmin` | `Admin@12345` | 平台管理员 | 管理端 |
 
 > 本地默认 `FL_MFA_ENABLED=false`，管理端登录不弹二次认证；需要验证 MFA 时以 `FL_MFA_ENABLED=true` 启动 IAM，按第 9 节 ADR-P1-004 的接口完成绑定与挑战。
@@ -114,6 +122,7 @@ scripts/stop-local.sh
 5. 打开 http://localhost:5174 → 使用 `platformadmin / Admin@12345` 登录 → 查看租户清单与审计事件（应包含 `EXPENSE_REPORT_SUBMIT`、`WORKBENCH_TODO_APPROVE`、`AUTH_LOGIN`）。
 6. 用 `lisi` 登录并进入「丰麟云创制造示范」→ 报销单只有 2 条，验证租户隔离。
 7. 用 `tenantadmin`（或 `hradmin`）登录 → 应用中心 → 「丰麟云人力·组织人事」→ 组织架构 / 员工花名册 / 通讯录；依次办理入职（自动开通 IAM 账号）、转正、调岗、离职（自动停用 IAM 账号），员工详情与时间线应与列表一致。离职后该员工再提交报销会被阻断，工作台消息中心出现离职提醒。
+8. 财务会计（真实 `/api/fin/**`）：`zhangsan` 登录 → 选租户 → 费用应用提交报销 → `tenantadmin` 在工作台待办审批通过 → 费用域发布 `fl.expense.report.approved` → 财务域自动生成草稿凭证 → `caiwu` 登录进入「应用中心 → 丰麟云财务·财务会计」查看自动凭证并提交审核 → `caiwuzhuguan` 审核 → `tenantadmin` 记账（三权分离：制单/审核/记账不得同一人）→ 财务报表页查看资产负债表/利润表/科目余额表 → 期间管理页月结关账 → 关账后录入凭证被阻断（422）。
 
 也可直接运行：
 
@@ -121,7 +130,7 @@ scripts/stop-local.sh
 python3 scripts/smoke-test.py
 ```
 
-覆盖：8 个服务健康、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，以及组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离）。
+覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），以及财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断）。
 
 ### 2.5 统一工作台（P1）与 mock 预览
 
@@ -170,6 +179,9 @@ npm test -w @fl/workbench
 # 组织人事微应用组件与 mock 接口测试
 npm test -w @fl/hcm-app
 
+# 财务会计微应用组件与 mock 接口测试
+npm test -w @fl/fin-app
+
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
 ```
@@ -205,6 +217,15 @@ python3 scripts/smoke-test.py
 | `WorkbenchHcmLinkageTest` | 待办展示申请人/部门/金额/审批人、非审批人 403、HCM 离职消息幂等 |
 | `transport.spec.js`（hcm-app） | 演示数据层路由、入转调离状态流转与查询 |
 | `OrgView/RosterView/EmployeeDetail/EmployeeForm.spec.js` | 组织树与编制、花名册筛选分页、员工档案与时间线、入职/转正/调岗/离职表单校验与提交 |
+| `FinAccountTest` / `FinVoucherWorkflowTest` | 科目树与元数据、子科目创建并用于凭证；凭证录入/提交/审核/记账/红冲与状态机 |
+| `FinPermissionTest` | `fin:*` 权限点逐项校验，含科目维护独立权限点 `fin:account:write` |
+| `FinExpenseVoucherTest` | 报销审批自动凭证借贷与来源、按单据幂等、费用类别科目映射 |
+| `FinPeriodCloseTest` | 未记账凭证阻断关账、结转损益、关账后禁止录入、反关账恢复开放 |
+| `FinReportTest` | 资产负债表平衡、利润表本期/累计、科目余额表试算平衡、现金流量表勾稽 |
+| `FinTenantIsolationTest` | 凭证/科目/期间/报表跨租户隔离与越权 403 |
+| `permissions.spec.js`（fin-app） | 权限点驱动视图收缩与三权分离按钮可用性 |
+| `transport.spec.js`（fin-app） | 演示数据层：科目筛选、凭证流转三权分离、期间关账/反关账、报表口径 |
+| `AccountsView/VouchersView/VoucherDetail/VoucherEditor/PeriodsView/ReportsView.spec.js` | 科目树与维护、凭证列表与详情、借贷平衡校验、期间关账检查、报表渲染 |
 
 ### 3.1 数据库迁移说明
 
@@ -221,6 +242,50 @@ python3 scripts/smoke-test.py
 
 P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、无头浏览器 UI 主链通过（截图见 `docs/screenshots/`）。
 本轮 P1 实际执行：`npm run build`（三个前端）通过、`npm test -w @fl/workbench` 15 个测试通过、无头浏览器（mock 模式）覆盖首页/待办/消息/应用中心并输出 8 张截图。
+
+### 3.2 财务会计（FL-FIN-03）集成说明
+
+集成分支 `fin-integration`，基线为 P5 `fbaa687`，合并来源：后端 `3dc3041`（`fin-backend`）、前端 `e3ae9f0`（`fin-frontend`）。两个 bundle 同名分支 `hcm-integration`，按 bundle 分别 fetch 到本地 `fin-backend` / `fin-frontend` 后再合并，两次合并均无冲突。
+
+**契约收敛（`ecosystem/contracts/openapi/fin.yaml` ↔ `web/fin-app/src/backend.js`）**
+
+| 差异 | 处理 |
+| --- | --- |
+| 凭证入参：前端 `date/period/totalDebit...`，契约 `voucherDate/periodId/lines[].debitAmount...` | 前端适配层 `toVoucherRequest` 统一映射，凭证类型与摘要/附件透传 |
+| 状态枚举：前端 `PENDING`，契约 `SUBMITTED` | 前后端统一为 `DRAFT/SUBMITTED/REVIEWED/POSTED/REVERSED`，存量演示数据同步 |
+| 科目入参：`PROFIT_LOSS`、`direction`、`auxiliary` | `PROFIT_LOSS→EXPENSE`；更新仅提交 `name/status/auxiliaryDimensions`；科目树按 `type` 查询后本地过滤方向与辅助维度 |
+| 期间列表无试算/凭证统计 | 后端 `Period` 增加 `voucherCount/pendingCount/draftCount/debitTotal/creditTotal/balanced`（按 `period_id` 聚合已记账凭证），契约同步补字段 |
+| 报表结构：`sections[].lines[].amount` | 前端 `toBalanceSheet/toIncomeStatement/toCashFlow` 按契约 sections 还原三张报表；利润表 `currentAmount/yearAmount`、现金流量表 `operating/investing/financing`+`reconciled`、科目余额表 `accounts[]+total*+balanced` |
+| 附件：契约单数 `attachment{fileName,contentType,sizeBytes,storageKey}` | 前端按单数元数据展示，不落文件本体 |
+| 期间参数：前端 `period`，契约 `periodId` | `api.js` 真实分支统一转换为 `periodId` |
+| 元数据选项：前端期望 `accounts` | `metaOptions` 并发取期间与科目后合并，仅保留启用末级科目 |
+
+**能力补齐**
+
+- 反关账：新增 `POST /api/fin/periods/{periodId}/reopen`（`fin:period:close` 权限 + `FIN_PERIOD_REOPEN` 审计）。实现为撤销关账时生成的 `PERIOD_CLOSE` 结转凭证（置 `REVERSED`）并将期间恢复 `OPEN`；前端期间管理在已关账期间展示"反关账"。
+- 科目维护权限点：新增 `fin:account:write`（V10 迁移为平台管理员/租户管理员/财务会计师/财务主管授权），科目新增与修改改由该权限点保护，前端切换到同一权限点。
+- 应用中心 403：V10 为 `FINANCE_ACCOUNTANT`/`FINANCE_MANAGER`/`HR_ADMIN`/`HR_MANAGER` 补齐 `workbench:read`、`workbench:message:write`、`workbench:app:subscribe`，财务账号可从工作台应用中心启动财务会计。
+- 重复关账：同一期间反关账后再次关账会与既有结转凭证命中 `uk_fin_voucher_source`，结转凭证 `source_ref` 改为按次生成（`{periodId}:CLOSE:{epochMillis}`），并补 `FinPeriodCloseTest` 二次关账用例。
+
+**已知限制**
+
+- 真实模式下科目表余额列为"—"（契约 `Account` 未提供余额字段）；资产负债表"年初余额"为"—"（契约未提供年初数）。
+- 附件仅保存元数据，文件由对象存储托管（本期不实现上传通道）。
+- 现金流量表为管理口径（经营/投资/筹资三类 + 勾稽标记），未细化到现金流量表项目行。
+
+**本轮执行结果**
+
+| 项目 | 结果 |
+| --- | --- |
+| `mvn -B test` | 11 个模块、131 个测试全部通过（FIN 19 个，含反关账与 `fin:account:write` 用例） |
+| `npm install` / `npm run build` | 通过，产出工作台、管理端、费用、组织人事、财务会计五个前端产物 |
+| `npm test -w @fl/workbench` | 4 个测试文件、15 个用例通过 |
+| `npm test -w @fl/fin-app` | 8 个测试文件、44 个用例通过 |
+| `python3 scripts/smoke-test.py`（H2） | 100 项检查全部通过（含 FIN 自动凭证、三权分离、三张报表、月结关账与关账后录入 422） |
+| PostgreSQL `postgres` profile | 本环境无 PostgreSQL 实例，未执行（迁移脚本未改动，沿用 3.1 已验证结论） |
+| 端口 | 8087/8088 被占用，使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，冒烟用 `FL_HCM_HEALTH_URL`/`FL_FIN_HEALTH_URL` 覆盖 |
+
+真实模式浏览器联调链路（全部请求命中 `/api/fin/**`，无 mock）：张三登录 → 选租户 → 费用应用提交报销 → tenantadmin 工作台审批 → 自动凭证 → 财务审核 → 记账 → 资产负债表/利润表/科目余额表 → 月结关账 → 关账后录入被阻断。
 
 ---
 

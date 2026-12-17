@@ -24,7 +24,7 @@ const items = [
     no: '记-2026-12-0002',
     date: '2026-12-05',
     summary: '支付供应商货款',
-    status: 'PENDING',
+    status: 'SUBMITTED',
     createdBy: '朱峰',
     debitTotal: 156800,
     creditTotal: 156800,
@@ -53,10 +53,10 @@ describe('凭证列表视图', () => {
     })
 
     await fireEvent.update(screen.getByLabelText('按期间筛选'), '2026-11')
-    await fireEvent.update(screen.getByLabelText('按状态筛选'), 'PENDING')
+    await fireEvent.update(screen.getByLabelText('按状态筛选'), 'SUBMITTED')
     await fireEvent.update(screen.getByLabelText('搜索凭证'), ' 货款 ')
     await fireEvent.click(screen.getByRole('button', { name: '查询' }))
-    expect(onSearch).toHaveBeenCalledWith({ period: '2026-11', status: 'PENDING', keyword: '货款' })
+    expect(onSearch).toHaveBeenCalledWith({ period: '2026-11', status: 'SUBMITTED', keyword: '货款' })
 
     await fireEvent.click(screen.getByRole('button', { name: '重置' }))
     expect(onReset).toHaveBeenCalledTimes(1)
