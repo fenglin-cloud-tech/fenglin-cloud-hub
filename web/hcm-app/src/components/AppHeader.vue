@@ -8,7 +8,9 @@ const props = defineProps({
   mock: { type: Boolean, default: true },
   persona: { type: String, default: 'hr' },
   showPersona: { type: Boolean, default: false },
-  viewLabel: { type: String, default: '' }
+  viewLabel: { type: String, default: '' },
+  title: { type: String, default: '组织人事' },
+  subtitle: { type: String, default: '组织架构 · 编制 · 员工全生命周期 · 通讯录' }
 })
 
 const emit = defineEmits(['toggle-mock', 'persona-change'])
@@ -21,8 +23,8 @@ const personaOptions = computed(() => PERSONAS)
     <div class="hcm-brand">
       <span class="hcm-logo" aria-hidden="true">丰麟云人力</span>
       <div class="hcm-brand-text">
-        <h2>组织人事</h2>
-        <p>组织架构 · 编制 · 员工全生命周期 · 通讯录</p>
+        <h2>{{ title }}</h2>
+        <p>{{ subtitle }}</p>
       </div>
     </div>
     <div class="hcm-top-right">

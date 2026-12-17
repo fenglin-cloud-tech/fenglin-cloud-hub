@@ -1,4 +1,6 @@
 // 权限与控制视图：按 hcm:* 权限点控制按钮，并派生管理员 / 经理 / 员工自助视图
+// 考勤与排班复用同一登录态，按 att:* 权限点派生员工 / 经理 / HR 三种考勤视图
+import { ATT_PERMISSIONS } from './attendance/constants'
 import { PERSONAS } from './constants'
 
 export const HCM_PERMISSIONS = {
@@ -14,7 +16,7 @@ export function createPermissionSet(permissions = []) {
   return {
     values: [...set],
     has: permission => set.has(permission),
-    any: () => [...set].some(item => item.startsWith('hcm:'))
+    any: () => [...set].some(item => item.startsWith('hcm:') || item.startsWith('att:'))
   }
 }
 
@@ -23,7 +25,7 @@ export function createPermissionSet(permissions = []) {
  * - admin：同时具备员工与组织写权限（HR 管理员）
  * - manager：仅具备员工写权限（部门经理，简化视图）
  * - self：只读（员工自助，仅本人信息 + 通讯录）
- * - denied：无任何 hcm:* 权限
+ * - denied：无任何 hcm:* / att:* 权限
  */
 export function resolveViewMode(permissions = []) {
   const can = createPermissionSet(permissions)
@@ -37,6 +39,23 @@ export function resolveViewMode(permissions = []) {
     return 'manager'
   }
   return 'self'
+}
+
+/**
+ * 考勤视图：
+ * - hr：具备排班写权限或月结权限
+ * - manager：具备请假/加班审批权限
+ * - employee：仅本人考勤与申请
+ */
+export function resolveAttendanceScope(permissions = []) {
+  const can = createPermissionSet(permissions)
+  if (can.has(ATT_PERMISSIONS.SCHEDULE_WRITE) || can.has(ATT_PERMISSIONS.SUMMARY_CLOSE)) {
+    return 'hr'
+  }
+  if (can.has(ATT_PERMISSIONS.LEAVE_APPROVE)) {
+    return 'manager'
+  }
+  return 'employee'
 }
 
 export function findPersona(key) {

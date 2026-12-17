@@ -64,7 +64,7 @@ export function messageCategoryLabel(category) {
 }
 
 export function appInitial(app) {
-  const name = (app?.brand || app?.name || '应用').replace('丰麟云', '')
+  const name = app?.initial || (app?.brand || app?.name || '应用').replace('丰麟云', '')
   return name.charAt(0) || '应'
 }
 
@@ -83,6 +83,19 @@ const APP_MANIFEST_OVERRIDES = {
   }
 }
 
+// 考勤与排班复用人力微应用，作为与「组织人事」并列的独立入口
+export const HCM_ATTENDANCE_APP_ID = 'fl-hcm-att'
+
+const HCM_ATTENDANCE_ENTRY = {
+  appId: HCM_ATTENDANCE_APP_ID,
+  name: '丰麟云人力·考勤与排班',
+  brand: '丰麟云人力',
+  domain: 'ATT',
+  description: '打卡、我的考勤、请假加班、异常申诉、团队出勤与排班月结',
+  initial: '考',
+  entryPath: '/apps/hcm?tab=attendance'
+}
+
 export function normalizeAppManifest(app) {
   if (!app || app.subscription !== 'SUBSCRIBED') {
     return app
@@ -96,4 +109,20 @@ export function normalizeAppManifest(app) {
     ...override,
     availability: 'READY'
   }
+}
+
+// 已订阅清单展开：组织人事之后并列插入考勤与排班入口
+export function expandAppEntries(apps = []) {
+  const result = []
+  ;(Array.isArray(apps) ? apps : []).forEach(app => {
+    result.push(app)
+    if (app?.appId === 'fl-hcm' && app.subscription === 'SUBSCRIBED') {
+      result.push({
+        ...app,
+        ...HCM_ATTENDANCE_ENTRY,
+        lastUsedAt: ''
+      })
+    }
+  })
+  return result
 }

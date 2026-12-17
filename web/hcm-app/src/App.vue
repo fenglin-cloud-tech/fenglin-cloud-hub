@@ -7,6 +7,7 @@ import EmployeeDetail from './components/EmployeeDetail.vue'
 import DirectoryView from './components/DirectoryView.vue'
 import EmployeeForm from './components/EmployeeForm.vue'
 import StatusState from './components/StatusState.vue'
+import AttendanceView from './attendance/AttendanceView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   HCM_PERMISSIONS,
@@ -32,6 +33,17 @@ const basePermissions = computed(() =>
   (Array.isArray(props.permissions) ? props.permissions : []).filter(Boolean)
 )
 
+function readParam(key) {
+  if (typeof window === 'undefined') {
+    return ''
+  }
+  try {
+    return new URLSearchParams(window.location.search).get(key) || ''
+  } catch {
+    return ''
+  }
+}
+
 const mockEnabled = ref(props.mock ? true : isMockEnabled(Boolean(props.token)))
 
 const personaKey = ref(
@@ -39,6 +51,12 @@ const personaKey = ref(
     ? personaByPermissions(basePermissions.value).key
     : (mockEnabled.value ? 'hr' : '')
 )
+
+// 演示视角深链：?persona=hr|manager|self（仅演示数据模式生效）
+const initialPersona = readParam('persona')
+if (mockEnabled.value && PERSONAS.some(item => item.key === initialPersona)) {
+  personaKey.value = initialPersona
+}
 
 const effectivePermissions = computed(() => {
   if (mockEnabled.value && personaKey.value) {
@@ -57,7 +75,12 @@ const client = computed(() => createApi({
   mock: mockEnabled.value
 }))
 
-const activeTab = ref(viewMode.value === 'self' ? 'me' : 'org')
+const activeTab = ref(
+  [...TABS, ...SELF_TABS].some(item => item.key === readParam('tab'))
+    ? readParam('tab')
+    : (viewMode.value === 'self' ? 'me' : 'org')
+)
+const attendanceSection = readParam('att')
 const tabs = computed(() => (viewMode.value === 'self' ? SELF_TABS : TABS))
 
 const viewLabel = computed(() => {
@@ -67,7 +90,17 @@ const viewLabel = computed(() => {
   return ''
 })
 
+const showAttendance = computed(() => activeTab.value === 'attendance')
+const headerTitle = computed(() => (showAttendance.value ? '考勤与排班' : '组织人事'))
+const headerSubtitle = computed(() =>
+  showAttendance.value
+    ? '今日打卡 · 我的考勤 · 请假加班 · 异常申诉 · 团队与月结'
+    : '组织架构 · 编制 · 员工全生命周期 · 通讯录'
+)
+
 const meta = ref({ departments: [], positions: [] })
+const attendanceMeta = ref(null)
+const attendanceKey = ref(0)
 const tree = ref([])
 const treeTotals = ref(null)
 const orgLoading = ref(true)
@@ -179,6 +212,15 @@ async function loadMeta() {
     }
   } catch {
     // 元数据失败不阻塞主流程，表单使用内置选项
+  }
+}
+
+async function loadAttendanceMeta() {
+  try {
+    attendanceMeta.value = await client.value.attendanceMeta()
+  } catch {
+    // 考勤元数据失败时组件回退到内置班次与地点选项
+    attendanceMeta.value = null
   }
 }
 
@@ -300,6 +342,9 @@ function switchTab(key) {
   if (key === 'me') {
     loadSelf(true)
   }
+  if (key === 'attendance' && !attendanceMeta.value) {
+    loadAttendanceMeta()
+  }
 }
 
 function openEmployee(id) {
@@ -408,6 +453,11 @@ function changePersona(key) {
   }
   selectedEmployeeId.value = ''
   detail.value = null
+  if (activeTab.value === 'attendance') {
+    attendanceKey.value += 1
+    showToast(`已切换到「${persona.label}」视角（演示）`)
+    return
+  }
   if (key === 'self') {
     activeTab.value = 'me'
     loadSelf(true)
@@ -433,6 +483,8 @@ function resetData() {
   orgError.value = ''
   roster.error = ''
   directory.error = ''
+  attendanceMeta.value = null
+  attendanceKey.value += 1
 }
 
 function toggleMock() {
@@ -465,6 +517,10 @@ function refreshAll() {
   if (activeTab.value === 'me') {
     loadSelf(true)
   }
+  if (activeTab.value === 'attendance') {
+    loadAttendanceMeta()
+    attendanceKey.value += 1
+  }
 }
 
 onMounted(() => {
@@ -472,6 +528,9 @@ onMounted(() => {
   loadOrg()
   if (viewMode.value === 'self') {
     loadSelf()
+  }
+  if (activeTab.value === 'attendance') {
+    loadAttendanceMeta()
   }
 })
 
@@ -488,6 +547,8 @@ onBeforeUnmount(() => {
       :mock="mockEnabled"
       :persona="personaKey || 'hr'"
       :view-label="viewLabel"
+      :title="headerTitle"
+      :subtitle="headerSubtitle"
       :show-persona="mockEnabled && viewMode !== 'denied'"
       @toggle-mock="toggleMock"
       @persona-change="changePersona"
@@ -588,6 +649,15 @@ onBeforeUnmount(() => {
           :can-view-detail="viewMode !== 'self'"
           @retry="loadDirectory"
           @view="openEmployee"
+        />
+
+        <AttendanceView
+          v-else-if="activeTab === 'attendance'"
+          :key="`attendance-${attendanceKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :meta="attendanceMeta"
+          :initial-section="attendanceSection"
         />
       </main>
     </template>
