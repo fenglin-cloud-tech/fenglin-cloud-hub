@@ -30,6 +30,7 @@
     <module>domains/expense</module>
     <module>domains/workbench</module>
     <module>domains/hcm</module>
+    <module>domains/fin</module>
   </modules>
 
   <properties>
