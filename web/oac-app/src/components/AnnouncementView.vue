@@ -234,7 +234,7 @@ function selectItem(id) {
           <div class="oac-announcement-meta">
             <span>{{ item.department }} · {{ item.author }}</span>
             <span>{{ item.publishedAt ? relativeTime(item.publishedAt) : '未发布' }}</span>
-            <span class="oac-num">已读 {{ item.readCount }}/{{ item.totalCount }}</span>
+            <span class="oac-num">{{ item.totalCount ? `已读 ${item.readCount}/${item.totalCount}` : `已读 ${item.readCount} 人` }}</span>
           </div>
         </li>
       </ul>
@@ -349,7 +349,7 @@ function selectItem(id) {
         <section class="oac-detail-section">
           <div class="oac-receipt-head">
             <h3>已读回执</h3>
-            <span class="oac-num">{{ selected.readCount }} / {{ selected.totalCount }} 人已读 · {{ readPercent }}%</span>
+            <span class="oac-num">{{ selected.totalCount ? `${selected.readCount} / ${selected.totalCount} 人已读 · ${readPercent}%` : `${selected.readCount} 人已读` }}</span>
           </div>
           <div class="oac-progress large">
             <span :style="{ width: `${readPercent}%` }"></span>

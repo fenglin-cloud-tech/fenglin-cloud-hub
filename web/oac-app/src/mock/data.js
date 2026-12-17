@@ -53,7 +53,7 @@ export function createOacState() {
     {
       id: 'a_001',
       title: '关于 2027 年度组织架构调整与岗位任职的通知',
-      category: 'COMPANY',
+      category: 'NOTICE',
       status: 'PUBLISHED',
       priority: 'IMPORTANT',
       department: '人力资源部',
@@ -94,7 +94,7 @@ export function createOacState() {
     {
       id: 'a_002',
       title: '丰麟云枢 V3.2 全量上线与停机窗口安排',
-      category: 'IT',
+      category: 'NOTICE',
       status: 'PUBLISHED',
       priority: 'URGENT',
       department: '数字化中心',
@@ -126,7 +126,7 @@ export function createOacState() {
     {
       id: 'a_003',
       title: '2027 年春节放假安排及值班申报',
-      category: 'ADMIN',
+      category: 'NOTICE',
       status: 'PUBLISHED',
       priority: 'IMPORTANT',
       department: '综合管理部',
@@ -154,7 +154,7 @@ export function createOacState() {
     {
       id: 'a_004',
       title: '关于加强数据出境与等保三级合规自查的通知',
-      category: 'SECURITY',
+      category: 'POLICY',
       status: 'PUBLISHED',
       priority: 'URGENT',
       department: '安全合规部',
@@ -185,7 +185,7 @@ export function createOacState() {
     {
       id: 'a_005',
       title: '第四季度全员大会暨年度评优启动',
-      category: 'COMPANY',
+      category: 'ACTIVITY',
       status: 'PUBLISHED',
       priority: 'NORMAL',
       department: '人力资源部',
@@ -210,7 +210,7 @@ export function createOacState() {
     {
       id: 'a_006',
       title: '办公区工位调整与搬迁说明（草稿）',
-      category: 'ADMIN',
+      category: 'NOTICE',
       status: 'DRAFT',
       priority: 'NORMAL',
       department: '综合管理部',
@@ -235,7 +235,7 @@ export function createOacState() {
     {
       id: 'a_007',
       title: '关于差旅报销标准更新的通知（已撤回）',
-      category: 'COMPANY',
+      category: 'POLICY',
       status: 'WITHDRAWN',
       priority: 'NORMAL',
       department: '财务中心',
@@ -259,7 +259,7 @@ export function createOacState() {
     {
       id: 'a_008',
       title: '协同办公 V2.1 功能灰度与使用指引',
-      category: 'IT',
+      category: 'POLICY',
       status: 'PUBLISHED',
       priority: 'NORMAL',
       department: '产品研发部',
@@ -303,7 +303,7 @@ export function createOacState() {
       ownerId: 'u_lin',
       owner: '林清越',
       department: '产品研发部',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['工作台', '操作手册', 'P16'],
       summary: '覆盖统一工作台登录、租户切换、待办与消息、应用中心以及协同办公入口的完整操作说明。',
       versions: [
@@ -342,7 +342,7 @@ export function createOacState() {
       ownerId: 'u_luo',
       owner: '罗嘉禾',
       department: '财务中心',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['差旅', '报销', '2027'],
       summary: '按城市等级列示住宿、市内交通与误餐补贴上限，2027 年 1 月 1 日起执行。',
       versions: [
@@ -416,7 +416,7 @@ export function createOacState() {
       ownerId: 'u_lin',
       owner: '林清越',
       department: '产品研发部',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['需求', '协同办公'],
       summary: '定义公告、文档库、会议、日程与任务的 P0 范围、状态机与权限点。',
       versions: [
@@ -436,7 +436,7 @@ export function createOacState() {
       ownerId: 'u_zhou',
       owner: '周予安',
       department: '平台研发部',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['微前端', '接入规范'],
       summary: '微应用 ESM 装载、令牌透传、路由约定与调试端口的接入说明。',
       versions: [
@@ -493,7 +493,7 @@ export function createOacState() {
       ownerId: 'u_shen',
       owner: '沈聿',
       department: '综合管理部',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['模板', '立项'],
       summary: '项目背景、目标、范围、里程碑、预算与风险的标准立项模板。',
       versions: [
@@ -511,7 +511,7 @@ export function createOacState() {
       ownerId: 'u_shen',
       owner: '沈聿',
       department: '综合管理部',
-      permission: 'ALL',
+      permission: 'PUBLIC',
       tags: ['模板', '会议纪要'],
       summary: '会议信息、参会人、议题结论与行动项的标准纪要结构。',
       versions: [
@@ -530,14 +530,14 @@ export function createOacState() {
       organizerId: 'u_lin',
       startAt: at(0, '09:30'),
       endAt: at(0, '10:30'),
-      status: 'ONGOING',
+      status: 'BOOKED',
       type: '周会',
       participants: participants([
         ['u_lin', '主持人', 'ACCEPTED'],
         ['u_chen', '参会人', 'ACCEPTED'],
         ['u_zhou', '参会人', 'ACCEPTED'],
         ['u_jiang', '参会人', 'ACCEPTED'],
-        ['u_gu', '参会人', 'PENDING'],
+        ['u_gu', '参会人', 'INVITED'],
         ['u_qi', '记录人', 'ACCEPTED']
       ]),
       agenda: [
@@ -557,12 +557,12 @@ export function createOacState() {
       organizerId: 'u_xu',
       startAt: at(0, '14:00'),
       endAt: at(0, '15:00'),
-      status: 'SCHEDULED',
+      status: 'BOOKED',
       type: '复盘会',
       participants: participants([
         ['u_xu', '主持人', 'ACCEPTED'],
         ['u_chen', '参会人', 'ACCEPTED'],
-        ['u_lin', '参会人', 'PENDING'],
+        ['u_lin', '参会人', 'INVITED'],
         ['u_luo', '参会人', 'ACCEPTED'],
         ['u_qi', '参会人', 'DECLINED']
       ]),
@@ -579,16 +579,16 @@ export function createOacState() {
       organizerId: 'u_chen',
       startAt: at(0, '16:30'),
       endAt: at(0, '17:15'),
-      status: 'SCHEDULED',
+      status: 'BOOKED',
       type: '评审会',
       participants: participants([
         ['u_chen', '主持人', 'ACCEPTED'],
         ['u_lin', '参会人', 'ACCEPTED'],
         ['u_zhou', '参会人', 'ACCEPTED'],
-        ['u_su', '参会人', 'PENDING'],
+        ['u_su', '参会人', 'INVITED'],
         ['u_he', '参会人', 'ACCEPTED'],
         ['u_gu', '参会人', 'ACCEPTED'],
-        ['u_wen', '参会人', 'PENDING']
+        ['u_wen', '参会人', 'INVITED']
       ]),
       agenda: ['公告已读回执与催办', '文档目录、版本与权限标识', '会议纪要与任务状态流转演示'],
       minutes: '',
@@ -603,13 +603,13 @@ export function createOacState() {
       organizerId: 'u_chen',
       startAt: at(1, '10:00'),
       endAt: at(1, '11:00'),
-      status: 'SCHEDULED',
+      status: 'BOOKED',
       type: '例会',
       participants: participants([
         ['u_chen', '主持人', 'ACCEPTED'],
         ['u_gu', '参会人', 'ACCEPTED'],
         ['u_zhou', '参会人', 'ACCEPTED'],
-        ['u_he', '参会人', 'PENDING']
+        ['u_he', '参会人', 'INVITED']
       ]),
       agenda: ['周度重点事项对齐', '跨域集成风险同步'],
       minutes: '',
@@ -624,13 +624,13 @@ export function createOacState() {
       organizerId: 'u_luo',
       startAt: at(2, '14:00'),
       endAt: at(2, '16:00'),
-      status: 'SCHEDULED',
+      status: 'BOOKED',
       type: '沟通会',
       participants: participants([
         ['u_luo', '主持人', 'ACCEPTED'],
-        ['u_chen', '参会人', 'PENDING'],
+        ['u_chen', '参会人', 'INVITED'],
         ['u_su', '参会人', 'ACCEPTED'],
-        ['u_xu', '参会人', 'PENDING']
+        ['u_xu', '参会人', 'INVITED']
       ]),
       agenda: ['数字化投入口径', '人力编制与外包预算', 'SaaS 订阅与私有化成本分摊'],
       minutes: '',
@@ -645,7 +645,7 @@ export function createOacState() {
       organizerId: 'u_he',
       startAt: at(-3, '15:00'),
       endAt: at(-3, '16:00'),
-      status: 'COMPLETED',
+      status: 'FINISHED',
       type: '专题会',
       participants: participants([
         ['u_he', '主持人', 'ACCEPTED'],
@@ -666,7 +666,7 @@ export function createOacState() {
       organizerId: 'u_lin',
       startAt: at(-1, '10:00'),
       endAt: at(-1, '11:30'),
-      status: 'COMPLETED',
+      status: 'FINISHED',
       type: '走查',
       participants: participants([
         ['u_lin', '主持人', 'ACCEPTED'],
@@ -725,7 +725,7 @@ export function createOacState() {
       id: 'tk_001',
       code: 'OAC-216',
       title: '完成协同办公 P16 前端联调与截图交付',
-      status: 'DOING',
+      status: 'IN_PROGRESS',
       priority: 'HIGH',
       ownerId: 'u_chen',
       owner: '陈亦然',
@@ -804,7 +804,7 @@ export function createOacState() {
       id: 'tk_005',
       code: 'OAC-221',
       title: '等保三级自查结果汇总',
-      status: 'DOING',
+      status: 'IN_PROGRESS',
       priority: 'HIGH',
       ownerId: 'u_he',
       owner: '何知远',
@@ -894,7 +894,7 @@ export function createOacState() {
       id: 'tk_010',
       code: 'OAC-213',
       title: '文档库权限矩阵梳理',
-      status: 'DOING',
+      status: 'IN_PROGRESS',
       priority: 'MEDIUM',
       ownerId: 'u_he',
       owner: '何知远',

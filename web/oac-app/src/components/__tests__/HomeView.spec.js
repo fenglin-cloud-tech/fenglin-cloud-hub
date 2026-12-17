@@ -14,7 +14,7 @@ const overview = {
     {
       id: 'a_001',
       title: '关于 2027 年度组织架构调整的通知',
-      category: 'COMPANY',
+      category: 'NOTICE',
       priority: 'IMPORTANT',
       department: '人力资源部',
       author: '苏见微',
@@ -41,7 +41,7 @@ const overview = {
       room: '云枢厅',
       startAt: '2026-12-18T09:30:00',
       endAt: '2026-12-18T10:30:00',
-      status: 'ONGOING',
+      status: 'BOOKED',
       participants: [{ id: 'u_lin' }, { id: 'u_chen' }]
     }
   ],
@@ -50,7 +50,7 @@ const overview = {
       id: 'tk_001',
       code: 'OAC-216',
       title: '完成协同办公 P16 前端联调',
-      status: 'DOING',
+      status: 'IN_PROGRESS',
       priority: 'HIGH',
       owner: '陈亦然',
       dueAt: '2026-12-18T18:00:00',

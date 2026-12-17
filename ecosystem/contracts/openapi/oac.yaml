@@ -831,7 +831,7 @@ paths:
     put:
       tags: [任务]
       summary: 更新任务
-      description: 状态流转非法返回 409；改派负责人时再次发布指派事件。
+      description: 状态流转仅允许 待处理→进行中/已取消、进行中→待验收/已完成/已取消、待验收→已完成/进行中/已取消，已完成与已取消为终态；非法流转返回 409；改派负责人时再次发布指派事件。
       operationId: updateTask
       security: [{ bearerAuth: [] }]
       x-permission: oac:task:write
@@ -1098,7 +1098,7 @@ components:
       enum: [PUBLIC, DEPARTMENT, PRIVATE]
     TaskStatus:
       type: string
-      enum: [TODO, IN_PROGRESS, DONE, CANCELLED]
+      enum: [TODO, IN_PROGRESS, REVIEW, DONE, CANCELLED]
     MeetingStatus:
       type: string
       enum: [BOOKED, CANCELLED, FINISHED]

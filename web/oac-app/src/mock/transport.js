@@ -309,7 +309,7 @@ export function createMockTransport(initialState = createOacState()) {
     const roomId = body.roomId || 'room_online'
     const conflict = state.meetings.find(item =>
       item.roomId === roomId
-      && ['SCHEDULED', 'ONGOING'].includes(item.status)
+      && ['BOOKED'].includes(item.status)
       && startAt < item.endAt
       && endAt > item.startAt)
     if (conflict) {
@@ -324,7 +324,7 @@ export function createMockTransport(initialState = createOacState()) {
       organizerId: state.currentUser.id,
       startAt,
       endAt,
-      status: 'SCHEDULED',
+      status: 'BOOKED',
       type: body.type || '会议',
       participants: (body.participants || []).map(person => ({
         id: person.id,
@@ -332,7 +332,7 @@ export function createMockTransport(initialState = createOacState()) {
         department: person.department,
         title: person.title || '',
         role: '参会人',
-        rsvp: 'PENDING'
+        rsvp: 'INVITED'
       })),
       agenda: body.agenda || [],
       minutes: '',
@@ -346,8 +346,8 @@ export function createMockTransport(initialState = createOacState()) {
     const item = findMeeting(id)
     item.minutes = body?.minutes || ''
     item.minutesUpdatedAt = nowIso()
-    if (item.status === 'SCHEDULED' || item.status === 'ONGOING') {
-      item.status = 'COMPLETED'
+    if (item.status === 'BOOKED') {
+      item.status = 'FINISHED'
     }
     return clone(item)
   }

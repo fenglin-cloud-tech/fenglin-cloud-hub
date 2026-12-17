@@ -5,7 +5,7 @@ import AnnouncementView from '../AnnouncementView.vue'
 const item = {
   id: 'a_001',
   title: '关于 2027 年度组织架构调整与岗位任职的通知',
-  category: 'COMPANY',
+  category: 'NOTICE',
   status: 'PUBLISHED',
   priority: 'IMPORTANT',
   department: '人力资源部',

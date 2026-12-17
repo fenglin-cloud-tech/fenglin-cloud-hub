@@ -70,6 +70,14 @@ class OacTaskFlowTest {
         JsonNode started = updateTaskStatus(mockMvc, createdTaskId, "IN_PROGRESS");
         assertEquals("IN_PROGRESS", started.path("status").asText());
 
+        JsonNode review = updateTaskStatus(mockMvc, createdTaskId, "REVIEW");
+        assertEquals("REVIEW", review.path("status").asText());
+        assertEquals("待验收", review.path("statusLabel").asText());
+
+        JsonNode rejected = updateTaskStatus(mockMvc, createdTaskId, "IN_PROGRESS");
+        assertEquals("IN_PROGRESS", rejected.path("status").asText());
+
+        updateTaskStatus(mockMvc, createdTaskId, "REVIEW");
         JsonNode done = updateTaskStatus(mockMvc, createdTaskId, "DONE");
         assertEquals("DONE", done.path("status").asText());
         assertFalse(done.path("completedAt").asText().isBlank());

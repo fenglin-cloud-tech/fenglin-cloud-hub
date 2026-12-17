@@ -9,6 +9,7 @@ import ScheduleView from './components/ScheduleView.vue'
 import TaskView from './components/TaskView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
+  MEETING_ROOMS,
   NAV_GROUPS,
   PERSONAS,
   TASK_ACTIONS
@@ -153,9 +154,14 @@ const documents = reactive({
 const meetings = reactive({
   items: [], month: (readParam('month') || todayISO().slice(0, 7)),
   selectedDate: readParam('date') || todayISO(),
+  rooms: [],
   selected: null, loading: false, error: '', detailLoading: false, detailError: '',
   actionLoading: false, actionError: '', actionNotice: ''
 })
+
+// 真实模式下会议室以租户配置为准，演示模式沿用演示会议室
+const roomOptions = computed(() =>
+  (meetings.rooms.length ? meetings.rooms : MEETING_ROOMS))
 const schedules = reactive({
   scope: readParam('scope') === 'team' ? 'team' : 'mine',
   weekAnchor: readParam('week') || todayISO(),
@@ -355,7 +361,11 @@ async function loadMeetings(selectId = '') {
   clearActionState(meetings)
   try {
     const range = monthRange(meetings.month)
-    const data = await client.value.meetings(range)
+    const [rooms, data] = await Promise.all([
+      client.value.meetingRooms(),
+      client.value.meetings(range)
+    ])
+    meetings.rooms = rooms || []
     meetings.items = data.items
     if (selectId) {
       await selectMeeting(selectId)
@@ -933,6 +943,7 @@ onBeforeUnmount(() => {
           :action-loading="meetings.actionLoading"
           :action-error="meetings.actionError"
           :action-notice="meetings.actionNotice"
+          :rooms="roomOptions"
           :users="people"
           @month-change="changeMeetingMonth"
           @date-change="changeMeetingDate"

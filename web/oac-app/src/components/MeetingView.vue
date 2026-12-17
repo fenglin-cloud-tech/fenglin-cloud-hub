@@ -65,7 +65,7 @@ const dayMeetings = computed(() =>
     .sort((a, b) => String(a.startAt).localeCompare(String(b.startAt))))
 
 const statusMeta = computed(() =>
-  MEETING_STATUS_MAP[props.selected?.status] || MEETING_STATUS_MAP.SCHEDULED)
+  MEETING_STATUS_MAP[props.selected?.status] || MEETING_STATUS_MAP.BOOKED)
 const dayHeading = computed(() => {
   const relative = relativeDay(props.selectedDate)
   const weekday = weekdayLabel(props.selectedDate)

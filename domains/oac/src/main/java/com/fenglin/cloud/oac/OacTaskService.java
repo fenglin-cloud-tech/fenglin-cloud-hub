@@ -26,7 +26,8 @@ import java.util.Set;
 
 /**
  * 任务：个人/团队任务、负责人、截止日期、状态流转与评论。
- * 状态机：待处理 → 进行中 → 已完成；待处理/进行中可取消，已完成与已取消不可回退。
+ * 状态机：待处理 → 进行中 → 待验收 → 已完成；待验收可退回进行中，待处理/进行中可取消，
+ * 已完成与已取消为终态。
  * 首次指派与改派发布 fl.oac.task.assigned.v1，其他字段修改不重复发布。
  */
 @Service
@@ -250,8 +251,10 @@ public class OacTaskService {
         boolean allowed = switch (from) {
             case OacSupport.TASK_TODO -> Set.of(OacSupport.TASK_IN_PROGRESS,
                     OacSupport.TASK_CANCELLED).contains(to);
-            case OacSupport.TASK_IN_PROGRESS -> Set.of(OacSupport.TASK_DONE,
-                    OacSupport.TASK_CANCELLED).contains(to);
+            case OacSupport.TASK_IN_PROGRESS -> Set.of(OacSupport.TASK_REVIEW,
+                    OacSupport.TASK_DONE, OacSupport.TASK_CANCELLED).contains(to);
+            case OacSupport.TASK_REVIEW -> Set.of(OacSupport.TASK_DONE,
+                    OacSupport.TASK_IN_PROGRESS, OacSupport.TASK_CANCELLED).contains(to);
             default -> false;
         };
         if (!allowed) {
@@ -295,7 +298,7 @@ public class OacTaskService {
     private Map<String, Integer> statusCounts(String tenantId) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (String status : List.of(OacSupport.TASK_TODO, OacSupport.TASK_IN_PROGRESS,
-                OacSupport.TASK_DONE, OacSupport.TASK_CANCELLED)) {
+                OacSupport.TASK_REVIEW, OacSupport.TASK_DONE, OacSupport.TASK_CANCELLED)) {
             counts.put(status, 0);
         }
         jdbc.query("SELECT status, COUNT(*) AS total FROM oac_task WHERE tenant_id = ?"

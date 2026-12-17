@@ -190,7 +190,7 @@ function canWriteOf(key) {
               </div>
             </div>
             <div class="oac-news-read">
-              <span class="oac-num">{{ item.readCount }}/{{ item.totalCount }}</span>
+              <span class="oac-num">{{ item.totalCount ? `${item.readCount}/${item.totalCount}` : `${item.readCount} 人` }}</span>
               <span class="oac-muted">已读</span>
             </div>
           </li>
@@ -218,9 +218,9 @@ function canWriteOf(key) {
               </button>
               <div class="oac-timeline-meta">
                 <StatusBadge
-                  v-if="meeting.status === 'ONGOING'"
-                  label="进行中"
-                  tone="warn"
+                  v-if="meeting.status === 'FINISHED'"
+                  label="已结束"
+                  tone="ok"
                 />
                 <span>{{ meeting.room }}</span>
                 <span>{{ meeting.participants.length }} 人</span>

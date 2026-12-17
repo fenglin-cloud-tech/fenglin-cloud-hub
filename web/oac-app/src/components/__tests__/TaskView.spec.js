@@ -6,7 +6,7 @@ const task = {
   id: 'tk_001',
   code: 'OAC-216',
   title: '完成协同办公 P16 前端联调与截图交付',
-  status: 'DOING',
+  status: 'IN_PROGRESS',
   priority: 'HIGH',
   owner: '陈亦然',
   department: '数字化中心',

@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公（P0 八单元收口）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -11,7 +11,8 @@
 > P9 在 `domains/eam` + `web/eam-app` 交付「丰麟云资产·固定资产」（FL-EAM-01）：资产分类与折旧政策、存放地点、资产来源、资产台账（购置登记、领用、退库、调拨、借用、归还、维修、报废处置，全程变更时间线）、折旧试算/计提批次/折旧明细、盘点计划/任务/盘盈盘亏差异处理；计提完成发布 `fl.eam.depreciation.posted.v1`，财务会计消费后生成折旧凭证，契约见 `ecosystem/contracts/openapi/eam.yaml`。
 > P13 在 `domains/grc` + `web/grc-app` 交付「丰麟云合同·合同全生命周期」（FL-GRC-01）：合同类型、模板/条款库、相对方、合同主档、起草→提交审批→审批→签署→履约→变更/补充→续签/终止→归档状态机、审批与签署记录、履约里程碑、到期/续签提醒与合同看板；关键节点发布 `fl.grc.contract.created/approved/signed/terminated/renewal.due.v1`，契约见 `ecosystem/contracts/openapi/grc.yaml`。
 > P15 在 `domains/pay` + `web/pay-app` 交付「丰麟云人力·薪酬与个税」（FL-HCM-03）：薪资项目与城市社保公积金配置、专项附加扣除、员工薪资档案、月度算薪批次（试算→提交审批→审批→锁定）、工资表逐人明细、工资条发放与员工自助、累计预扣个税明细、银行代发 CSV；审批通过发布 `fl.pay.payroll.approved.v1` 由财务会计幂等生成工资凭证（借职工薪酬 / 贷社保、公积金、个税、银行存款），工资条发布 `fl.pay.payslip.issued.v1`，契约见 `ecosystem/contracts/openapi/pay.yaml`。
-> P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
+> P16 在 `domains/oac` + `web/oac-app` 交付「丰麟云协同·协同办公」（FL-OAC-01）：公告中心（草稿→发布→撤回、置顶、已读回执按人去重）、文档库（目录、版本历史、公开/部门/私有可见性）、会议室与预约（时段冲突检测、参会人回执、会议纪要）、日程（个人/团队）、任务看板（待处理→进行中→待验收→已完成状态机、评论、改派事件）；发布 `fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、`fl.oac.task.assigned.v1`，契约见 `ecosystem/contracts/openapi/oac.yaml`。
+> P0 收口：应用中心八个单元（费用报销、组织人事、考勤与排班、财务会计、固定资产、合同全生命周期、薪酬与个税、协同办公）全部可启动并走真实 `/api/**` 接口；「登录 → 选租户 → 工作台 → 应用中心 → 业务域 → 管理端审计」主链保持不变。
 
 ---
 
@@ -54,6 +55,10 @@
 | 薪酬与个税（P15 / FL-HCM-03） | 独立微应用：薪资项目（类型/分类/计税/社保基数口径）、城市社保公积金费率与基数上下限、专项附加扣除、员工薪资档案、薪酬看板、算薪向导（建批次→试算→提交审批→审批→锁定）、工资表、工资条与员工自助、个税明细（累计预扣）、银行代发 CSV |
 | 薪酬服务与事件（P15） | `domains/pay` 独立服务与独立库（Flyway V1~V3 + PostgreSQL `V100__pay_rls.sql`；财务会计侧 `V4__payroll_accounts.sql` 补齐工资科目）；批次状态机 `DRAFT/PENDING_APPROVAL/APPROVED/LOCKED`，非法跳转 409；审批通过发布 `fl.pay.payroll.approved.v1`，工资条发布 `fl.pay.payslip.issued.v1`；考勤月结缺失时按无缺勤口径试算并在看板提示 |
 | 薪酬权限点（P15） | `pay:read`、`pay:salary:write`、`pay:payroll:run`、`pay:payroll:approve`、`pay:payslip:read`、`pay:tax:read`（IAM `V14__pay_permissions.sql`）；员工自助仅授予 `pay:payslip:read`，工资条列表与详情由服务端强制本人范围 |
+| 协同办公（P16 / FL-OAC-01） | 独立微应用：协同首页（速览 + 公告/会议/待办/任务聚合）、公告中心（发布/撤回/置顶/已读回执）、文档库（目录树、版本历史、公开/部门/私有可见性、关键词检索）、会议室与预约（月历、时段冲突检测、参会人回执、会议纪要）、日程（个人/团队周视图）、任务看板（5 状态、评论、改派） |
+| 协同服务与事件（P16） | `domains/oac` 独立服务与独立库（8093，Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__oac_rls.sql`）；公告 `DRAFT/PUBLISHED/WITHDRAWN`、会议 `BOOKED/FINISHED/CANCELLED`、任务 `TODO/IN_PROGRESS/REVIEW/DONE/CANCELLED`；发布 `fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、`fl.oac.task.assigned.v1` |
+| 协同权限点（P16） | `oac:read`、`oac:announcement:write`、`oac:document:write`、`oac:meeting:write`、`oac:task:write`（IAM `V15__oac_permissions.sql`，按平台管理员/租户管理员/OA 管理员/HR 管理员/员工授予）；`EMPLOYEE` 仅 `oac:read` |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -117,6 +122,8 @@ scripts/stop-local.sh
 | 合同全生命周期服务 | http://localhost:8091 | `/api/grc/**`（端口被占用时用 `FL_GRC_PORT=18091` 覆盖，脚本会同步设置网关 `FL_GRC_URI`） |
 | 薪酬与个税微应用（独立） | http://localhost:5180 | 独立构建的 ESM 模块，由工作台 `/apps/pay` 动态装载 |
 | 薪酬与个税服务 | http://localhost:8092 | `/api/pay/**`（端口被占用时用 `FL_PAY_PORT=18092` 覆盖，脚本会同步设置网关 `FL_PAY_URI`） |
+| 协同办公微应用（独立） | http://localhost:5181 | 独立构建的 ESM 模块，由工作台 `/apps/oac` 动态装载 |
+| 协同办公服务 | http://localhost:8093 | `/api/oac/**`（端口被占用时用 `FL_OAC_PORT=18093` 覆盖，脚本会同步设置网关 `FL_OAC_URI`） |
 
 ### 2.3 演示账号
 
@@ -149,6 +156,7 @@ scripts/stop-local.sh
 11. 固定资产（真实 `/api/eam/**`）：`tenantadmin`（或 `caiwuzhuguan`）登录 → 选租户 → 应用中心 →「丰麟云资产·固定资产」→ 资产总览核对在册数量/原值净值/本月折旧 → 资产台账「购置登记」新增一笔资产（入账状态为在库）→「折旧计提」切换期间预览、执行计提（生成批次）→ 批次明细核对逐资产金额与净值 → 打开财务微应用「凭证」查看自动生成的折旧凭证（来源 `EAM_DEPRECIATION`，借折旧费用/贷累计折旧）→ 回固定资产「资产盘点」新建计划并「开始盘点」，逐条录入盘点结果（账实相符 / 盘亏），对盘亏任务「处理差异 → 盘亏核销」，可「登记盘盈」后处理入账，全部处理完「结束盘点」→ 回到资产卡片对盘亏资产执行「报废处置」（需 `eam:asset:dispose`），状态直接变为已处置并写入时间线。全流程请求均为真实 `/api/eam/**`，无 mock。
 12. 合同全生命周期（真实 `/api/grc/**`）：`tenantadmin` 登录 → 应用中心 →「合同全生命周期」→ 合同看板核对总数/执行中/待审批/待签署/到期 → 合同列表「起草合同」选择类型、相对方、负责人与起止日期保存草稿 → 详情「提交审批」→「审批」通过 →「签署」→「变更」金额/到期日 →「续签」生成新合同 → 对新合同再次提交/审批/签署后「终止」→「归档」；在「到期提醒」点击「扫描到期提醒」后查看清单。全流程请求均为真实 `/api/grc/**`，可通过浏览器 Network 面板确认无 mock。
 13. 薪酬与个税（真实 `/api/pay/**`）：`hradmin`（或 `tenantadmin`）登录 → 应用中心 →「丰麟云人力·薪酬与个税」→ 薪酬看板核对本期应发/实发/个税/社保与部门分布 → 员工薪资档案检索并编辑基本工资、津贴、绩效、社保基数与工资卡 → 薪资项目与社保配置核对 → 算薪向导（2026-12）执行试算 → 提交审批 → 审批通过 → 锁定本期（同时发放工资条、生成银行代发文件）→ 工资表逐人明细 → 工资条与个税明细 → 「银行代发」下载 `代发工资-2026-12.csv`。`zhangsan` 登录进入同一应用只能看到「我的工资条」且仅 1 条本人记录；`caiwu` 登录财务会计「凭证」可看到来源为薪酬的工资凭证（借 660207 职工薪酬 / 贷 2212、2213、2222、1002）。全流程请求均为真实 `/api/pay/**`，无 mock。
+14. 协同办公（真实 `/api/oac/**`）：`tenantadmin`（或 OA 管理员）登录 → 应用中心 →「协同办公」→ 协同首页核对未读公告/今日会议/待办/进行中任务/文档总量 → 公告中心「发布公告」（标题+正文+类别+置顶）→ 列表出现「已发布」记录 → 打开详情「标记已读」→ 已读回执区出现本人回执（重复阅读不重复计数）→ 文档库新建文档 → 「上传版本」填写变更说明，版本号 v1 → v2，版本历史两条 → 会议室与预约选择会议室与时段预约成功，再用同一会议室同一时段预约应提示「会议室在该时段已被占用」→ 保存会议纪要 → 任务看板新建任务，按「开始处理 → 提交验收 → 验收通过」流转到已完成（已完成不可回退）。全流程请求均为真实 `/api/oac/**`，页面右上角显示「真实接口」且无「演示数据」标记。
 
 也可直接运行：
 
@@ -156,7 +164,7 @@ scripts/stop-local.sh
 python3 scripts/smoke-test.py
 ```
 
-覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），、财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断），以及薪酬与个税主链（元数据字典、薪资档案、社保配置、算薪试算口径、提交/审批/锁定、工资条分页与员工自助本人范围、银行代发 CSV、工资凭证借贷平衡）。
+覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），、财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断），薪酬与个税主链（元数据字典、薪资档案、社保配置、算薪试算口径、提交/审批/锁定、工资条分页与员工自助本人范围、银行代发 CSV、工资凭证借贷平衡），以及协同办公主链（公告分类、草稿→发布、已读回执去重与回执明细、文档升版与版本历史、会议预约+参会人回执+时段冲突 409+纪要、任务状态机与终态回退 409、评论、跨租户隔离、员工无写权限 403）；脚本最后对 P0 应用中心八单元逐个断言「在应用清单中 + `READY` + 可 `launch`」。
 
 ### 2.5 统一工作台（P1）与 mock 预览
 
@@ -213,6 +221,12 @@ npm test -w @fl/eam-app
 
 # 合同全生命周期微应用组件、适配层与 mock 接口测试
 npm test -w @fl/grc-app
+
+# 薪酬与个税微应用组件、适配层与 mock 接口测试
+npm test -w @fl/pay-app
+
+# 协同办公微应用组件、适配层与 mock 接口测试
+npm test -w @fl/oac-app
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
@@ -543,6 +557,85 @@ python3 scripts/smoke-test.py
 - 薪资档案不支持按生效日期分段调薪（仅保留单份生效档案），调薪历史依赖审计日志。
 - 个税明细缺少部门与专项附加扣除分项明细，专项附加扣除由独立台账维护，页面未提供维护入口。
 - 工资凭证按审批通过事件生成，科目映射使用固定演示科目（660207/2212/2213/2222/1002），未提供租户级科目映射配置。
+
+### 3.7 协同办公（FL-OAC-01 / P16）集成与 P0 收口
+
+**集成方式**
+
+- 集成分支 `oac-integration`，基线 P15 `f779b6a`；两个 bundle 均含 `pay-integration` 分支，故按 bundle 分别 fetch 为 `oac-backend`（后端 `ee16eeb`）与 `oac-frontend`（前端 `7764950`）后再合并。
+- 两次 `merge --no-ff` 均无冲突（后端只新增 `domains/oac`、契约、网关路由、启动脚本；前端只新增 `web/oac-app` 与工作台路由/清单），合并后统一补齐 README 与部署编排。
+- 后端：`domains/oac` 独立服务（8093，独立库 `fl_oac`，Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__oac_rls.sql`），网关新增 `/api/oac/**` 路由。
+- 前端：`web/oac-app` 独立 ESM 微应用（5181），由工作台 `/apps/oac` 装载，保留「演示数据 / 真实接口」开关（`VITE_OAC_MOCK`、`?oacMock=0`、localStorage `fl.oac.mock`）。
+- 契约：`ecosystem/contracts/openapi/oac.yaml`（1474 行，41 个操作）+ `fl.oac.announcement.published.v1`/`fl.oac.meeting.created.v1`/`fl.oac.task.assigned.v1` 事件 schema。
+
+**契约对齐与最小修正（`oac.yaml` ↔ `web/oac-app/src/api.js`）**
+
+| 项目 | 差异 | 处理 |
+| --- | --- | --- |
+| 接口路径 | 前端演示层使用 `/oac/overview`、`/oac/folders`、`POST /documents/{id}/versions`、`PATCH /tasks/{id}/status` | 真实模式全部改为契约路径：`/document-folders`、`PUT /documents/{id}`（内容变更即升版）、`PUT /tasks/{taskId}`（携带 `status`）；`overview` 契约无此接口，由公告（`PUBLISHED`）+ 任务 + 当日会议 + 当日日程 + 文档总数在前端 `api.js` 聚合 |
+| 公告分类 | 前端用类别 code，契约用 `categoryId` | 前端分类常量与种子 code 对齐为 `NOTICE/POLICY/ACTIVITY`；真实模式先取 `/announcement-categories` 建立 `code ↔ id` 映射，列表筛选传 `categoryId`，新建传 `categoryId` |
+| 公告发布 | 前端一次「立即发布」 | 真实模式先 `POST /announcements` 建草稿，`publish !== false` 时再 `POST /{id}/publish`，保持「草稿→发布」状态机 |
+| 已读回执 | 契约回执明细 `ReadReceiptRecord{userId,userName,readAt}`，且需 `oac:announcement:write` | 前端在详情页读取回执明细，403 时降级为空列表；回执口径与后端一致（按人去重） |
+| 公告应读人数 | 契约无 `totalCount` | 列表与详情按「已读 N 人」展示，占比仅在 `totalCount` 存在时计算（本次未在契约中臆造字段） |
+| 公告优先级/范围 | 契约无 `priority`/`audience`/`department` | 真实模式统一回落为「普通 / 全体员工 / 分类名」，演示数据仍保留完整字段 |
+| 文档可见性 | 前端 `ALL/DEPARTMENT/PRIVATE`，契约 `PUBLIC/DEPARTMENT/PRIVATE` | 前端常量与演示数据统一为 `PUBLIC`，筛选参数 `permission → visibility` |
+| 文档版本 | 前端期望 `version: 'v1.0'`、`versions[]` | 适配层由 `currentVersion` 生成 `v{n}`，版本列表取 `GET /documents/{id}/versions` 并标记 `current` |
+| 会议状态 | 前端 `SCHEDULED/ONGOING/COMPLETED/CANCELLED`，契约 `BOOKED/FINISHED/CANCELLED` | 前端常量、演示数据与看板徽标统一为契约 3 态，去掉契约不存在的 `ONGOING` |
+| 参会人回执 | 前端 `PENDING`，契约 `INVITED/ACCEPTED/DECLINED` | 前端 `RSVP_META` 与演示数据统一为 `INVITED`，列表展示「待回复/已接受/已拒绝」 |
+| 会议纪要 | 前端提交 `{minutes}`，契约 `MinutesRequest{content}` | 适配层改传 `{content}`，读取 `GET /meetings/{id}/minutes`（404 视为无纪要） |
+| 会议室 | 前端硬编码演示会议室 `room_yunshu` 等 | 新增 `GET /meeting-rooms` 读取，工作台把租户会议室传入预约表单（演示模式仍用内置会议室） |
+| 日程类型 | 前端 `MEETING/FOCUS/REVIEW/TRAVEL/PERSONAL`，契约 `PERSONAL/TEAM` | 适配层按 `PERSONAL|FOCUS → PERSONAL`、其余 → `TEAM` 双向映射；筛选 `scope` 传 `PERSONAL/TEAM` |
+| 任务状态 | 前端 `TODO/DOING/REVIEW/DONE`（4 态，含「重新打开」），契约 `TODO/IN_PROGRESS/DONE/CANCELLED` | 前端收敛为 `TODO/IN_PROGRESS/REVIEW/DONE/CANCELLED` 5 态（去掉 `DOING` 别名与已完成为终态的「重新打开」动作）；后端补齐 `REVIEW` 状态与 `IN_PROGRESS→REVIEW`、`REVIEW→IN_PROGRESS`、`REVIEW→DONE` 流转，保留 `IN_PROGRESS→DONE` 直通兼容 |
+| 任务字段 | 演示层 `owner/dueAt/progress/code/tags/collaborators` | 适配层由 `assigneeName/dueDate/status/comments` 生成，`code` 由任务 id 派生；评论字段 `author/at` ↔ `authorName/createdAt` |
+| 时间格式 | 后端返回 UTC ISO-8601 | 适配层统一转本地时区日期时间，保证月历、周视图与「今天/明天」判断正确 |
+
+**能力与工程补齐**
+
+- 后端任务状态机新增 `REVIEW`（各态标签、`statusCounts`、`meta/options` 同步），并补 `OacTaskFlowTest` 的 待处理→进行中→待验收→退回→待验收→已完成 用例。
+- `deploy/postgres/init.sql` 增加 `fl_oac` 库；`deploy/docker-compose.yml` 增加 `fl-biz-oac` 服务与网关 `FL_OAC_URI`；`.env.example` 补 `FL_OAC_URI`、`FL_OAC_EVENT_SUBSCRIBERS`、`VITE_OAC_APP_URL`。
+- `scripts/start-local.sh` 增加协同办公微应用静态服务（5181）与启动横幅；`scripts/smoke-test.py` 增加协同办公主链与 P0 应用中心八单元断言。
+
+**验证结果（本次实际执行）**
+
+| 项目 | 结果 |
+| --- | --- |
+| `mvn -B test` | 通过：17 个模块、95 个测试类、220 个用例、0 失败（协同办公 26 个） |
+| `npm install` / `npm run build` | 通过：9 个前端产物（工作台、管理端、费用、组织人事、财务会计、固定资产、合同、薪酬、协同） |
+| `npm test -w @fl/workbench` | 通过：5 个测试文件、21 个用例 |
+| `npm test -w @fl/hcm-app` | 通过：11 个测试文件、46 个用例 |
+| `npm test -w @fl/fin-app` | 通过：8 个测试文件、44 个用例 |
+| `npm test -w @fl/eam-app` | 通过：9 个测试文件、49 个用例 |
+| `npm test -w @fl/grc-app` | 通过：8 个测试文件、31 个用例 |
+| `npm test -w @fl/pay-app` | 通过：6 个测试文件、20 个用例 |
+| `npm test -w @fl/oac-app` | 通过：7 个测试文件、33 个用例 |
+| `python3 scripts/smoke-test.py`（H2） | 通过（含协同办公主链与 P0 八单元） |
+| `python3 scripts/smoke-test.py`（`postgres` profile） | 通过；`fl_oac` 迁移 `V1/V2/V3/V100` 成功，14 条租户 RLS 策略生效 |
+| 真实模式浏览器联调 | 通过：协同首页聚合 → 公告发布+已读回执 → 文档 v1→v2 → 会议预约+时段冲突 409+纪要 → 任务看板 待处理→进行中→待验收→已完成；页面全程显示「真实接口」 |
+| P0 应用中心八单元 | 通过：`fl-exp`/`fl-hcm`/`fl-hcm-att`/`fl-fin`/`fl-asset`/`fl-ctr`/`fl-pay`/`fl-oa` 均可见、可启动、有真实业务内容，非 404/降级 |
+
+**P0 八个单元与端口**
+
+| 单元 | 应用标识 | 微应用端口 | 服务端口 |
+| --- | --- | --- | --- |
+| 费用报销 | `fl-exp` | 5175 | 8085（复用网关 `/api/expense/**`） |
+| 组织人事 | `fl-hcm` | 5176 | 8087 |
+| 考勤与排班 | `fl-hcm-att` | 5176（`/apps/hcm?tab=attendance`） | 8087 |
+| 财务会计 | `fl-fin` | 5177 | 8088 |
+| 固定资产 | `fl-asset` | 5178 | 8089 |
+| 合同全生命周期 | `fl-ctr` | 5179 | 8091 |
+| 薪酬与个税 | `fl-pay` | 5180 | 8092 |
+| 协同办公 | `fl-oa` | 5181 | 8093 |
+
+> 端口占用覆盖：本环境 8087 / 8088 被其它进程占用，按 README 以 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 启动（脚本同步网关 `FL_HCM_URI`/`FL_FIN_URI`），冒烟以 `FL_HCM_HEALTH_URL=http://localhost:18087`、`FL_FIN_HEALTH_URL=http://localhost:18088` 覆盖；其余端口（8080/8081~8086/8089/8090/8091/8092/8093 与 5173~5181）使用默认值。
+
+**已知缺口**
+
+- 契约未提供公告优先级、发布范围、应读人数与协同待办聚合接口，真实模式下分别回落为「普通 / 全体员工 / 已读 N 人」，首页待办由「待处理任务」派生；如需完整口径建议后续补充 `priority`/`audience`/`recipientCount` 字段与 `/api/oac/todos` 聚合接口。
+- 参会人回执当前按契约只读展示（`INVITED/ACCEPTED/DECLINED`），契约未提供参会人自助应答接口，回执状态由预约时组织者=ACCEPTED、其余=INVITED 初始化；补「接受/拒绝」需新增 `POST /meetings/{id}/participants/{userId}/attendance`。
+- 任务状态机以「已完成为终态」收口，前端去掉了「重新打开」动作；如需回退需在契约与后端状态机同步新增。
+- 文档附件、公告附件仅展示元数据（契约只提供附件元数据接口），未实现文件上传存储。
+- 协同办公前端仍以内置演示数据做离线预览，真实/演示两套数据结构由 `api.js` 适配层收敛，后续可考虑直接以契约生成 mock。
+
 
 ---
 

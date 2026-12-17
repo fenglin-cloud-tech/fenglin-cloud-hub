@@ -61,7 +61,7 @@ describe('协同办公演示数据服务', () => {
       method: 'PATCH',
       body: { action: 'start' }
     })
-    expect(started.status).toBe('DOING')
+    expect(started.status).toBe('IN_PROGRESS')
 
     const submitted = transport.handle('/api/oac/tasks/tk_002/status', {
       method: 'PATCH',
@@ -98,8 +98,8 @@ describe('协同办公演示数据服务', () => {
         agenda: ['验收口径']
       }
     })
-    expect(meeting.status).toBe('SCHEDULED')
-    expect(meeting.participants[0].rsvp).toBe('PENDING')
+    expect(meeting.status).toBe('BOOKED')
+    expect(meeting.participants[0].rsvp).toBe('INVITED')
 
     expect(() => transport.handle('/api/oac/meetings', {
       method: 'POST',
@@ -118,7 +118,7 @@ describe('协同办公演示数据服务', () => {
       body: { minutes: '验收通过，遗留 2 项待办。' }
     })
     expect(updated.minutes).toBe('验收通过，遗留 2 项待办。')
-    expect(updated.status).toBe('COMPLETED')
+    expect(updated.status).toBe('FINISHED')
   })
 
   it('文档新版本递增并置为当前版本', () => {

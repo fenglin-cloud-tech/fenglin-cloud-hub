@@ -38,10 +38,11 @@ final class OacSupport {
 
     static final String TASK_TODO = "TODO";
     static final String TASK_IN_PROGRESS = "IN_PROGRESS";
+    static final String TASK_REVIEW = "REVIEW";
     static final String TASK_DONE = "DONE";
     static final String TASK_CANCELLED = "CANCELLED";
-    static final Set<String> TASK_STATUSES = Set.of(TASK_TODO, TASK_IN_PROGRESS, TASK_DONE,
-            TASK_CANCELLED);
+    static final Set<String> TASK_STATUSES = Set.of(TASK_TODO, TASK_IN_PROGRESS, TASK_REVIEW,
+            TASK_DONE, TASK_CANCELLED);
 
     static final Set<String> TASK_TYPES = Set.of("PERSONAL", "TEAM");
     static final Set<String> SCHEDULE_TYPES = Set.of("PERSONAL", "TEAM");
@@ -247,6 +248,7 @@ final class OacSupport {
         return switch (status == null ? "" : status) {
             case TASK_TODO -> "待处理";
             case TASK_IN_PROGRESS -> "进行中";
+            case TASK_REVIEW -> "待验收";
             case TASK_DONE -> "已完成";
             case TASK_CANCELLED -> "已取消";
             default -> status;

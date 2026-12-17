@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 审计 → 管理端隔离。"""
+"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 协同办公（公告→文档→会议→任务）→ P0 应用中心八单元 → 审计 → 管理端隔离。"""
 import json
 import os
 import sys
@@ -17,6 +17,7 @@ FIN_HEALTH = os.environ.get('FL_FIN_HEALTH_URL', 'http://localhost:8088')
 EAM_HEALTH = os.environ.get('FL_EAM_HEALTH_URL', 'http://localhost:8089')
 GRC_HEALTH = os.environ.get('FL_GRC_HEALTH_URL', 'http://localhost:8091')
 PAY_HEALTH = os.environ.get('FL_PAY_HEALTH_URL', 'http://localhost:8092')
+OAC_HEALTH = os.environ.get('FL_OAC_HEALTH_URL', 'http://localhost:8093')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -83,6 +84,7 @@ def main():
     health_urls.append(EAM_HEALTH)
     health_urls.append(GRC_HEALTH)
     health_urls.append(PAY_HEALTH)
+    health_urls.append(OAC_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -948,6 +950,158 @@ def main():
           and payload.get('data', {}).get('total') == 1
           and payload['data']['items'][0]['id'] == 'emp_second_001',
           f'status={status} data={payload.get("data")}')
+
+    print('== 协同办公（OAC-01）主链 ==')
+    oa_login = login('tenantadmin', 'Tenant@12345')
+    oa_tenant = switch_tenant(oa_login, 'tnt_demo')
+    oa_token = oa_tenant['token']
+    check('协同管理员含 oac 权限点',
+          {'oac:read', 'oac:announcement:write', 'oac:document:write', 'oac:meeting:write',
+           'oac:task:write'}.issubset(set(oa_tenant.get('permissions') or [])),
+          str(oa_tenant.get('permissions')))
+
+    status, payload = call('GET', f'{USER}/api/oac/announcement-categories', oa_token)
+    categories = payload.get('data', [])
+    check('公告分类字典可用', status == 200 and len(categories) >= 3, f'status={status}')
+    category_id = categories[0]['id']
+
+    status, payload = call('POST', f'{USER}/api/oac/announcements', oa_token,
+                           {'categoryId': category_id, 'title': '冒烟测试公告',
+                            'summary': '协同办公契约联调', 'content': '第一段\n第二段'})
+    announcement_id = payload.get('data', {}).get('id')
+    check('新建公告为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/announcements/{announcement_id}/publish',
+                           oa_token, {})
+    check('发布公告', status == 200 and payload['data']['status'] == 'PUBLISHED'
+          and payload['data']['publishedAt'], f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/announcements/{announcement_id}/read',
+                           tenant_token)
+    check('已读回执按人去重', status == 200 and payload['data']['readCount'] >= 1
+          and payload['data']['alreadyRead'] is False, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/announcements/{announcement_id}/read',
+                           tenant_token)
+    check('重复阅读不新增回执', status == 200 and payload['data']['alreadyRead'] is True,
+          f'status={status} body={payload}')
+
+    status, payload = call('GET',
+                           f'{USER}/api/oac/announcements/{announcement_id}/receipts', oa_token)
+    check('回执明细可查', status == 200
+          and any(item['userId'] == 'u_zhangsan' for item in payload.get('data', [])),
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/document-folders', oa_token)
+    folders = payload.get('data', [])
+    check('文档目录可用', status == 200 and len(folders) >= 1, f'status={status}')
+    folder_id = folders[0]['id']
+
+    status, payload = call('POST', f'{USER}/api/oac/documents', oa_token,
+                           {'folderId': folder_id, 'title': '冒烟测试文档',
+                            'summary': '版本联调', 'visibility': 'DEPARTMENT',
+                            'content': '第一版正文'})
+    document_id = payload.get('data', {}).get('id')
+    check('新建文档为 v1', status == 200 and payload['data']['currentVersion'] == 1
+          and payload['data']['visibility'] == 'DEPARTMENT', f'status={status} body={payload}')
+
+    status, payload = call('PUT', f'{USER}/api/oac/documents/{document_id}', oa_token,
+                           {'content': '第二版正文', 'changeNote': '冒烟升版'})
+    check('文档内容更新即升版', status == 200 and payload['data']['currentVersion'] == 2,
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/documents/{document_id}/versions', oa_token)
+    check('版本历史两条', status == 200 and len(payload.get('data', [])) == 2,
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/meeting-rooms', oa_token)
+    rooms = payload.get('data', [])
+    check('会议室字典可用', status == 200 and len(rooms) >= 3, f'status={status}')
+    room_id = rooms[0]['id']
+    meeting_body = {'title': '冒烟测试会议', 'roomId': room_id,
+                    'startTime': '2027-03-01T10:00:00', 'endTime': '2027-03-01T11:00:00',
+                    'agenda': '议程一\n议程二',
+                    'participants': [{'userId': 'u_zhangsan', 'userName': '张三'}]}
+    status, payload = call('POST', f'{USER}/api/oac/meetings', oa_token, meeting_body)
+    meeting_id = payload.get('data', {}).get('id')
+    participants = payload.get('data', {}).get('participants', [])
+    check('预约会议并生成参会人回执',
+          status == 200 and payload['data']['status'] == 'BOOKED'
+          and any(item['role'] == 'ORGANIZER' and item['attendanceStatus'] == 'ACCEPTED'
+                  for item in participants)
+          and any(item['attendanceStatus'] == 'INVITED' for item in participants),
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/meetings', oa_token, meeting_body)
+    check('会议室时段冲突返回 409', status == 409, f'status={status} body={payload}')
+
+    status, payload = call('PUT', f'{USER}/api/oac/meetings/{meeting_id}/minutes', oa_token,
+                           {'content': '冒烟测试会议纪要'})
+    check('会议纪要落库', status == 200 and payload['data']['content'] == '冒烟测试会议纪要',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/tasks', oa_token)
+    check('任务列表含状态计数', status == 200
+          and 'TODO' in payload['data']['statusCounts']
+          and 'IN_PROGRESS' in payload['data']['statusCounts'], f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/oac/tasks', oa_token,
+                           {'title': '冒烟测试任务', 'taskType': 'TEAM',
+                            'assigneeId': 'u_zhangsan', 'assigneeName': '张三',
+                            'priority': 'HIGH', 'dueDate': '2027-03-05'})
+    task_id = payload.get('data', {}).get('id')
+    check('新建任务为待处理', status == 200 and payload['data']['status'] == 'TODO',
+          f'status={status} body={payload}')
+
+    for target in ('IN_PROGRESS', 'REVIEW', 'DONE'):
+        status, payload = call('PUT', f'{USER}/api/oac/tasks/{task_id}', oa_token,
+                               {'status': target})
+    check('任务状态流转 待处理→进行中→待验收→已完成',
+          status == 200 and payload['data']['status'] == 'DONE'
+          and payload['data']['completedAt'], f'status={status} body={payload}')
+
+    status, payload = call('PUT', f'{USER}/api/oac/tasks/{task_id}', oa_token, {'status': 'TODO'})
+    check('已完成不可回退返回 409', status == 409, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/tasks/{task_id}/comments', oa_token,
+                           {'content': '冒烟测试评论'})
+    check('任务评论落库', status == 200 and payload['data']['content'] == '冒烟测试评论',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/announcements', second['token'])
+    cross_ids = {item['id'] for item in payload.get('data', {}).get('items', [])}
+    check('跨租户公告隔离', status == 200 and announcement_id not in cross_ids
+          and 'ann_demo_001' not in cross_ids, f'status={status} ids={sorted(cross_ids)}')
+
+    status, _ = call('POST', f'{USER}/api/oac/announcements', tenant_token,
+                     {'title': '员工无公告发布权限', 'content': '仅校验 403'})
+    check('员工无公告发布权限返回 403', status == 403, f'status={status}')
+
+    print('== P0 应用中心八单元 ==')
+    status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
+    apps = {item['appId']: item for item in payload.get('data', {}).get('items', [])}
+    p0_units = {
+        'fl-exp': '费用报销',
+        'fl-hcm': '组织人事',
+        'fl-hcm-att': '考勤与排班',
+        'fl-fin': '财务会计',
+        'fl-asset': '固定资产',
+        'fl-ctr': '合同全生命周期',
+        'fl-pay': '薪酬与个税',
+        'fl-oa': '协同办公'
+    }
+    missing = [app_id for app_id in p0_units if app_id not in apps]
+    check('P0 八个单元均在应用清单中', status == 200 and not missing,
+          f'status={status} missing={missing}')
+    for app_id, label in p0_units.items():
+        app = apps.get(app_id, {})
+        status, payload = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
+                               tenant_token)
+        check(f'{label} 可启动（非占位）', app.get('availability') == 'READY'
+              and app.get('entryPath')
+              and status == 200 and payload.get('data', {}).get('entryPath'),
+              f'app={app} launch_status={status}')
 
     print('== 管理端与用户端分离 ==')
     status, _ = call('GET', f'{USER}/api/admin/tenants', zhangsan['token'])

@@ -11,11 +11,11 @@ const meetings = [
     organizer: '林清越',
     startAt: '2026-12-18T09:30:00',
     endAt: '2026-12-18T10:30:00',
-    status: 'ONGOING',
+    status: 'BOOKED',
     type: '周会',
     participants: [
       { id: 'u_lin', name: '林清越', department: '产品研发部', role: '主持人', rsvp: 'ACCEPTED' },
-      { id: 'u_gu', name: '顾行舟', department: '数字化中心', role: '参会人', rsvp: 'PENDING' }
+      { id: 'u_gu', name: '顾行舟', department: '数字化中心', role: '参会人', rsvp: 'INVITED' }
     ],
     agenda: ['P16 协同办公前端联调进度', '2027 年 Q1 研发排期'],
     minutes: '',

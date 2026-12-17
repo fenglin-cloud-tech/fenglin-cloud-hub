@@ -91,13 +91,12 @@ export const ANNOUNCEMENT_STATUS_MAP = ANNOUNCEMENT_STATUSES.reduce((result, ite
   return result
 }, {})
 
+// 类别 code 与 /api/oac/announcement-categories 返回的 code 保持一致（客户端按 code 换 categoryId 提交）
 export const ANNOUNCEMENT_CATEGORIES = [
   { value: 'ALL', label: '全部类别' },
-  { value: 'COMPANY', label: '公司通知' },
-  { value: 'HR', label: '人力政策' },
-  { value: 'IT', label: '信息技术' },
-  { value: 'SECURITY', label: '安全合规' },
-  { value: 'ADMIN', label: '行政后勤' }
+  { value: 'NOTICE', label: '公司通知' },
+  { value: 'POLICY', label: '制度流程' },
+  { value: 'ACTIVITY', label: '活动公告' }
 ]
 
 export const ANNOUNCEMENT_CATEGORY_LABELS = ANNOUNCEMENT_CATEGORIES
@@ -118,8 +117,9 @@ export const ANNOUNCEMENT_PRIORITY_MAP = ANNOUNCEMENT_PRIORITIES.reduce((result,
   return result
 }, {})
 
+// 与契约 Visibility 枚举一致：PUBLIC / DEPARTMENT / PRIVATE
 export const DOCUMENT_PERMISSIONS = [
-  { value: 'ALL', label: '全员可见', tone: 'ok', mark: '全' },
+  { value: 'PUBLIC', label: '全员可见', tone: 'ok', mark: '全' },
   { value: 'DEPARTMENT', label: '部门可见', tone: 'warn', mark: '部' },
   { value: 'PRIVATE', label: '仅自己可见', tone: 'gray', mark: '私' }
 ]
@@ -142,9 +142,8 @@ export const DOCUMENT_TYPE_LABELS = DOCUMENT_TYPES.reduce((result, item) => {
 }, {})
 
 export const MEETING_STATUSES = [
-  { value: 'SCHEDULED', label: '已预约', tone: 'info' },
-  { value: 'ONGOING', label: '进行中', tone: 'warn' },
-  { value: 'COMPLETED', label: '已完成', tone: 'ok' },
+  { value: 'BOOKED', label: '已预约', tone: 'info' },
+  { value: 'FINISHED', label: '已结束', tone: 'ok' },
   { value: 'CANCELLED', label: '已取消', tone: 'gray' }
 ]
 
@@ -160,9 +159,10 @@ export const MEETING_ROOMS = [
   { id: 'room_online', name: '线上会议室', capacity: 100, floor: '云会议', equipment: '云录制 · 实时字幕' }
 ]
 
+// 参会人回执枚举与契约 attendanceStatus 一致：INVITED / ACCEPTED / DECLINED
 export const RSVP_META = {
+  INVITED: { label: '待回复', tone: 'warn' },
   ACCEPTED: { label: '已接受', tone: 'ok' },
-  PENDING: { label: '待回复', tone: 'warn' },
   DECLINED: { label: '已拒绝', tone: 'gray' }
 }
 
@@ -179,11 +179,13 @@ export const SCHEDULE_TYPE_MAP = SCHEDULE_TYPES.reduce((result, item) => {
   return result
 }, {})
 
+// 任务状态枚举与契约 TaskStatus 一致：TODO / IN_PROGRESS / REVIEW / DONE / CANCELLED
 export const TASK_STATUSES = [
   { value: 'TODO', label: '待处理', tone: 'gray' },
-  { value: 'DOING', label: '进行中', tone: 'info' },
+  { value: 'IN_PROGRESS', label: '进行中', tone: 'info' },
   { value: 'REVIEW', label: '待验收', tone: 'warn' },
-  { value: 'DONE', label: '已完成', tone: 'ok' }
+  { value: 'DONE', label: '已完成', tone: 'ok' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
 ]
 
 export const TASK_STATUS_MAP = TASK_STATUSES.reduce((result, item) => {
@@ -202,13 +204,12 @@ export const TASK_PRIORITY_MAP = TASK_PRIORITIES.reduce((result, item) => {
   return result
 }, {})
 
-// 任务状态机：待处理 → 进行中 → 待验收 → 已完成，待验收可退回进行中，已完成可重新打开
+// 任务状态机与后端一致：待处理 → 进行中 → 待验收 → 已完成；待验收可退回进行中，已完成/已取消为终态
 export const TASK_ACTIONS = [
-  { value: 'start', label: '开始处理', from: 'TODO', to: 'DOING' },
-  { value: 'submit', label: '提交验收', from: 'DOING', to: 'REVIEW' },
-  { value: 'reject', label: '退回处理', from: 'REVIEW', to: 'DOING' },
-  { value: 'complete', label: '验收通过', from: 'REVIEW', to: 'DONE' },
-  { value: 'reopen', label: '重新打开', from: 'DONE', to: 'TODO' }
+  { value: 'start', label: '开始处理', from: 'TODO', to: 'IN_PROGRESS' },
+  { value: 'submit', label: '提交验收', from: 'IN_PROGRESS', to: 'REVIEW' },
+  { value: 'reject', label: '退回处理', from: 'REVIEW', to: 'IN_PROGRESS' },
+  { value: 'complete', label: '验收通过', from: 'REVIEW', to: 'DONE' }
 ]
 
 export function taskActionsOf(status) {
