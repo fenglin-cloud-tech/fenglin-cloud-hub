@@ -67,3 +67,18 @@ export function appInitial(app) {
   const name = (app?.brand || app?.name || '应用').replace('丰麟云', '')
   return name.charAt(0) || '应'
 }
+
+// 组织人事（P3）入口在工作台清单服务化之前由前端接管：
+// 后端清单仍可能返回「丰麟云人力」占位，这里统一改为「组织人事」并指向 /apps/hcm
+export function normalizeAppManifest(app) {
+  if (!app || app.appId !== 'fl-hcm' || app.subscription !== 'SUBSCRIBED') {
+    return app
+  }
+  return {
+    ...app,
+    name: '丰麟云人力·组织人事',
+    description: '组织架构、编制、员工花名册、入转调离与通讯录',
+    availability: 'READY',
+    entryPath: '/apps/hcm'
+  }
+}
