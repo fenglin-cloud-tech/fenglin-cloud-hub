@@ -102,7 +102,7 @@ export function createSeed() {
         status: 'PENDING',
         priority: 'MEDIUM',
         unread: false,
-        sourceApp: { appId: 'fl-hcm', name: '丰麟云人力' },
+        sourceApp: { appId: 'fl-hcm', name: '丰麟云人力·组织人事' },
         applicant: '人力资源部',
         amount: null,
         currency: null,
@@ -347,14 +347,14 @@ export function createSeed() {
       },
       {
         appId: 'fl-hcm',
-        name: '丰麟云人力',
+        name: '丰麟云人力·组织人事',
         brand: '丰麟云人力',
         domain: 'HCM',
-        description: '组织、员工、薪酬、考勤与绩效',
+        description: '组织架构、编制、员工花名册、入转调离与通讯录',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
-        lastUsedAt: null
+        availability: 'READY',
+        entryPath: '/apps/hcm',
+        lastUsedAt: '2026-12-16T02:00:00Z'
       },
       {
         appId: 'fl-fin',
@@ -489,7 +489,7 @@ export function createSeed() {
       {
         id: 'act_003',
         appId: 'fl-hcm',
-        appName: '丰麟云人力',
+        appName: '丰麟云人力·组织人事',
         actor: '人力资源部',
         action: '发起新员工入职办理任务',
         objectId: 'ONB-2026-12',

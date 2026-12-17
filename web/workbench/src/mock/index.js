@@ -135,7 +135,17 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         expiresIn: 1800,
         tenantId: tenant.tenantId,
         roles: tenant.roles,
-        permissions: ['expense.report.read', 'expense.report.submit', 'workbench.todo.read', 'workbench.message.read']
+        // 演示账号授予完整组织人事权限，应用内可切换 HR / 部门经理 / 员工自助视角
+        permissions: [
+          'expense.report.read',
+          'expense.report.submit',
+          'workbench.todo.read',
+          'workbench.message.read',
+          'hcm:read',
+          'hcm:employee:write',
+          'hcm:org:write',
+          'hcm:employee:offboard'
+        ]
       }
     }
 

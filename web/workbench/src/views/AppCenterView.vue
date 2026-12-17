@@ -8,6 +8,7 @@ import AppShell from '../components/AppShell.vue'
 import StatusState from '../components/StatusState.vue'
 import AppTile from '../components/AppTile.vue'
 import { formatRelative } from '../format'
+import { normalizeAppManifest } from '../constants'
 
 const router = useRouter()
 
@@ -38,9 +39,9 @@ async function load() {
   error.value = ''
   try {
     const data = await api.apps(session.token, { keyword: keyword.value })
-    subscribed.value = data.subscribed || []
-    available.value = data.available || []
-    recent.value = keyword.value ? [] : data.recent || []
+    subscribed.value = (data.subscribed || []).map(normalizeAppManifest)
+    available.value = (data.available || []).map(normalizeAppManifest)
+    recent.value = keyword.value ? [] : (data.recent || []).map(normalizeAppManifest)
   } catch (e) {
     error.value = e.message || '应用列表加载失败'
   } finally {
@@ -153,7 +154,7 @@ onMounted(load)
       <section v-if="subscribed.length" class="app-section">
         <div class="section-head">
           <h2>已订阅应用</h2>
-          <span class="muted">费用报销已可启动，其余应用按产品矩阵逐步上线</span>
+          <span class="muted">费用报销与组织人事已可启动，其余应用按产品矩阵逐步上线</span>
         </div>
         <div class="app-grid">
           <AppTile
