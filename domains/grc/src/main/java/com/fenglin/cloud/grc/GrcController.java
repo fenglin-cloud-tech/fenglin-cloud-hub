@@ -15,6 +15,7 @@ import com.fenglin.cloud.grc.GrcDtos.ContractTypeRequest;
 import com.fenglin.cloud.grc.GrcDtos.Counterparty;
 import com.fenglin.cloud.grc.GrcDtos.CounterpartyRequest;
 import com.fenglin.cloud.grc.GrcDtos.CreateContractRequest;
+import com.fenglin.cloud.grc.GrcDtos.GrcOverview;
 import com.fenglin.cloud.grc.GrcDtos.MetaOptions;
 import com.fenglin.cloud.grc.GrcDtos.Milestone;
 import com.fenglin.cloud.grc.GrcDtos.MilestoneCompleteRequest;
@@ -77,6 +78,12 @@ public class GrcController {
                                                @RequestParam(required = false) String size) {
         return ApiResponse.ok(contractService.contracts(keyword, typeId, counterpartyId, status,
                 ownerId, departmentId, expiringInDays, page, size));
+    }
+
+    @GetMapping("/overview")
+    @RequirePermission({"grc:read"})
+    public ApiResponse<GrcOverview> overview() {
+        return ApiResponse.ok(contractService.overview());
     }
 
     @GetMapping("/contracts/{contractId}")
@@ -192,8 +199,10 @@ public class GrcController {
     @RequirePermission({"grc:read"})
     public ApiResponse<List<Reminder>> reminders(@RequestParam(required = false) String type,
                                                  @RequestParam(required = false) String status,
-                                                 @RequestParam(required = false) String contractId) {
-        return ApiResponse.ok(reminderService.reminders(type, status, contractId));
+                                                 @RequestParam(required = false) String contractId,
+                                                 @RequestParam(required = false) String days) {
+        Integer withinDays = days == null || days.isBlank() ? null : GrcSupport.withinDays(days);
+        return ApiResponse.ok(reminderService.reminders(type, status, contractId, withinDays));
     }
 
     @PostMapping("/reminders/scan")

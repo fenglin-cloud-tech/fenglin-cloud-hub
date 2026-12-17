@@ -97,11 +97,22 @@ describe('合同接口适配层', () => {
       decision: 'REJECT',
       comment: '条款需修订'
     })
-    expect(toActionRequest('renew', { expireDate: '2027-12-31', amount: '1200' })).toEqual({
-      expireDate: '2027-12-31',
+    expect(toActionRequest('renew', { expireDate: '2027-12-31', amount: '1200' })).toMatchObject({
+      newEndDate: '2027-12-31',
       amount: 1200,
-      remark: null
+      remark: null,
+      expireDate: '2027-12-31'
     })
+    expect(toActionRequest('sign', { signer: '周敏', method: 'PAPER', date: '2026-12-18' }))
+      .toMatchObject({
+        signType: 'SCAN',
+        signerName: '周敏',
+        fileName: '纸质合同扫描件.pdf'
+      })
+    expect(toActionRequest('sign', { signer: '周敏', method: 'PAPER', date: '2026-12-18' }).signedAt)
+      .not.toBeNull()
+    expect(toActionRequest('change', { summary: '追加金额', amount: '1200', currentAmount: 1000 }))
+      .toMatchObject({ title: '追加金额', amountDelta: 200, changeType: 'CHANGE' })
     const request = toContractRequest({ name: ' 合同A ', counterpartyId: 'p1', amount: '100', clauseIds: ['cl1'] })
     expect(request.name).toBe('合同A')
     expect(request.amount).toBe(100)

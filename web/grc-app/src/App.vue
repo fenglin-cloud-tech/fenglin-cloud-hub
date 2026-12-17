@@ -122,6 +122,7 @@ const activeTab = ref(
 )
 
 const meta = reactive({
+  types: [],
   departments: [],
   owners: [],
   parties: [],
@@ -205,8 +206,13 @@ async function loadMeta() {
       client.value.clauses().catch(() => data?.clauses || []),
       client.value.parties().catch(() => data?.parties || [])
     ])
+    meta.types = data?.types || []
     meta.departments = data?.departments || []
-    meta.owners = data?.owners || []
+    meta.owners = data?.owners?.length
+      ? data.owners
+      : props.userName
+        ? [{ id: '', name: props.userName, department: '' }]
+        : []
     meta.parties = data?.parties?.length ? data.parties : partyList || []
     meta.templates = templates?.length ? templates : data?.templates || []
     meta.clauses = clauses?.length ? clauses : data?.clauses || []
@@ -308,6 +314,19 @@ async function loadReminders(days = reminders.days) {
     reminders.error = e.message || '到期提醒加载失败'
   } finally {
     reminders.loading = false
+  }
+}
+
+async function scanReminders() {
+  reminders.loading = true
+  reminders.error = ''
+  try {
+    await client.value.scanReminders(reminders.days)
+    await loadReminders(reminders.days)
+    showToast('已完成到期提醒扫描')
+  } catch (e) {
+    reminders.loading = false
+    reminders.error = e.message || '到期提醒扫描失败'
   }
 }
 
@@ -425,7 +444,10 @@ function openAction(action) {
 }
 
 async function submitAction(action, payload) {
-  return client.value.contractAction(detail.contract.id, action, payload)
+  return client.value.contractAction(detail.contract.id, action, {
+    ...payload,
+    currentAmount: detail.contract.amount
+  })
 }
 
 function onActionSubmitted() {
@@ -651,7 +673,9 @@ onBeforeUnmount(() => {
           :loading="reminders.loading"
           :error="reminders.error"
           :days="reminders.days"
+          :can-write="canWrite && !mockEnabled"
           @retry="loadReminders(reminders.days)"
+          @scan="scanReminders"
           @change-window="changeReminderWindow"
           @open-contract="openContract"
         />

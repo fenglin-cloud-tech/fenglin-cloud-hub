@@ -119,7 +119,8 @@ public final class GrcDtos {
     }
 
     public record ChangeRequest(String changeType, String title, String description,
-                                BigDecimal amountDelta, String effectiveDate, String remark) {
+                                BigDecimal amountDelta, String effectiveDate, String endDate,
+                                String remark) {
     }
 
     public record ChangeRecord(String id, String contractId, String changeNo, String changeType,
@@ -144,10 +145,37 @@ public final class GrcDtos {
     public record ArchiveRequest(String remark) {
     }
 
+    public record TimelineItem(String id, String at, String type, String title, String operator,
+                               String detail) {
+    }
+
     public record ContractDetail(Contract contract, List<ApprovalRecord> approvals,
                                  List<SignatureRecord> signatures, List<ChangeRecord> changes,
                                  List<RenewalRecord> renewals, List<Milestone> milestones,
-                                 List<Reminder> reminders) {
+                                 List<Reminder> reminders, List<TimelineItem> timeline) {
+    }
+
+    // ---------------------------------------------------------------- 合同看板
+
+    public record OverviewTotals(int count, int activeCount, int pendingApprovalCount,
+                                 int expiringCount, BigDecimal amount, int signPendingCount,
+                                 int archivedCount) {
+    }
+
+    public record OverviewType(String type, String name, int count, BigDecimal amount, double ratio) {
+    }
+
+    public record OverviewStatus(String status, String name, int count, double ratio) {
+    }
+
+    public record OverviewActivity(String contractId, String contractNo, String contractName,
+                                   String at, String type, String title, String operator,
+                                   String detail) {
+    }
+
+    public record GrcOverview(OverviewTotals totals, List<OverviewType> byType,
+                              List<OverviewStatus> byStatus, List<Contract> expiringContracts,
+                              List<OverviewActivity> recentActivities) {
     }
 
     // ---------------------------------------------------------------- 履约里程碑与提醒
@@ -165,6 +193,7 @@ public final class GrcDtos {
     }
 
     public record Reminder(String id, String contractId, String contractNo, String contractName,
+                           String counterpartyName, String ownerName, BigDecimal amount,
                            String reminderType, String reminderTypeLabel, String dueDate,
                            String remindAt, String status, String statusLabel, String message,
                            String eventId, String createdAt) {

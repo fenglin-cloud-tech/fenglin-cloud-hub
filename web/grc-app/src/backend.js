@@ -24,6 +24,44 @@ function pickFirst(...values) {
   return values.find(value => value !== undefined && value !== null && value !== '')
 }
 
+// 后端状态机以 SIGNED/PERFORMING 表示执行中，前端视图沿用 ACTIVE 统一展示与动作判断。
+const STATUS_ALIASES = { SIGNED: 'ACTIVE', PERFORMING: 'ACTIVE' }
+
+function normalizeStatus(value) {
+  const status = value || 'DRAFT'
+  return STATUS_ALIASES[status] || status
+}
+
+// 后端合同类型编码为 CTR-SALES / CTR-PURCHASE，视图层以分类 SALES / PURCHASE 展示。
+function categoryOf(value) {
+  const text = String(value || '').toUpperCase()
+  return text.startsWith('CTR-') ? text.slice(4) : text
+}
+
+function toIsoDateTime(value) {
+  const text = String(value || '').trim()
+  if (!text) {
+    return null
+  }
+  if (text.length === 10) {
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`
+    // 当天日期取当前时刻，历史/未来日期按本地中午落库，保证同日动作的时间线顺序正确
+    if (text === today) {
+      return now.toISOString()
+    }
+    const local = new Date(`${text}T12:00:00`)
+    return Number.isNaN(local.getTime()) ? `${text}T00:00:00Z` : local.toISOString()
+  }
+  return text
+}
+
+const APPROVAL_NODE_LABELS = { SUBMIT: '提交审批', APPROVE: '审批通过', REJECT: '审批驳回' }
+const APPROVAL_STATUS = { APPROVE: 'APPROVED', REJECT: 'REJECTED', SUBMIT: 'APPROVED' }
+const SIGN_METHODS = { INTERNAL: 'ESIGN', SCAN: 'PAPER', ESIGN: 'ESIGN', PAPER: 'PAPER' }
+
 function pageOf(payload) {
   if (Array.isArray(payload)) {
     return { items: payload, total: payload.length, page: 1, size: payload.length }
@@ -47,7 +85,7 @@ export function toClause(item, index = 0) {
     title: text(pickFirst(item.title, item.name, '合同条款')),
     category: text(pickFirst(item.category, item.clauseType, '通用条款')),
     risk,
-    riskLabel: item.riskLabel || CLAUSE_RISK_MAP[risk]?.label || '低风险',
+    riskLabel: item.riskLabel || item.riskLevelLabel || CLAUSE_RISK_MAP[risk]?.label || '低风险',
     content: text(pickFirst(item.content, item.text, item.summary)),
     required: Boolean(item.required),
     usageCount: num(item.usageCount)
@@ -66,11 +104,16 @@ export function toAttachment(item, index = 0) {
 }
 
 export function toApproval(item, index = 0) {
+  const action = item.action || item.type
+  const status =
+    item.status ||
+    APPROVAL_STATUS[action] ||
+    (item.decision === 'APPROVE' ? 'APPROVED' : item.decision === 'REJECT' ? 'REJECTED' : 'PENDING')
   return {
     id: item.id || `ap_${index}`,
-    node: text(pickFirst(item.node, item.step, item.nodeName, '审批节点')),
+    node: text(pickFirst(item.node, item.step, item.nodeName, APPROVAL_NODE_LABELS[action], '审批节点')),
     approver: text(pickFirst(item.approver, item.approverName, item.operator)),
-    status: item.status || 'PENDING',
+    status,
     comment: text(item.comment || item.opinion || item.remark),
     at: text(pickFirst(item.at, item.approvedAt, item.createdAt))
   }
@@ -81,7 +124,7 @@ export function toSignature(item, index = 0) {
     id: item.id || `sg_${index}`,
     party: text(pickFirst(item.party, item.partyName, item.signerParty, '签署方')),
     signer: text(pickFirst(item.signer, item.signerName, item.operator)),
-    method: item.method || item.signMethod || 'ESIGN',
+    method: SIGN_METHODS[item.signType || item.method || item.signMethod] || 'ESIGN',
     status: item.status || 'SIGNED',
     signedAt: text(pickFirst(item.signedAt, item.at, item.createdAt))
   }
@@ -133,16 +176,17 @@ export function toContract(raw) {
     return null
   }
   const counterparty = raw.counterparty || raw.party || {}
-  const type = raw.type || raw.contractType || 'SALES'
-  const status = raw.status || 'DRAFT'
+  const type = categoryOf(raw.typeCode || raw.type || raw.contractType) || 'SALES'
+  const status = normalizeStatus(raw.status)
   const expireDate = text(pickFirst(raw.expireDate, raw.endDate, raw.expiryDate))
   const daysRemaining = daysUntil(expireDate)
   return {
     id: raw.id || raw.contractId || '',
     contractNo: text(pickFirst(raw.contractNo, raw.code, raw.number, raw.no)),
     name: text(pickFirst(raw.name, raw.title, '未命名合同')),
+    typeId: text(raw.typeId),
     type,
-    typeLabel: raw.typeLabel || CONTRACT_TYPE_LABELS[type] || type,
+    typeLabel: raw.typeLabel || raw.typeName || CONTRACT_TYPE_LABELS[type] || type,
     status,
     statusLabel: raw.statusLabel || CONTRACT_STATUS_LABELS[status] || status,
     owner: text(pickFirst(raw.owner, raw.ownerName)),
@@ -251,7 +295,8 @@ export function toOverview(raw) {
 }
 
 function toReminderItem(item, index = 0) {
-  const expireDate = text(pickFirst(item.expireDate, item.endDate))
+  const expireDate = text(pickFirst(item.expireDate, item.endDate, item.dueDate))
+  const status = normalizeStatus(item.status || 'PENDING')
   return {
     id: item.id || item.contractId || `rm_${index}`,
     contractId: text(pickFirst(item.contractId, item.id)),
@@ -262,7 +307,12 @@ function toReminderItem(item, index = 0) {
     amount: num(pickFirst(item.amount, item.totalAmount)),
     expireDate,
     daysRemaining: item.daysRemaining === undefined ? daysUntil(expireDate) : num(item.daysRemaining),
-    status: item.status || 'ACTIVE'
+    status,
+    statusLabel: item.statusLabel || (status === 'PENDING' ? '待处理' : status === 'READ' ? '已读' : '已忽略'),
+    statusTone: status === 'PENDING' ? 'warn' : status === 'READ' ? 'ok' : 'gray',
+    reminderType: item.reminderType || '',
+    reminderTypeLabel: item.reminderTypeLabel || '',
+    message: text(item.message)
   }
 }
 
@@ -272,13 +322,14 @@ export function toReminders(payload) {
 
 export function toTemplate(raw) {
   const clauses = (raw.clauses || []).map(toClause)
-  const type = raw.type || raw.contractType || 'SALES'
+  const type = categoryOf(raw.typeCode || raw.type || raw.contractType) || 'SALES'
   return {
     id: raw.id || '',
     code: text(pickFirst(raw.code, raw.templateNo, raw.id)),
     name: text(pickFirst(raw.name, raw.title, '合同模板')),
+    typeId: text(raw.typeId),
     type,
-    typeLabel: raw.typeLabel || CONTRACT_TYPE_LABELS[type] || type,
+    typeLabel: raw.typeLabel || raw.typeName || CONTRACT_TYPE_LABELS[type] || type,
     version: text(pickFirst(raw.version, raw.versionNo)) || 'v1.0',
     status: raw.status || 'PUBLISHED',
     description: text(raw.description),
@@ -334,7 +385,13 @@ export function toMeta(raw) {
       label: item.name || item.label || item.code || ''
     }))
   return {
-    types: optionsOf(data.types || data.contractTypes),
+    types: (data.types || data.contractTypes || []).map(item => ({
+      id: text(item.id || item.typeId),
+      code: text(item.code),
+      name: text(pickFirst(item.name, item.label)),
+      category: categoryOf(item.category || item.code || item.value),
+      label: text(pickFirst(item.label, item.name))
+    })),
     statuses: optionsOf(data.statuses || data.contractStatuses),
     departments: (data.departments || []).map(item => ({
       id: item.id || item.code,
@@ -353,22 +410,32 @@ export function toMeta(raw) {
 
 /** 起草/编辑入参：契约 CreateContractRequest / UpdateContractRequest */
 export function toContractRequest(body = {}) {
+  const type = body.typeId || body.type || 'SALES'
   return {
+    contractNo: body.contractNo || null,
     name: text(body.name).trim(),
-    type: body.type || 'SALES',
+    // 契约字段
+    typeId: type,
     counterpartyId: body.counterpartyId || null,
-    counterpartyName: body.counterpartyName || null,
     amount: Number(body.amount) || 0,
     currency: body.currency || 'CNY',
+    startDate: body.startDate || body.effectiveDate || null,
+    endDate: body.endDate || body.expireDate || null,
+    ownerId: body.ownerId || null,
+    ownerName: body.ownerName || body.owner || null,
+    departmentId: body.departmentId || null,
+    departmentName: body.departmentName || body.department || null,
+    remark: body.remark || null,
+    // 演示数据兼容字段（真实接口忽略未声明字段）
+    type: body.type || null,
+    effectiveDate: body.effectiveDate || null,
+    expireDate: body.expireDate || null,
     owner: body.owner || null,
     department: body.department || null,
     signDate: body.signDate || null,
-    effectiveDate: body.effectiveDate || null,
-    expireDate: body.expireDate || null,
     autoRenew: Boolean(body.autoRenew),
     templateId: body.templateId || null,
-    clauseIds: body.clauseIds || [],
-    remark: body.remark || null
+    clauseIds: body.clauseIds || []
   }
 }
 
@@ -382,30 +449,63 @@ export function toActionRequest(action, body = {}) {
         decision: body.decision || 'APPROVE',
         comment: body.comment || body.remark || null
       }
-    case 'sign':
+    case 'sign': {
+      const rawMethod = String(body.signType || body.method || 'INTERNAL').toUpperCase()
+      const signType = ['SCAN', 'PAPER'].includes(rawMethod) ? 'SCAN' : 'INTERNAL'
       return {
-        signer: body.signer || null,
+        signType,
+        signerName: body.signerName || body.signer || null,
+        signedAt: toIsoDateTime(body.signedAt || body.date),
+        fileName: body.fileName || (signType === 'SCAN' ? '纸质合同扫描件.pdf' : null),
+        fileRef: body.fileRef || null,
+        fileHash: body.fileHash || null,
+        remark: body.remark || null,
+        // 演示数据兼容字段
+        signer: body.signer || body.signerName || null,
         method: body.method || 'ESIGN',
-        date: body.date || null,
-        remark: body.remark || null
+        date: body.date || null
       }
-    case 'change':
+    }
+    case 'change': {
+      const amount =
+        body.amount === '' || body.amount === undefined || body.amount === null
+          ? null
+          : Number(body.amount)
+      const currentAmount = Number(body.currentAmount)
+      const amountDelta =
+        amount !== null && Number.isFinite(currentAmount) ? amount - currentAmount : null
       return {
-        summary: body.summary || body.remark || null,
-        amount: body.amount === '' || body.amount === undefined ? null : Number(body.amount),
-        expireDate: body.expireDate || null,
-        remark: body.remark || null
+        changeType: body.changeType || 'CHANGE',
+        title: body.summary || body.title || body.remark || null,
+        description: body.description || body.remark || null,
+        amountDelta,
+        effectiveDate: body.effectiveDate || null,
+        endDate: body.endDate || body.expireDate || null,
+        remark: body.remark || null,
+        // 演示数据兼容字段
+        summary: body.summary || null,
+        amount: amount,
+        expireDate: body.expireDate || null
       }
+    }
     case 'renew':
       return {
-        expireDate: body.expireDate || null,
-        amount: body.amount === '' || body.amount === undefined ? null : Number(body.amount),
-        remark: body.remark || null
+        newStartDate: body.newStartDate || null,
+        newEndDate: body.newEndDate || body.expireDate || null,
+        amount:
+          body.amount === '' || body.amount === undefined || body.amount === null
+            ? null
+            : Number(body.amount),
+        remark: body.remark || null,
+        // 演示数据兼容字段
+        expireDate: body.expireDate || null
       }
     case 'terminate':
       return {
-        terminateDate: body.terminateDate || body.date || null,
-        reason: body.reason || body.remark || null
+        reason: body.reason || body.remark || null,
+        terminatedAt: toIsoDateTime(body.terminatedAt || body.terminateDate || body.date),
+        // 演示数据兼容字段
+        terminateDate: body.terminateDate || body.date || null
       }
     case 'archive':
       return { remark: body.remark || null }

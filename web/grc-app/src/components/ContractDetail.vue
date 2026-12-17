@@ -57,6 +57,9 @@ const statusNote = computed(() => {
   if (contract.status === 'EXPIRED') {
     return `合同已于 ${dateText(contract.expireDate)} 到期，可续签或归档留存。`
   }
+  if (contract.status === 'RENEWED') {
+    return '合同已完成续签，原合同留档，可继续归档留存。'
+  }
   if (contract.status === 'TERMINATED') {
     return `合同已于 ${dateText(contract.terminateDate)} 提前终止：${contract.terminateReason || '双方协商一致'}`
   }

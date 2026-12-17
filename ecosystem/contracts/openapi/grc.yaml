@@ -35,6 +35,27 @@ tags:
   - name: 元数据
 
 paths:
+  /api/grc/overview:
+    get:
+      tags: [合同主档]
+      summary: 合同看板聚合
+      description: 汇总合同总数、执行中、待审批、待签署、即将到期与归档数量，并按类型/状态分组。
+      operationId: getGrcOverview
+      security: [{ bearerAuth: [] }]
+      x-permission: grc:read
+      responses:
+        '200':
+          description: 合同看板数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GrcOverview' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/grc/contracts:
     get:
       tags: [合同主档]
@@ -535,6 +556,10 @@ paths:
         - name: contractId
           in: query
           schema: { type: string }
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 365 }
+          description: 提醒窗口天数；含近 30 天已到期提醒
       responses:
         '200':
           description: 提醒列表
@@ -1269,7 +1294,7 @@ components:
       properties:
         contractNo: { type: string, description: 留空自动生成 }
         name: { type: string, maxLength: 128 }
-        typeId: { type: string }
+        typeId: { type: string, description: 合同类型 ID；兼容类型编码（CTR-SALES）与分类（SALES） }
         counterpartyId: { type: string }
         amount: { type: number, minimum: 0 }
         currency: { type: string, default: CNY }
@@ -1357,6 +1382,7 @@ components:
         description: { type: string, maxLength: 1000 }
         amountDelta: { type: number }
         effectiveDate: { type: string, format: date }
+        endDate: { type: string, format: date, description: 变更后合同到期日，留空保持原值 }
         remark: { type: string }
 
     ChangeRecord:
@@ -1431,6 +1457,22 @@ components:
         reminders:
           type: array
           items: { $ref: '#/components/schemas/Reminder' }
+        timeline:
+          type: array
+          description: 全生命周期时间线，按发生时间倒序
+          items: { $ref: '#/components/schemas/TimelineItem' }
+
+    TimelineItem:
+      type: object
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        type:
+          type: string
+          enum: [CREATE, SUBMIT, APPROVE, REJECT, SIGN, CHANGE, RENEW, TERMINATE, ARCHIVE]
+        title: { type: string }
+        operator: { type: string }
+        detail: { type: string }
 
     Milestone:
       type: object
@@ -1471,6 +1513,9 @@ components:
         contractId: { type: string }
         contractNo: { type: string }
         contractName: { type: string }
+        counterpartyName: { type: string }
+        ownerName: { type: string }
+        amount: { type: number }
         reminderType: { $ref: '#/components/schemas/ReminderType' }
         reminderTypeLabel: { type: string }
         dueDate: { type: string, format: date }
@@ -1495,6 +1540,63 @@ components:
         reminders:
           type: array
           items: { $ref: '#/components/schemas/Reminder' }
+
+    GrcOverview:
+      type: object
+      properties:
+        totals: { $ref: '#/components/schemas/OverviewTotals' }
+        byType:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewType' }
+        byStatus:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewStatus' }
+        expiringContracts:
+          type: array
+          items: { $ref: '#/components/schemas/Contract' }
+        recentActivities:
+          type: array
+          items: { $ref: '#/components/schemas/OverviewActivity' }
+
+    OverviewTotals:
+      type: object
+      properties:
+        count: { type: integer }
+        activeCount: { type: integer, description: 已签署 + 履约中 }
+        pendingApprovalCount: { type: integer }
+        expiringCount: { type: integer, description: 30 天内到期 }
+        amount: { type: number }
+        signPendingCount: { type: integer }
+        archivedCount: { type: integer }
+
+    OverviewType:
+      type: object
+      properties:
+        type: { type: string }
+        name: { type: string }
+        count: { type: integer }
+        amount: { type: number }
+        ratio: { type: number }
+
+    OverviewStatus:
+      type: object
+      properties:
+        status: { $ref: '#/components/schemas/ContractStatus' }
+        name: { type: string }
+        count: { type: integer }
+        ratio: { type: number }
+
+    OverviewActivity:
+      type: object
+      properties:
+        contractId: { type: string }
+        contractNo: { type: string }
+        contractName: { type: string }
+        at: { type: string, format: date-time }
+        type: { type: string }
+        title: { type: string }
+        operator: { type: string }
+        detail: { type: string }
 
     MetaOptions:
       type: object

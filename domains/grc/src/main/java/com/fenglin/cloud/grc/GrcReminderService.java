@@ -44,29 +44,37 @@ public class GrcReminderService {
         this.auditClient = auditClient;
     }
 
-    public List<Reminder> reminders(String type, String status, String contractId) {
+    public List<Reminder> reminders(String type, String status, String contractId, Integer days) {
         String tenantId = GrcSupport.requireTenant();
         refreshMilestoneOverdue(tenantId);
         StringBuilder sql = new StringBuilder("""
-                SELECT id, contract_id, contract_no, contract_name, reminder_type, due_date,
-                       remind_at, status, message, event_id, created_at
-                FROM grc_contract_reminder WHERE tenant_id = ?
+                SELECT r.id, r.contract_id, r.contract_no, r.contract_name, r.reminder_type,
+                       r.due_date, r.remind_at, r.status, r.message, r.event_id, r.created_at,
+                       k.counterparty_name, k.owner_name, k.amount
+                FROM grc_contract_reminder r
+                LEFT JOIN grc_contract k ON k.tenant_id = r.tenant_id AND k.id = r.contract_id
+                WHERE r.tenant_id = ?
                 """);
         List<Object> args = new ArrayList<>();
         args.add(tenantId);
         if (type != null && !type.isBlank()) {
-            sql.append(" AND reminder_type = ?");
+            sql.append(" AND r.reminder_type = ?");
             args.add(type.trim().toUpperCase());
         }
         if (status != null && !status.isBlank()) {
-            sql.append(" AND status = ?");
+            sql.append(" AND r.status = ?");
             args.add(status.trim().toUpperCase());
         }
         if (contractId != null && !contractId.isBlank()) {
-            sql.append(" AND contract_id = ?");
+            sql.append(" AND r.contract_id = ?");
             args.add(contractId.trim());
         }
-        sql.append(" ORDER BY due_date, created_at DESC");
+        if (days != null) {
+            sql.append(" AND r.due_date BETWEEN ? AND ?");
+            args.add(LocalDate.now().minusDays(30));
+            args.add(LocalDate.now().plusDays(days));
+        }
+        sql.append(" ORDER BY r.due_date, r.created_at DESC");
         return jdbc.query(sql.toString(), GrcRepository.REMINDER_MAPPER, args.toArray()).stream()
                 .map(this::toReminder)
                 .toList();
@@ -220,19 +228,24 @@ public class GrcReminderService {
 
     private ReminderRow requireReminder(String tenantId, String reminderId) {
         return jdbc.query("""
-                        SELECT id, contract_id, contract_no, contract_name, reminder_type, due_date,
-                               remind_at, status, message, event_id, created_at
-                        FROM grc_contract_reminder WHERE tenant_id = ? AND id = ?
+                        SELECT r.id, r.contract_id, r.contract_no, r.contract_name, r.reminder_type,
+                               r.due_date, r.remind_at, r.status, r.message, r.event_id, r.created_at,
+                               k.counterparty_name, k.owner_name, k.amount
+                        FROM grc_contract_reminder r
+                        LEFT JOIN grc_contract k
+                               ON k.tenant_id = r.tenant_id AND k.id = r.contract_id
+                        WHERE r.tenant_id = ? AND r.id = ?
                         """, GrcRepository.REMINDER_MAPPER, tenantId, reminderId).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("提醒不存在：" + reminderId));
     }
 
     private Reminder toReminder(ReminderRow row) {
         return new Reminder(row.id(), row.contractId(), row.contractNo(), row.contractName(),
-                row.reminderType(), GrcSupport.reminderTypeLabel(row.reminderType()),
-                GrcSupport.localDateText(row.dueDate()), GrcSupport.localDateText(row.remindAt()),
-                row.status(), GrcSupport.reminderStatusLabel(row.status()), row.message(),
-                row.eventId(), GrcSupport.iso(row.createdAt()));
+                row.counterpartyName(), row.ownerName(), row.amount(), row.reminderType(),
+                GrcSupport.reminderTypeLabel(row.reminderType()), GrcSupport.localDateText(row.dueDate()),
+                GrcSupport.localDateText(row.remindAt()), row.status(),
+                GrcSupport.reminderStatusLabel(row.status()), row.message(), row.eventId(),
+                GrcSupport.iso(row.createdAt()));
     }
 
     private void audit(String tenantId, String action, String objectId, String detail) {

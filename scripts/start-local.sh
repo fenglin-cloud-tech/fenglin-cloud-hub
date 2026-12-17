@@ -135,13 +135,14 @@ start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.
 wait_health fl-gateway 8080
 wait_health fl-gateway-admin 8090
 
-echo "==> 启动前端（工作台 / 管理端 / 费用微应用 / 组织人事微应用 / 财务会计微应用 / 固定资产微应用）"
+echo "==> 启动前端（工作台 / 管理端 / 费用微应用 / 组织人事微应用 / 财务会计微应用 / 固定资产微应用 / 合同微应用）"
 start_web fl-workbench "$ROOT/web/workbench/dist" 5173 "http://localhost:8080"
 start_web fl-admin "$ROOT/web/admin/dist" 5174 "http://localhost:8090"
 start_web fl-expense-app "$ROOT/web/expense-app/dist" 5175 ""
 start_web fl-hcm-app "$ROOT/web/hcm-app/dist" 5176 ""
 start_web fl-fin-app "$ROOT/web/fin-app/dist" 5177 ""
 start_web fl-eam-app "$ROOT/web/eam-app/dist" 5178 ""
+start_web fl-grc-app "$ROOT/web/grc-app/dist" 5179 ""
 sleep 1
 
 cat <<EOF
@@ -153,6 +154,7 @@ cat <<EOF
   组织人事微应用     http://localhost:5176
   财务会计微应用     http://localhost:5177
   固定资产微应用     http://localhost:5178
+  合同全生命周期微应用 http://localhost:5179
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086

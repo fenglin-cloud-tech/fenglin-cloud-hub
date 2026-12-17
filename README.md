@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -9,6 +9,7 @@
 > P7 在 `domains/fin` + `web/fin-app` 交付「丰麟云财务·财务会计」（FL-FIN-03）：会计科目、币种汇率、会计期间、核算维度、期初余额、凭证录入/提交/审核/记账/红冲、期末结转关账与反关账、资产负债表/利润表/现金流量表/科目余额表/明细账；费用报销审批通过自动生成凭证，制单/审核/记账三权分离，契约见 `ecosystem/contracts/openapi/fin.yaml`。
 > P8 在 `domains/hcm` + `web/hcm-app` 交付「丰麟云人力·考勤与排班」（FL-HCM-02）：班次与排班模板、员工/部门排班、Web/移动打卡（GPS 定位与手工地点、幂等）、我的考勤月历、请假与加班申请及审批、考勤异常申诉与处理、团队出勤看板、月度汇总与月结锁定；月结发布 `fl.hcm.attendance.monthly_closed.v1` 供薪酬核算消费，契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 attendance 部分。
 > P9 在 `domains/eam` + `web/eam-app` 交付「丰麟云资产·固定资产」（FL-EAM-01）：资产分类与折旧政策、存放地点、资产来源、资产台账（购置登记、领用、退库、调拨、借用、归还、维修、报废处置，全程变更时间线）、折旧试算/计提批次/折旧明细、盘点计划/任务/盘盈盘亏差异处理；计提完成发布 `fl.eam.depreciation.posted.v1`，财务会计消费后生成折旧凭证，契约见 `ecosystem/contracts/openapi/eam.yaml`。
+> P13 在 `domains/grc` + `web/grc-app` 交付「丰麟云合同·合同全生命周期」（FL-GRC-01）：合同类型、模板/条款库、相对方、合同主档、起草→提交审批→审批→签署→履约→变更/补充→续签/终止→归档状态机、审批与签署记录、履约里程碑、到期/续签提醒与合同看板；关键节点发布 `fl.grc.contract.created/approved/signed/terminated/renewal.due.v1`，契约见 `ecosystem/contracts/openapi/grc.yaml`。
 > P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
@@ -46,6 +47,9 @@
 | 固定资产（P9 / FL-EAM-01） | 独立微应用：资产总览、资产台账（关键词/分类/部门/地点/状态筛选与分页）、购置登记、资产卡片（折旧明细 + 变更时间线）、领用/退库/调拨/借用/归还/维修/报废处置、折旧计提（试算/执行/批次明细）、盘点计划/任务录入/盘盈盘亏差异处理、分类与地点主数据维护 |
 | 固定资产服务与事件（P9） | `domains/eam` 独立服务与独立库（Flyway V1~V3）；状态机 `IDLE/IN_USE/BORROWED/REPAIRING/LOST/DISPOSED`；计提发布 `fl.eam.depreciation.posted.v1`，财务会计按 `(tenant, EAM_DEPRECIATION, runId)` 幂等生成「借 折旧费用 / 贷 累计折旧」凭证 |
 | 固定资产权限点（P9） | `eam:read`、`eam:asset:write`、`eam:asset:dispose`、`eam:depreciation:run`、`eam:inventory:write`（IAM `V12__eam_permissions.sql`） |
+| 合同全生命周期（P13 / FL-GRC-01） | 独立微应用「合同全生命周期」：合同看板、合同列表与详情、起草/编辑、提交审批/审批/签署、变更/补充、续签（生成新合同）、终止、归档、模板与条款库、相对方、到期提醒扫描与提醒清单；状态机 `DRAFT/PENDING_APPROVAL/APPROVED/SIGNED/PERFORMING/RENEWED/TERMINATED/ARCHIVED`，非法跳转返回 409 |
+| 合同服务与事件（P13） | `domains/grc` 独立服务与独立库（Flyway V1~V3）；合同/审批/签署/变更/续签/里程碑/提醒均带 `tenant_id`，PostgreSQL 由 `V100__grc_rls.sql` 启用 RLS；发布 `fl.grc.contract.created/approved/signed/terminated/renewal.due.v1` |
+| 合同权限点（P13） | `grc:read`、`grc:contract:write`、`grc:contract:approve`、`grc:contract:sign`、`grc:contract:archive`（IAM `V13__grc_permissions.sql`） |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -100,11 +104,13 @@ scripts/stop-local.sh
 | 组织人事微应用（独立） | http://localhost:5176 | 独立构建的 ESM 模块，由工作台 `/apps/hcm` 动态装载 |
 | 财务会计微应用（独立） | http://localhost:5177 | 独立构建的 ESM 模块，由工作台 `/apps/fin` 动态装载 |
 | 固定资产微应用（独立） | http://localhost:5178 | 独立构建的 ESM 模块，由工作台 `/apps/eam` 动态装载 |
+| 合同全生命周期微应用（独立） | http://localhost:5179 | 独立构建的 ESM 模块，由工作台 `/apps/grc` 动态装载 |
 | 用户端网关 | http://localhost:8080 | `/api/**` |
 | 管理端网关 | http://localhost:8090 | `/api/admin/**`、`/api/audit/**` |
 | 组织人事服务 | http://localhost:8087 | `/api/hcm/**`（端口被占用时用 `FL_HCM_PORT=18087` 覆盖，脚本会同步设置网关 `FL_HCM_URI`） |
 | 财务会计服务 | http://localhost:8088 | `/api/fin/**`（端口被占用时用 `FL_FIN_PORT=18088` 覆盖，脚本会同步设置网关 `FL_FIN_URI`） |
 | 固定资产服务 | http://localhost:8089 | `/api/eam/**`（端口被占用时用 `FL_EAM_PORT=18089` 覆盖，脚本会同步设置网关 `FL_EAM_URI`） |
+| 合同全生命周期服务 | http://localhost:8091 | `/api/grc/**`（端口被占用时用 `FL_GRC_PORT=18091` 覆盖，脚本会同步设置网关 `FL_GRC_URI`） |
 
 ### 2.3 演示账号
 
@@ -135,6 +141,7 @@ scripts/stop-local.sh
 9. 考勤与排班（真实 `/api/hcm/attendance/**`）：`zhangsan` 登录 → 应用中心 → 「丰麟云人力·考勤与排班」→ 考勤首页完成打卡（浏览器拒绝定位时手工选择打卡地点）→ 我的考勤查看月历与考勤记录 → 申请页提交请假（年假/事假）→ `tenantadmin` 或 `hrmanager` 在「团队考勤」待审批中通过 → 员工在「异常申诉」提交申诉 → 经理/HR 处理申诉 → `hradmin` 进入「班次与排班 → 月度汇总」核对出勤、迟到早退、请假与加班 → 「月结」锁定当月考勤。月结后新增打卡/请假返回 409。
 10. 前端真实/演示切换：人力微应用右上角可切换「演示数据 / 真实接口」，真实模式全部请求命中 `/api/hcm/**`；也可用 `?hcmMock=0` 强制真实模式。
 11. 固定资产（真实 `/api/eam/**`）：`tenantadmin`（或 `caiwuzhuguan`）登录 → 选租户 → 应用中心 →「丰麟云资产·固定资产」→ 资产总览核对在册数量/原值净值/本月折旧 → 资产台账「购置登记」新增一笔资产（入账状态为在库）→「折旧计提」切换期间预览、执行计提（生成批次）→ 批次明细核对逐资产金额与净值 → 打开财务微应用「凭证」查看自动生成的折旧凭证（来源 `EAM_DEPRECIATION`，借折旧费用/贷累计折旧）→ 回固定资产「资产盘点」新建计划并「开始盘点」，逐条录入盘点结果（账实相符 / 盘亏），对盘亏任务「处理差异 → 盘亏核销」，可「登记盘盈」后处理入账，全部处理完「结束盘点」→ 回到资产卡片对盘亏资产执行「报废处置」（需 `eam:asset:dispose`），状态直接变为已处置并写入时间线。全流程请求均为真实 `/api/eam/**`，无 mock。
+12. 合同全生命周期（真实 `/api/grc/**`）：`tenantadmin` 登录 → 应用中心 →「合同全生命周期」→ 合同看板核对总数/执行中/待审批/待签署/到期 → 合同列表「起草合同」选择类型、相对方、负责人与起止日期保存草稿 → 详情「提交审批」→「审批」通过 →「签署」→「变更」金额/到期日 →「续签」生成新合同 → 对新合同再次提交/审批/签署后「终止」→「归档」；在「到期提醒」点击「扫描到期提醒」后查看清单。全流程请求均为真实 `/api/grc/**`，可通过浏览器 Network 面板确认无 mock。
 
 也可直接运行：
 
@@ -196,6 +203,9 @@ npm test -w @fl/fin-app
 
 # 固定资产微应用组件、适配层与 mock 接口测试
 npm test -w @fl/eam-app
+
+# 合同全生命周期微应用组件、适配层与 mock 接口测试
+npm test -w @fl/grc-app
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
@@ -353,7 +363,6 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 - 月结后反月结未实现；月结锁定后打卡、请假、排班均返回 409。
 
 ### 3.4 固定资产（FL-EAM-01）集成说明
-
 集成分支 `eam-integration`，基线 P9 `083e2d8`，合并来源：后端 `2be4ce4`（本地 `eam-backend`）、前端 `9d8acc4`（本地 `eam-frontend`）。两个 bundle 内的分支都叫 `att-integration`，按 bundle 分别 fetch 到本地 `eam-backend` / `eam-frontend` 后再合并；两侧改动文件无交集，两次合并均无冲突、未做手工冲突解决，合并后按契约做了收敛与必要补齐。
 
 **契约收敛（`ecosystem/contracts/openapi/eam.yaml` ↔ `web/eam-app/src/{api.js,backend.js}`）**
@@ -410,6 +419,61 @@ P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、�
 真实模式浏览器联调链路（全部请求命中 `/api/eam/**`，无 mock）：资产管理员登录 → 工作台 → 应用中心「丰麟云资产·固定资产」→ 购置登记 → 折旧预览/计提 → 财务端查看折旧凭证 → 盘点任务录入/差异处理 → 报废处置；资产台账、折旧批次明细与凭证金额一致。
 
 本轮联调数据（可用于复核）：新购资产 `FL-2026-0021`（电子设备 / 研发中心 / 原值 24,000 / 购置 2026-11-20）入账为在库，领用给陈可后转在用；2026-12 计提 21 项、合计 ¥107,612.50（该资产月折旧 ¥633.33，累计 ¥633.33，净值 ¥23,366.67）；财务自动生成凭证 `记-202612-0001`，借 660206 折旧费 / 贷 1602 累计折旧各 ¥107,612.50，与批次金额一致；盘点计划 `PD-2026-001` 录入 5 项（4 项账实相符、1 项盘亏），盘亏核销后资产 `FL-2026-0005` 转为盘亏待处置，报废处置后为已处置，总览显示在册 21 项、已处置 1 项、本月折旧已计提。
+
+### 3.5 合同全生命周期（FL-GRC-01）集成说明
+
+集成分支 `grc-integration`，基线 P11 `b0f9aaf`，合并来源：后端 `67e2feb`（本地 `grc-backend`）、前端 `3c5e4dd`（本地 `grc-frontend`）。两个 bundle 都含 `eam-integration` 分支名，按 bundle 分别 fetch 到本地 `grc-backend` / `grc-frontend` 后再合并；两侧改动文件无交集，两次 `--no-ff` 合并均无冲突。
+
+**契约收敛（`ecosystem/contracts/openapi/grc.yaml` ↔ `web/grc-app/src/{api.js,backend.js}`）**
+
+以契约与后端实现为事实源，前端适配层和少量后端只读投影做最小修正，未改动合同状态机业务规则：
+
+| 差异 | 处理 |
+| --- | --- |
+| 路径：前端 `POST /contracts/{id}/change`，契约 `/changes` | 适配层将动作 `change` 映射为 `/changes`，其余 `submit/approve/sign/renew/terminate/archive` 同名 |
+| 相对方路径：前端优先 `/counterparties` 并 404 回退 `/parties` | 契约只有 `/counterparties`，移除 `/parties` 回退，统一走 `/counterparties` |
+| 字段：`contractNo/code`、`counterparty/party`、`expireDate/endDate` | 适配层兼容读取，视图统一 `contractNo/counterpartyName/expireDate`；写入统一 `contractNo/counterpartyId/startDate/endDate` |
+| 起草入参：前端 `type/effectiveDate/expireDate/owner/department`，契约 `typeId/startDate/endDate/ownerName/departmentName` | 适配层双向翻译；`typeId` 兼容类型 ID、类型编码（`CTR-SALES`）与分类（`SALES`），后端 `requireType` 同步支持 |
+| 签署入参：前端 `signer/method(ESIGN/PAPER)/date`，契约 `signType(INTERNAL/SCAN)/signerName/signedAt/fileName` | `ESIGN→INTERNAL`、`PAPER→SCAN`，日期转 ISO-8601；SCAN 自动补扫描件文件名，满足后端校验 |
+| 变更入参：前端 `summary/amount(变更后总额)/expireDate`，契约 `title/amountDelta/effectiveDate` | `summary→title`，`amount - currentAmount→amountDelta`；契约补 `endDate` 并将变更后到期日落入合同（未传保持原值） |
+| 续签入参：前端 `expireDate/amount`，契约 `newStartDate/newEndDate/amount` | `expireDate→newEndDate`，`newStartDate` 留空由后端按原到期日次日推导；续签返回新合同，原合同置 `RENEWED` |
+| 终止/归档入参：前端 `terminateDate/date/reason/remark` | `terminateDate→terminatedAt`（ISO-8601），`reason/remark` 透传；归档只传 `remark` |
+| 状态枚举：后端 `SIGNED/PERFORMING`，前端视图 `ACTIVE`；后端驳回回 `DRAFT`，无 `REJECTED/EXPIRED` | `SIGNED/PERFORMING→ACTIVE` 统一执行中视图，动作仍由后端校验；新增 `RENEWED` 标签；合同列表 `status=ACTIVE/EXPIRED` 由后端映射为 `SIGNED+PERFORMING` / 到期区间 |
+| 详情时间线：前端需要 `timeline`，契约 `ContractDetail` 未提供 | 契约补 `timeline` 与 `TimelineItem`；后端按创建、审批、签署、变更、续签、终止、归档记录生成倒序时间线 |
+| 合同看板：前端调用 `/api/grc/overview`，契约与后端缺失 | 后端新增 `GET /api/grc/overview`（总数/执行中/待审批/待签署/30 天到期/归档、按类型与状态分布、到期合同、最近动态），契约补 `GrcOverview` 等 schema |
+| 到期提醒：前端传 `days`，契约无该参数；提醒缺少相对方/负责人/金额 | 契约补 `days` 与 `counterpartyName/ownerName/amount`；后端提醒查询 LEFT JOIN 合同主档补齐字段，`dueDate→expireDate`、按 `days` 过滤（含近 30 天已到期） |
+| 提醒扫描：前端无入口 | 到期提醒页补「扫描到期提醒」按钮（需 `grc:contract:write`），调用 `POST /api/grc/reminders/scan` 后刷新列表 |
+
+**能力补齐**
+
+- `scripts/start-local.sh` 增加合同微应用静态站点（5179）与启动清单输出，工作台 `/apps/grc` 可直接装载。
+- 合同详情时间线、合同看板、提醒扫描与提醒字段补齐后，真实模式可完整走通「起草→提交→审批→签署→变更→续签→终止→归档」并在列表/详情/提醒之间保持状态一致。
+
+**已知限制**
+
+- 契约 P0 未落合同模板、条款选择、自动续签、附件与签署文件上传字段；前端表单保留这些输入，但真实接口会忽略，不影响生命周期主链。
+- 合同类型、相对方、负责人主数据来自 GRC 自身元数据；负责人下拉在真实模式下回退为当前登录人（后端未提供员工目录接口），部门为自由主数据。
+- 终止原因仅写入领域事件与审计，合同主档未持久化终止原因；详情展示以终止时间与时间线为准。
+- 合同到期状态由 `endDate` 计算，后端状态机不落 `EXPIRED`；前端「已到期」筛选由后端映射为执行中且已过到期日。
+
+**本轮执行结果**
+
+| 项目 | 结果 |
+| --- | --- |
+| `mvn -B test` | 通过：15 个模块、182 个用例、0 失败 |
+| `npm install` / `npm run build` | 通过：工作台、管理端、费用、组织人事、财务会计、固定资产、合同 7 个前端产物均构建成功 |
+| `npm test -w @fl/workbench` | 通过（5 个测试文件、19 个用例） |
+| `npm test -w @fl/grc-app` | 通过（8 个测试文件、31 个用例） |
+| `python3 scripts/smoke-test.py`（H2） | 通过：全部冒烟用例通过 |
+| PostgreSQL `postgres` profile | GRC 单域通过：PostgreSQL 16 实例 + RLS 下完成合同全生命周期、看板、提醒扫描；全量 `smoke-test.py` 在 P9 固定资产「领用」处被既有 SQL 的 PostgreSQL 参数类型推断问题阻断（`CASE WHEN ? IS NULL`，`could not determine data type of parameter $5`），与 GRC 无关，未在本分支修复 |
+
+端口说明：本机 8087 被占用，按 README 用 `FL_HCM_PORT=18087` 覆盖启动，网关 `FL_HCM_URI` 由脚本同步；合同服务使用默认 8091，前端合同微应用使用 5179。
+
+真实模式浏览器联调链路（全部请求命中 `/api/grc/**`，无 mock）：合同管理员登录 → 工作台 → 应用中心「合同全生命周期」→ 新建合同 → 提交审批 → 审批通过 → 签署 → 变更 → 续签 → 新合同提交/审批/签署 → 终止 → 归档；到期提醒页扫描后可见提醒，详情时间线与列表状态一致。
+
+本轮联调数据（可用于复核）：新建 `FL-CT-2026-0013`（销售合同 / 上海云创科技有限公司 / ¥500,000.00 / 2026-12-18 至 2026-12-31），提交审批 → 审批通过 → 签署（王合同，2026-12-18）→ 到期提醒扫描后列表显示剩余 13 天、相对方/负责人/金额齐全 → 变更金额至 ¥600,000.00、到期日 2027-02-28（时间线出现 `变更 BG-2026-001`）→ 续签生成 `FL-CT-2027-0014`（¥650,000.00 / 至 2028-02-28），原合同状态 `RENEWED`；新合同再次提交/审批/签署后状态 `SIGNED`，随后终止（2026-12-18，原因「项目提前结束」）并归档为 `ARCHIVED`。列表状态与详情时间线一致；另用 `FL-CT-2026-0016` 复核「签署完成 18:19 → 合同变更 18:20」时间线倒序正确。
+
+联调中修正的冒烟用例：原脚本前半段断言员工访问合同返回 403，后半段却用员工 `lisi` 断言第二租户合同列表 200，二者矛盾；按最小权限原则保留员工 403，第二租户隔离改用 `tenantadmin2` 验证 total=0。审计检查因新增 EAM/GRC 审计事件将 `limit=50` 调到 `limit=200`，避免报销提交事件被挤出首页。PostgreSQL 侧同一 GRC 全生命周期脚本验证：`DRAFT→PENDING_APPROVAL→APPROVED→SIGNED→PERFORMING→RENEWED`，续签合同 `SIGNED→TERMINATED→ARCHIVED`，看板总数 12、到期提醒 5 条，RLS 租户上下文正常。
 
 ---
 

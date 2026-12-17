@@ -153,13 +153,16 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
         await request(`/api/grc/contracts/${id}`, { method: 'PUT', body: toContractRequest(body) })
       ),
 
-    contractAction: async (id, action, body = {}) =>
-      toContract(
-        await request(`/api/grc/contracts/${id}/${action}`, {
+    contractAction: async (id, action, body = {}) => {
+      // 契约中变更动作为 /changes，其余动作与动作名同名
+      const path = action === 'change' ? 'changes' : action
+      return toContract(
+        await request(`/api/grc/contracts/${id}/${path}`, {
           method: 'POST',
           body: toActionRequest(action, body)
         })
-      ),
+      )
+    },
 
     templates: async () => toTemplates(await request('/api/grc/templates')),
 
@@ -168,21 +171,14 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     createClause: async body =>
       toClause(await request('/api/grc/clauses', { method: 'POST', body })),
 
-    parties: async () => {
-      try {
-        return toParties(await request('/api/grc/counterparties'))
-      } catch (error) {
-        // 契约尚未落库前的兼容路径：部分后端实现使用 /parties 命名
-        if (error.status === 404) {
-          return toParties(await request('/api/grc/parties'))
-        }
-        throw error
-      }
-    },
+    parties: async () => toParties(await request('/api/grc/counterparties')),
 
     createParty: async body =>
       toParty(await request('/api/grc/counterparties', { method: 'POST', body })),
 
-    reminders: async (days = 30) => toReminders(await request(withQuery('/api/grc/reminders', { days })))
+    reminders: async (days = 30) => toReminders(await request(withQuery('/api/grc/reminders', { days }))),
+
+    scanReminders: async (days = 30) =>
+      await request('/api/grc/reminders/scan', { method: 'POST', body: { withinDays: days } })
   }
 }

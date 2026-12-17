@@ -9,10 +9,11 @@ const props = defineProps({
   reminders: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
-  days: { type: Number, default: 30 }
+  days: { type: Number, default: 30 },
+  canWrite: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['retry', 'change-window', 'open-contract'])
+const emit = defineEmits(['retry', 'scan', 'change-window', 'open-contract'])
 
 const overdue = computed(() => props.reminders.filter(item => item.daysRemaining < 0))
 const urgent = computed(() => props.reminders.filter(item => item.daysRemaining >= 0 && item.daysRemaining <= 7))
@@ -44,6 +45,9 @@ function tone(days) {
       </button>
       <div class="grc-toolbar-right">
         <span class="grc-muted" style="font-size: 11px;">到期口径：合同到期日 · 含近 30 天已到期</span>
+        <button v-if="canWrite" class="grc-btn small primary" type="button" @click="emit('scan')">
+          扫描到期提醒
+        </button>
         <button class="grc-btn small" type="button" @click="emit('retry')">刷新</button>
       </div>
     </div>
@@ -124,7 +128,7 @@ function tone(days) {
                 <td>
                   <span class="grc-days" :class="tone(item.daysRemaining)">{{ dayText(item.daysRemaining) }}</span>
                 </td>
-                <td><StatusBadge :value="item.status" /></td>
+                <td><StatusBadge :value="item.status" :label="item.statusLabel" :tone="item.statusTone" /></td>
                 <td class="grc-actions-cell">
                   <button class="grc-link" type="button" @click.stop="emit('open-contract', item.contractId)">
                     处理

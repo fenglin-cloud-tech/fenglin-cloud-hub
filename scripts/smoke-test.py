@@ -606,6 +606,11 @@ def main():
           f'status={status} size={len(payload.get("data", []))}')
 
     status, payload = call('GET', f'{USER}/api/grc/contracts', second['token'])
+    check('员工无合同权限返回 403', status == 403, f'status={status}')
+
+    second_admin = login('tenantadmin2', 'User@12345')
+    second_admin_session = switch_tenant(second_admin, 'tnt_second')
+    status, payload = call('GET', f'{USER}/api/grc/contracts', second_admin_session['token'])
     check('第二租户合同数据隔离', status == 200
           and payload.get('data', {}).get('total') == 0,
           f'status={status} total={payload.get("data", {}).get("total")}')
@@ -788,7 +793,7 @@ def main():
     check('管理端可查租户清单', status == 200 and len(payload['data']) >= 3,
           f'status={status}')
 
-    status, payload = call('GET', f'{ADMIN}/api/audit/events?limit=50', admin['token'])
+    status, payload = call('GET', f'{ADMIN}/api/audit/events?limit=200', admin['token'])
     actions = [e['action'] for e in payload.get('data', [])]
     check('审计记录包含报销提交', status == 200 and 'EXPENSE_REPORT_SUBMIT' in actions,
           f'status={status} actions={actions[:8]}')

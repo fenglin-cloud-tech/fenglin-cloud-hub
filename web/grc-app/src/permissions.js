@@ -84,6 +84,7 @@ const STATUS_TEXT = {
   PENDING_APPROVAL: '待审批',
   APPROVED: '待签署',
   ACTIVE: '执行中',
+  RENEWED: '已续签',
   EXPIRED: '已到期',
   TERMINATED: '已终止',
   ARCHIVED: '已归档',
@@ -155,9 +156,9 @@ export function contractActionState(contract, { can } = {}) {
           : blocked(`仅执行中或待签署合同可终止，当前为${label}`)
         break
       case 'archive':
-        result[action.key] = ['EXPIRED', 'TERMINATED'].includes(status)
+        result[action.key] = ['ACTIVE', 'RENEWED', 'EXPIRED', 'TERMINATED'].includes(status)
           ? ALLOWED
-          : blocked(`仅已到期或已终止合同可归档，当前为${label}`)
+          : blocked(`仅执行中、已续签、已到期或已终止合同可归档，当前为${label}`)
         break
       default:
         result[action.key] = ALLOWED

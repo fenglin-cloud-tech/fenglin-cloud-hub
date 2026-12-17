@@ -71,6 +71,7 @@ final class GrcRepository {
     }
 
     record ReminderRow(String id, String contractId, String contractNo, String contractName,
+                       String counterpartyName, String ownerName, BigDecimal amount,
                        String reminderType, LocalDate dueDate, LocalDate remindAt, String status,
                        String message, String eventId, Timestamp createdAt) {
     }
@@ -143,10 +144,11 @@ final class GrcRepository {
 
     static final RowMapper<ReminderRow> REMINDER_MAPPER = (rs, index) -> new ReminderRow(
             rs.getString("id"), rs.getString("contract_id"), rs.getString("contract_no"),
-            rs.getString("contract_name"), rs.getString("reminder_type"),
-            localDate(rs.getDate("due_date")), localDate(rs.getDate("remind_at")),
-            rs.getString("status"), rs.getString("message"), rs.getString("event_id"),
-            rs.getTimestamp("created_at"));
+            rs.getString("contract_name"), rs.getString("counterparty_name"),
+            rs.getString("owner_name"), rs.getBigDecimal("amount"),
+            rs.getString("reminder_type"), localDate(rs.getDate("due_date")),
+            localDate(rs.getDate("remind_at")), rs.getString("status"), rs.getString("message"),
+            rs.getString("event_id"), rs.getTimestamp("created_at"));
 
     private static LocalDate localDate(Date date) {
         return date == null ? null : date.toLocalDate();

@@ -462,10 +462,14 @@ public class GrcMasterDataService {
         if (id == null) {
             throw ApiException.badRequest("合同类型不能为空");
         }
+        // 兼容合同类型 ID、类型编码（CTR-SALES）与分类（SALES），便于前端沿用类型下拉值。
         return jdbc.query("""
                         SELECT id, code, name, category, default_term_months, description, status,
-                               sort_order FROM grc_contract_type WHERE tenant_id = ? AND id = ?
-                        """, GrcRepository.TYPE_MAPPER, tenantId, id).stream().findFirst()
+                               sort_order FROM grc_contract_type
+                        WHERE tenant_id = ? AND (id = ? OR UPPER(code) = UPPER(?) OR UPPER(category) = UPPER(?))
+                        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END
+                        LIMIT 1
+                        """, GrcRepository.TYPE_MAPPER, tenantId, id, id, id, id).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("合同类型不存在：" + typeId));
     }
 

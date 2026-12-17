@@ -14,12 +14,18 @@ import com.fenglin.cloud.grc.GrcDtos.Contract;
 import com.fenglin.cloud.grc.GrcDtos.ContractDetail;
 import com.fenglin.cloud.grc.GrcDtos.ContractPage;
 import com.fenglin.cloud.grc.GrcDtos.CreateContractRequest;
+import com.fenglin.cloud.grc.GrcDtos.GrcOverview;
+import com.fenglin.cloud.grc.GrcDtos.OverviewActivity;
+import com.fenglin.cloud.grc.GrcDtos.OverviewStatus;
+import com.fenglin.cloud.grc.GrcDtos.OverviewTotals;
+import com.fenglin.cloud.grc.GrcDtos.OverviewType;
 import com.fenglin.cloud.grc.GrcDtos.RenewRequest;
 import com.fenglin.cloud.grc.GrcDtos.RenewalRecord;
 import com.fenglin.cloud.grc.GrcDtos.SignRequest;
 import com.fenglin.cloud.grc.GrcDtos.SignatureRecord;
 import com.fenglin.cloud.grc.GrcDtos.SubmitRequest;
 import com.fenglin.cloud.grc.GrcDtos.TerminateRequest;
+import com.fenglin.cloud.grc.GrcDtos.TimelineItem;
 import com.fenglin.cloud.grc.GrcDtos.UpdateContractRequest;
 import com.fenglin.cloud.grc.GrcRepository.ApprovalRow;
 import com.fenglin.cloud.grc.GrcRepository.ChangeRow;
@@ -38,6 +44,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,8 +97,11 @@ public class GrcContractService {
         List<Object> args = new ArrayList<>();
         args.add(tenantId);
         if (keyword != null && !keyword.isBlank()) {
-            where.append(" AND (LOWER(contract_no) LIKE ? OR LOWER(name) LIKE ?)");
+            where.append(" AND (LOWER(contract_no) LIKE ? OR LOWER(name) LIKE ?"
+                    + " OR LOWER(counterparty_name) LIKE ? OR LOWER(owner_name) LIKE ?)");
             String pattern = "%" + keyword.trim().toLowerCase() + "%";
+            args.add(pattern);
+            args.add(pattern);
             args.add(pattern);
             args.add(pattern);
         }
@@ -104,8 +114,16 @@ public class GrcContractService {
             args.add(counterpartyId.trim());
         }
         if (status != null && !status.isBlank()) {
-            where.append(" AND status = ?");
-            args.add(status.trim().toUpperCase());
+            String normalized = status.trim().toUpperCase();
+            if ("ACTIVE".equals(normalized)) {
+                where.append(" AND status IN ('SIGNED', 'PERFORMING')");
+            } else if ("EXPIRED".equals(normalized)) {
+                where.append(" AND status IN ('SIGNED', 'PERFORMING') AND end_date < ?");
+                args.add(LocalDate.now());
+            } else {
+                where.append(" AND status = ?");
+                args.add(normalized);
+            }
         }
         if (ownerId != null && !ownerId.isBlank()) {
             where.append(" AND owner_id = ?");
@@ -138,10 +156,79 @@ public class GrcContractService {
     public ContractDetail detail(String contractId) {
         String tenantId = GrcSupport.requireTenant();
         ContractRow row = requireContract(tenantId, contractId);
-        return new ContractDetail(toContract(row, tenantId), approvals(tenantId, contractId),
-                signatures(tenantId, contractId), changes(tenantId, contractId),
-                renewals(tenantId, contractId), milestoneService.milestones(contractId),
-                reminderService.reminders(null, null, contractId));
+        Contract contract = toContract(row, tenantId);
+        List<ApprovalRecord> approvals = approvals(tenantId, contractId);
+        List<SignatureRecord> signatures = signatures(tenantId, contractId);
+        List<ChangeRecord> changes = changes(tenantId, contractId);
+        List<RenewalRecord> renewals = renewals(tenantId, contractId);
+        List<GrcDtos.Milestone> milestones = milestoneService.milestones(contractId);
+        List<GrcDtos.Reminder> reminders = reminderService.reminders(null, null, contractId, null);
+        return new ContractDetail(contract, approvals, signatures, changes, renewals, milestones,
+                reminders, timeline(contract, approvals, signatures, changes, renewals));
+    }
+
+    public GrcOverview overview() {
+        String tenantId = GrcSupport.requireTenant();
+        int total = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?", tenantId);
+        int active = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?"
+                + " AND status IN ('SIGNED', 'PERFORMING')", tenantId);
+        int pending = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?"
+                + " AND status = 'PENDING_APPROVAL'", tenantId);
+        int signPending = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?"
+                + " AND status = 'APPROVED'", tenantId);
+        int archived = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?"
+                + " AND status = 'ARCHIVED'", tenantId);
+        int expiring = count("SELECT COUNT(*) FROM grc_contract WHERE tenant_id = ?"
+                + " AND status IN ('SIGNED', 'PERFORMING') AND end_date BETWEEN ? AND ?",
+                tenantId, LocalDate.now(), LocalDate.now().plusDays(30));
+        BigDecimal amount = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM grc_contract"
+                + " WHERE tenant_id = ?", BigDecimal.class, tenantId);
+        OverviewTotals totals = new OverviewTotals(total, active, pending, expiring,
+                amount == null ? BigDecimal.ZERO : amount, signPending, archived);
+
+        List<OverviewType> byType = jdbc.query("""
+                        SELECT t.category, t.name, COUNT(*) AS total, COALESCE(SUM(k.amount), 0) AS amount
+                        FROM grc_contract k
+                        JOIN grc_contract_type t
+                          ON t.tenant_id = k.tenant_id AND t.id = k.type_id
+                        WHERE k.tenant_id = ?
+                        GROUP BY t.category, t.name
+                        ORDER BY total DESC, t.category
+                        """,
+                (rs, index) -> new OverviewType(rs.getString("category"), rs.getString("name"),
+                        rs.getInt("total"), rs.getBigDecimal("amount"),
+                        total == 0 ? 0 : (double) rs.getInt("total") / total), tenantId);
+
+        Map<String, Integer> statusCount = new LinkedHashMap<>();
+        jdbc.query("SELECT status, COUNT(*) AS total FROM grc_contract WHERE tenant_id = ?"
+                + " GROUP BY status", rs -> {
+                    statusCount.put(rs.getString("status"), rs.getInt("total"));
+                }, tenantId);
+        List<OverviewStatus> byStatus = statusCount.entrySet().stream()
+                .map(entry -> new OverviewStatus(entry.getKey(),
+                        GrcSupport.statusLabel(entry.getKey()), entry.getValue(),
+                        total == 0 ? 0 : (double) entry.getValue() / total))
+                .sorted(Comparator.comparingInt(OverviewStatus::count).reversed())
+                .toList();
+
+        List<Contract> expiringContracts = jdbc.query("SELECT " + CONTRACT_COLUMNS
+                                + " FROM grc_contract WHERE tenant_id = ?"
+                                + " AND status IN ('SIGNED', 'PERFORMING')"
+                                + " AND end_date BETWEEN ? AND ? ORDER BY end_date LIMIT 10",
+                        GrcRepository.CONTRACT_MAPPER, tenantId, LocalDate.now(),
+                        LocalDate.now().plusDays(30)).stream()
+                .map(item -> toContract(item, tenantId))
+                .toList();
+
+        List<OverviewActivity> recentActivities = jdbc.query("SELECT " + CONTRACT_COLUMNS
+                                + " FROM grc_contract WHERE tenant_id = ?"
+                                + " ORDER BY updated_at DESC LIMIT 6",
+                        GrcRepository.CONTRACT_MAPPER, tenantId).stream()
+                .map(item -> new OverviewActivity(item.id(), item.contractNo(), item.name(),
+                        GrcSupport.iso(item.updatedAt()), "UPDATE", "合同信息更新",
+                        item.ownerName(), GrcSupport.statusLabel(item.status())))
+                .toList();
+        return new GrcOverview(totals, byType, byStatus, expiringContracts, recentActivities);
     }
 
     // ---------------------------------------------------------------- 起草与修改
@@ -376,11 +463,17 @@ public class GrcContractService {
         if (amount.signum() < 0) {
             throw ApiException.badRequest("变更后合同金额不能为负数");
         }
+        LocalDate endDate = GrcSupport.date(request == null ? null : request.endDate(),
+                "变更后到期日期", row.endDate());
+        if (endDate.isBefore(row.startDate())) {
+            throw ApiException.badRequest("变更后到期日期不能早于合同开始日期");
+        }
         jdbc.update("""
-                        UPDATE grc_contract SET amount = ?, status = CASE WHEN status = 'SIGNED'
-                            THEN 'PERFORMING' ELSE status END, updated_at = ?
+                        UPDATE grc_contract SET amount = ?, end_date = ?,
+                            status = CASE WHEN status = 'SIGNED' THEN 'PERFORMING' ELSE status END,
+                            updated_at = ?
                         WHERE tenant_id = ? AND id = ?
-                        """, amount, now, tenantId, contractId);
+                        """, amount, endDate, now, tenantId, contractId);
         audit(tenantId, "GRC_CONTRACT_CHANGE", contractId, GrcSupport.changeTypeLabel(changeType)
                 + " " + changeNo + "，" + title + "，金额变动=" + delta);
         return toContract(requireContract(tenantId, contractId), tenantId);
@@ -683,6 +776,57 @@ public class GrcContractService {
         payload.put("occurredAt", Instant.now().toString());
         eventPublisher.publish(GrcTopics.CONTRACT_TERMINATED, GrcTopics.CONTRACT_TERMINATED,
                 payload);
+    }
+
+    // ---------------------------------------------------------------- 时间线
+
+    private List<TimelineItem> timeline(Contract contract, List<ApprovalRecord> approvals,
+                                        List<SignatureRecord> signatures,
+                                        List<ChangeRecord> changes,
+                                        List<RenewalRecord> renewals) {
+        List<TimelineItem> items = new ArrayList<>();
+        items.add(new TimelineItem("tl_create", contract.createdAt(), "CREATE", "合同起草",
+                contract.ownerName(), contract.counterpartyName() + " · " + contract.amount()));
+        for (ApprovalRecord record : approvals) {
+            String type = switch (record.action()) {
+                case "APPROVE" -> "APPROVE";
+                case "REJECT" -> "REJECT";
+                default -> "SUBMIT";
+            };
+            String title = switch (type) {
+                case "APPROVE" -> "审批通过";
+                case "REJECT" -> "审批驳回";
+                default -> "提交审批";
+            };
+            items.add(new TimelineItem(record.id(), record.createdAt(), type, title,
+                    record.approverName(), record.comment()));
+        }
+        for (SignatureRecord record : signatures) {
+            String detail = record.signTypeLabel()
+                    + (record.fileName() == null ? "" : " · " + record.fileName());
+            items.add(new TimelineItem(record.id(), record.signedAt(), "SIGN", "签署完成",
+                    record.signerName(), detail));
+        }
+        for (ChangeRecord record : changes) {
+            items.add(new TimelineItem(record.id(), record.createdAt(), "CHANGE",
+                    record.changeTypeLabel() + " " + record.changeNo(), record.operator(),
+                    record.title() + (record.description() == null ? "" : " · " + record.description())));
+        }
+        for (RenewalRecord record : renewals) {
+            items.add(new TimelineItem(record.id(), record.createdAt(), "RENEW", "合同续签",
+                    record.operator(), record.renewalNo() + " · 新到期日 " + record.newEndDate()));
+        }
+        if (contract.terminatedAt() != null) {
+            items.add(new TimelineItem("tl_terminate", contract.terminatedAt(), "TERMINATE",
+                    "合同终止", contract.ownerName(), "合同提前终止"));
+        }
+        if (contract.archivedAt() != null) {
+            items.add(new TimelineItem("tl_archive", contract.archivedAt(), "ARCHIVE",
+                    "合同归档", contract.ownerName(), "合同归档留存"));
+        }
+        items.sort(Comparator.comparing(TimelineItem::at,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        return items;
     }
 
     // ---------------------------------------------------------------- 映射

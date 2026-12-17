@@ -34,12 +34,12 @@ describe('合同权限与动作可用性', () => {
     expect(state.change.allowed).toBe(false)
   })
 
-  it('执行中合同可变更与续签，归档仅在到期或终止后开放', () => {
+  it('执行中合同可变更、续签与归档，终止后仅可归档', () => {
     const can = permission => FULL.includes(permission)
     const active = contractActionState({ status: 'ACTIVE' }, { can })
     expect(active.change.allowed).toBe(true)
     expect(active.renew.allowed).toBe(true)
-    expect(active.archive.allowed).toBe(false)
+    expect(active.archive.allowed).toBe(true)
 
     const terminated = contractActionState({ status: 'TERMINATED' }, { can })
     expect(terminated.archive.allowed).toBe(true)

@@ -55,6 +55,7 @@ export const CONTRACT_STATUSES = [
   { value: 'PENDING_APPROVAL', label: '待审批', tone: 'warn' },
   { value: 'APPROVED', label: '待签署', tone: 'info' },
   { value: 'ACTIVE', label: '执行中', tone: 'ok' },
+  { value: 'RENEWED', label: '已续签', tone: 'gray' },
   { value: 'EXPIRED', label: '已到期', tone: 'danger' },
   { value: 'TERMINATED', label: '已终止', tone: 'danger' },
   { value: 'ARCHIVED', label: '已归档', tone: 'gray' },
@@ -154,7 +155,7 @@ export const CONTRACT_ACTIONS = [
     key: 'archive',
     label: '归档',
     permission: GRC_PERMISSIONS.CONTRACT_ARCHIVE,
-    description: '将已到期或已终止合同归档留存，归档后不可再办理业务。'
+    description: '将已签署、履约中、已续签、已到期或已终止合同归档留存，归档后不可再办理业务。'
   }
 ]
 

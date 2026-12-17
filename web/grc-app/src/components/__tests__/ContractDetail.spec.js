@@ -82,7 +82,7 @@ describe('合同详情', () => {
     expect(screen.getAllByText(/¥3,860,000.00/).length).toBeGreaterThan(0)
   })
 
-  it('有写权限时可发起变更与续签，越权动作按状态禁用', () => {
+  it('有写权限时可发起变更、续签与归档，越权动作按状态禁用', () => {
     render(ContractDetail, {
       props: { contract, loading: false, error: '', can: permission => FULL.includes(permission) }
     })
@@ -90,7 +90,7 @@ describe('合同详情', () => {
     expect(screen.getByRole('button', { name: '变更' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '续签' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '编辑合同' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '归档' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '归档' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '签署' })).toBeDisabled()
   })
 
