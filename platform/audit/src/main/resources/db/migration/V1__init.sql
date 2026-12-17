@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS audit_event (
+CREATE TABLE audit_event (
     id          VARCHAR(40)   PRIMARY KEY,
     tenant_id   VARCHAR(32),
     actor_id    VARCHAR(32),
@@ -14,4 +14,4 @@ CREATE TABLE IF NOT EXISTS audit_event (
     occurred_at TIMESTAMP     NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_event (tenant_id, occurred_at);
+CREATE INDEX idx_audit_tenant_time ON audit_event (tenant_id, occurred_at);

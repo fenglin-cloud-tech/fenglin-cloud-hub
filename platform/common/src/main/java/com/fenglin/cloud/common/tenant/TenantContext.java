@@ -27,6 +27,20 @@ public final class TenantContext {
         HOLDER.remove();
     }
 
+    /**
+     * 登录等开放入口在通过口令校验后补写操作人，供 PostgreSQL RLS 的 app.user_id 会话变量使用。
+     * 不改变已存在的租户信息。
+     */
+    public static void setActor(String userId, String userName, String clientId) {
+        Holder h = HOLDER.get();
+        if (h == null) {
+            set("", null, userId, userName, Set.of(), Set.of(), clientId);
+            return;
+        }
+        HOLDER.set(new Holder(h.requestId, h.tenantId, userId, userName,
+                h.roles, h.permissions, clientId == null ? h.clientId : clientId));
+    }
+
     public static String requestId() {
         Holder h = HOLDER.get();
         return h == null ? "" : h.requestId;

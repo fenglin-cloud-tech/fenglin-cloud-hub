@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS expense_report (
+CREATE TABLE expense_report (
     id           VARCHAR(40)    PRIMARY KEY,
     tenant_id    VARCHAR(32)    NOT NULL,
     report_no    VARCHAR(40)    NOT NULL,
@@ -10,4 +10,4 @@ CREATE TABLE IF NOT EXISTS expense_report (
     submitted_at TIMESTAMP      NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_expense_tenant_time ON expense_report (tenant_id, submitted_at);
+CREATE INDEX idx_expense_tenant_time ON expense_report (tenant_id, submitted_at);

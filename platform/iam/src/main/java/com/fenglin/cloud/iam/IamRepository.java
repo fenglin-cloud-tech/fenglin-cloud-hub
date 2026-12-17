@@ -29,6 +29,17 @@ public class IamRepository {
                 username).stream().findFirst();
     }
 
+    public Optional<UserRow> findUserById(String userId) {
+        return jdbc.query("""
+                        SELECT id, username, password_hash, display_name, status
+                        FROM app_user WHERE id = ?
+                        """,
+                (rs, i) -> new UserRow(rs.getString("id"), rs.getString("username"),
+                        rs.getString("password_hash"), rs.getString("display_name"),
+                        rs.getString("status")),
+                userId).stream().findFirst();
+    }
+
     public List<Membership> memberships(String userId) {
         return jdbc.query("""
                         SELECT tenant_id, tenant_name, roles

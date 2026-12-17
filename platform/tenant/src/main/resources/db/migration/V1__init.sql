@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS tenant (
+CREATE TABLE tenant (
     tenant_id       VARCHAR(32)  PRIMARY KEY,
     tenant_code     VARCHAR(32)  NOT NULL UNIQUE,
     tenant_name     VARCHAR(128) NOT NULL,

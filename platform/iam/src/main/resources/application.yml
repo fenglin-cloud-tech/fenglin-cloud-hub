@@ -10,10 +10,13 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   sql:
     init:
-      mode: always
-      encoding: UTF-8
+      mode: never
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -30,17 +33,35 @@ fl:
     ttl-seconds: ${FL_JWT_TTL_SECONDS:1800}
   audit:
     base-url: ${FL_AUDIT_URI:http://localhost:8084}
+  mfa:
+    enabled: ${FL_MFA_ENABLED:false}
+    required-for-admin: ${FL_MFA_REQUIRED_FOR_ADMIN:false}
+    issuer: 丰麟云枢
+    challenge-ttl-seconds: 300
+    window: 1
+  events:
+    transport: ${FL_EVENTS_TRANSPORT:logging}
+    relay:
+      source: fl-mid-iam
+    kafka:
+      bootstrap-servers: ${FL_KAFKA_BOOTSTRAP:localhost:9092}
 
 ---
 spring:
   config:
     activate:
-      on-profile: docker
+      on-profile: postgres
   datasource:
-    url: jdbc:postgresql://${FL_DB_HOST:postgres}:5432/fl_iam
+    url: jdbc:postgresql://${FL_DB_HOST:localhost}:${FL_DB_PORT:5432}/fl_iam
     driver-class-name: org.postgresql.Driver
     username: ${FL_DB_USER:fenglin}
     password: ${FL_DB_PASSWORD:fenglin_p0}
-  sql:
-    init:
-      mode: never
+  flyway:
+    locations: classpath:db/migration,classpath:db/postgresql
+
+fl:
+  tenancy:
+    rls:
+      enabled: ${FL_RLS_ENABLED:true}
+  mfa:
+    enabled: ${FL_MFA_ENABLED:true}

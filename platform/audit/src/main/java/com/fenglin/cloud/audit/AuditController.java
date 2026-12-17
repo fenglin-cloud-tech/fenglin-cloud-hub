@@ -4,6 +4,7 @@ import com.fenglin.cloud.common.api.ApiResponse;
 import com.fenglin.cloud.common.audit.AuditEvent;
 import com.fenglin.cloud.common.security.RequirePermission;
 import com.fenglin.cloud.common.tenant.TenantContext;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,14 +33,19 @@ public class AuditController {
                 ? "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20)
                 : event.id();
         Instant occurredAt = event.occurredAt() == null ? Instant.now() : event.occurredAt();
-        jdbc.update("""
-                        INSERT INTO audit_event (id, tenant_id, actor_id, actor_name, client_id,
-                            action, object_type, object_id, result, detail, request_id, ip, occurred_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                id, event.tenantId(), event.actorId(), event.actorName(), event.clientId(),
-                event.action(), event.objectType(), event.objectId(), event.result(),
-                event.detail(), event.requestId(), event.ip(), Timestamp.from(occurredAt));
+        try {
+            jdbc.update("""
+                            INSERT INTO audit_event (id, tenant_id, actor_id, actor_name, client_id,
+                                action, object_type, object_id, result, detail, request_id, ip, occurred_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                    id, event.tenantId(), event.actorId(), event.actorName(), event.clientId(),
+                    event.action(), event.objectType(), event.objectId(), event.result(),
+                    event.detail(), event.requestId(), event.ip(), Timestamp.from(occurredAt));
+        } catch (DuplicateKeyException duplicate) {
+            // Outbox 重试会重复投递同一事件 id，主键幂等吸收。
+            return ApiResponse.ok(Map.of("id", id, "duplicate", "true"));
+        }
         return ApiResponse.ok(Map.of("id", id));
     }
 

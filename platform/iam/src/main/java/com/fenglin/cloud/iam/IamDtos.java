@@ -19,7 +19,11 @@ public final class IamDtos {
     public record TenantView(String tenantId, String tenantName, List<String> roles) {
     }
 
-    public record LoginResponse(String token, long expiresIn, UserView user, List<TenantView> tenants) {
+    /**
+     * 登录响应。启用 MFA 且需要二次认证时 token 为空，改用 mfaToken 完成挑战或绑定。
+     */
+    public record LoginResponse(String token, long expiresIn, UserView user, List<TenantView> tenants,
+                                boolean mfaRequired, boolean mfaEnrollmentRequired, String mfaToken) {
     }
 
     public record SwitchTenantResponse(String token, long expiresIn, String tenantId,
@@ -32,5 +36,17 @@ public final class IamDtos {
 
     public record UserListItem(String id, String username, String displayName,
                                String status, List<String> roles) {
+    }
+
+    public record MfaEnrollRequest(String mfaToken) {
+    }
+
+    public record MfaCodeRequest(String mfaToken, String code) {
+    }
+
+    public record MfaDisableRequest(String code) {
+    }
+
+    public record MfaEnrollResponse(String secret, String otpauthUri, List<String> recoveryCodes) {
     }
 }

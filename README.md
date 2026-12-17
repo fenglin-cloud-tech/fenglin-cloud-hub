@@ -1,8 +1,8 @@
-# 丰麟云枢（Fenglin Cloud Hub）P0 工程骨架 v0.1
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
-> 本仓库为 P0 可运行骨架，用于验证架构分层、多租户上下文、统一认证、RBAC、审计与「单一工作入口」主链。
+> 本仓库在 P0 可运行骨架之上完成底座加固：Flyway 迁移与 PostgreSQL profile、租户 RLS、事务性 Outbox 与事件总线、管理端 MFA、网关租户限流。P0 的「登录 → 选租户 → 工作台 → 费用应用 → 管理端审计」主链保持不变。
 
 ---
 
@@ -13,16 +13,22 @@
 | Monorepo | `platform/`（中台）+ `domains/`（业务域）+ `web/`（前端）+ `ecosystem/`（契约）+ `deploy/`（编排） |
 | API 网关 | 用户端网关 8080、管理端网关 8090，同一制品不同 profile；JWT 校验、受信头注入、客户端伪造头剥离 |
 | 身份 IAM | 账密登录、租户选择换取租户令牌、`/me`、用户列表；BCrypt 口令、JWT HS256 |
+| 管理端 MFA | TOTP 绑定/挑战/恢复码，`fl.mfa.enabled` 可开关，本地默认不阻塞，postgres 默认开启 |
 | 租户中心 | 租户模型（L0/L1）、管理端租户清单、当前租户信息 |
 | 权限 AuthZ | RBAC 权限点进令牌、`@RequirePermission` 域内二次校验、权限判定接口 |
-| 审计中心 | 登录/切租户/提交报销/管理端查询审计，管理端可检索 |
-| 示例业务域 | 丰麟云财务·费用报销：列表、提交、汇总（mock 数据，按租户隔离） |
+| 租户隔离 | 应用层 `tenant_id` 过滤 + PostgreSQL RLS 双保险（`app.tenant_id` 会话变量，fail-closed） |
+| 审计中心 | 登录/切租户/提交报销/管理端查询审计；P1 改为事务性 Outbox 可靠投递，审计端按事件 id 幂等 |
+| 事件总线 | 事务性 Outbox、Kafka / 本地日志双适配器、指数退避重试、消费幂等，契约见 `ecosystem/contracts/events/` |
+| 示例业务域 | 丰麟云财务·费用报销：列表、提交、汇总（mock 数据，按租户隔离），提交时发布领域事件 |
 | 统一工作台 | 登录 → 选租户 → 工作台（应用聚合/统一待办/消息/用户）→ 打开独立微应用，全程免二次登录 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
-| 契约 | `ecosystem/contracts/openapi/*.yaml`（OpenAPI 3.1 基线） |
+| 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
+| 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
+| 契约 | `ecosystem/contracts/openapi/*.yaml`（OpenAPI 3.1）+ `ecosystem/contracts/events/`（事件 schema） |
 | 工程化 | Maven 多模块、npm workspaces、Docker Compose、GitHub Actions、一键启动/停止/冒烟脚本、种子数据 |
 
-**不在 P0 范围**：Kafka/Outbox、Redis、Service Mesh、RLS、MFA、计费、限流配额、L1/L2 真实隔离、私有化安装器。差异与待办见第 9 节。
+**不在 P1 范围**：Redis 全局限流、服务间 mTLS、OpenTelemetry 追踪落地、数据行列权限（`@DataScope`）、L1/L2 真实隔离、计费与订阅配额、私有化安装器。差异与待办见第 9 节。
+
 
 ---
 
@@ -78,6 +84,8 @@ scripts/stop-local.sh
 | `lisi` | `User@12345` | 员工（tnt_second） | 用户端，用于验证租户隔离 |
 | `platformadmin` | `Admin@12345` | 平台管理员 | 管理端 |
 
+> 本地默认 `FL_MFA_ENABLED=false`，管理端登录不弹二次认证；需要验证 MFA 时以 `FL_MFA_ENABLED=true` 启动 IAM，按第 9 节 ADR-P1-004 的接口完成绑定与挑战。
+
 ### 2.4 主动验证主链
 
 1. 打开 http://localhost:5173 → 使用 `zhangsan / User@12345` 登录。
@@ -99,7 +107,7 @@ python3 scripts/smoke-test.py
 ## 3. 测试与构建
 
 ```bash
-# 后端：单元 + 集成测试（11 个用例）
+# 后端：单元 + 集成测试（41 个用例）
 mvn -B test
 
 # 后端打包
@@ -115,11 +123,33 @@ python3 scripts/smoke-test.py
 
 | 测试 | 覆盖 |
 | --- | --- |
-| `JwtServiceTest` | JWT 签发/解析、弱密钥拒绝、篡改拒绝 |
+| `JwtServiceTest` | JWT 签发/解析、弱密钥拒绝、篡改拒绝、MFA 挑战令牌隔离 |
 | `AuthFlowIntegrationTest` | 登录返回租户、错误口令 401、切换租户、未认证 401、非管理员登录管理端 403 |
+| `MfaFlowIntegrationTest` | 绑定 → 激活 → 挑战 → 验证 → 恢复码一次性使用 |
+| `MfaRequiredIntegrationTest` | 强制绑定模式下未绑定管理员只能拿到绑定令牌 |
+| `TotpServiceTest` | RFC 6238 标准向量、时间窗口、密钥生成 |
+| `TenantRlsDataSourceTest` | `app.tenant_id`/`app.user_id`/`app.platform_admin` 注入、空上下文 fail-closed、异常关闭连接 |
+| `OutboxStoreTest` | Outbox 写入、抢占、发送成功、失败重试与 DEAD |
+| `IdempotentEventHandlerTest` | 消费去重、失败重试、重试耗尽抛出 |
+| `RoutingOutboxDispatcherTest` | 审计/领域事件路由、Kafka 幂等生产者配置 |
+| `OutboxRelayIntegrationTest` | 提交报销单后审计与领域事件同事务落库并完成投递 |
+| `AuditTenantIsolationTest` | 租户只能检索本租户审计，平台管理员跨租户，重复 ingest 幂等 |
 | `ExpenseIsolationTest` | 租户 A/B 数据隔离、缺权限 403、缺身份 401 |
+| `RlsPolicyMigrationTest`（4 个服务） | PostgreSQL RLS 迁移契约：ENABLE/FORCE、策略、会话变量 |
 
-本次交付前已在本地实际执行：后端 11 个测试通过、三个前端构建通过、冒烟测试全部通过、无头浏览器 UI 主链通过（截图见 `docs/screenshots/`）。
+### 3.1 数据库迁移说明
+
+| 场景 | 命令 / 配置 |
+| --- | --- |
+| 本地 H2（默认） | `mvn test` 或 `scripts/start-local.sh`，Flyway 自动在内存库执行 `db/migration` |
+| PostgreSQL（Compose） | `docker compose up`，服务以 `SPRING_PROFILES_ACTIVE=postgres` 启动，额外执行 `db/postgresql`（RLS） |
+| 新增变更 | 在对应服务 `db/migration` 增加 `V{n}__{说明}.sql`，禁止修改已发布版本 |
+| 重置本地库 | `docker compose down -v` 后重建（旧卷含 P0 手工表结构） |
+
+> H2 与 PostgreSQL 共用同一份可移植 DDL；PostgreSQL 专属语法（RLS、`set_config`）只能放在 `db/postgresql` 目录，避免 Flyway 在 H2 上执行。
+
+本次交付已用本地 PostgreSQL 16.16 实例（非超级用户 `fenglin`）实际验证 `postgres` profile：Flyway 迁移 `V1/V2/V3/V100` 全部成功，四库 RLS 策略创建成功；同一实例下 `tnt_demo` 可见 4 条、`tnt_second` 可见 2 条，跨租户 UPDATE 影响 0 行，跨租户 INSERT 被数据库以 `42501` 拒绝；全链路冒烟测试在 PostgreSQL 下同样通过。
+
 
 ---
 
@@ -130,26 +160,37 @@ fenglin-cloud-hub/
 ├── pom.xml                          # Maven 父工程（Java 21 / Spring Boot 3.3.5）
 ├── package.json                     # npm workspaces（三个前端应用）
 ├── platform/
-│   ├── common/                      # 租户上下文、JWT、权限拦截、审计客户端、统一响应
-│   ├── gateway/                     # Spring Cloud Gateway（用户端/管理端双实例）
-│   ├── iam/                         # 登录、租户切换、用户与角色权限
+│   ├── common/                      # 租户上下文、JWT、权限拦截、审计事件模型、统一响应
+│   ├── rls/                         # PostgreSQL RLS 会话变量注入（fl-rls）
+│   ├── eventbus/                    # 事务性 Outbox、事件总线适配器、幂等消费（fl-eventbus）
+│   ├── gateway/                     # Spring Cloud Gateway（用户端/管理端双实例、租户限流）
+│   ├── iam/                         # 登录、租户切换、用户与角色权限、MFA（TOTP）
 │   ├── tenant/                      # 租户中心
 │   ├── authz/                       # 权限判定
-│   └── audit/                       # 审计写入与查询
+│   └── audit/                       # 审计写入与查询（幂等 ingest）
 ├── domains/
 │   └── expense/                     # 示例业务域：丰麟云财务·费用报销
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite）
 │   ├── admin/                       # 管理端（独立构建）
 │   └── expense-app/                 # 费用微应用（独立 ESM 产物）
-├── ecosystem/contracts/openapi/     # OpenAPI 3.1 契约基线
-├── deploy/                          # Dockerfile、docker-compose、PostgreSQL 初始化
+├── ecosystem/
+│   ├── contracts/openapi/           # OpenAPI 3.1 契约基线
+│   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
+│   └── contracts/adr/               # P1 关键架构决策记录
+├── deploy/                          # Dockerfile、docker-compose、PostgreSQL 初始化（仅建库）
 ├── scripts/                         # 一键启动/停止、SPA 静态服务、冒烟测试
 ├── docs/
 │   ├── architecture/                # 既有架构规划文档（v1.1，原样收录）
 │   └── screenshots/                 # UI 验证截图
 └── .github/workflows/ci.yml         # 后端测试 + 前端构建
+
+每个服务的数据层：
+platform/iam|tenant|audit、domains/expense
+├── src/main/resources/db/migration/V*__*.sql       # H2 / PostgreSQL 共用
+└── src/main/resources/db/postgresql/V100__rls.sql  # 仅 postgres profile
 ```
+
 
 ---
 
@@ -164,9 +205,12 @@ fenglin-cloud-hub/
 | 管理端/用户端分离 | 两套域名/端口、两套网关实例、两个 `client_id`、不同权限域；用户端网关不暴露 `/api/admin/**` | `JwtAuthFilter`、`application.yml` admin profile |
 | 统一认证 | OAuth2.1 思路的登录 + 租户切换重新签发令牌（P0 简化为账密 + JWT） | `AuthService` |
 | RBAC | 角色 → 权限点写入 JWT；网关粗粒度 + 域内 `@RequirePermission` 二次校验 | `PermissionInterceptor` |
-| 审计 | 统一 `AuditClient` 投递审计中心，管理端可查询；记录操作人、租户、requestId、IP、结果 | `AuditController` |
-| 单一工作入口 | 工作台壳 + 应用清单 + 微应用动态装载 + 同一令牌透传 | `WorkbenchView`、`ExpenseAppView` |
-| 统一数据标准 | 统一响应体、6 位错误码、ULID 风格 ID、UTC 时间、金额 `DECIMAL(20,4)` | `ApiResponse`、各 `schema.sql` |
+| 审计 | 统一 `AuditClient` 写入本地 Outbox，中继可靠投递审计中心；记录操作人、租户、requestId、IP、结果 | `OutboxAuditClient`、`OutboxRelay` |
+| 租户隔离双保险 | 应用层 `WHERE tenant_id = ?` + PostgreSQL RLS（`app.tenant_id` 会话变量，缺失即拒绝） | `TenantRlsDataSource`、`db/postgresql/V100__rls.sql` |
+| 事件驱动 | 审计与领域事件事务性 Outbox；Kafka / 本地日志适配器；消费幂等与重试 | `fl-eventbus`、`ecosystem/contracts/events` |
+| 管理端安全 | 平台管理员 TOTP 二次认证、恢复码、可开关强制绑定 | `MfaService`、`MfaController` |
+| 统一工作台 | 工作台壳 + 应用清单 + 微应用动态装载 + 同一令牌透传 | `WorkbenchView`、`ExpenseAppView` |
+| 统一数据标准 | 统一响应体、6 位错误码、ULID 风格 ID、UTC 时间、金额 `DECIMAL(20,4)` | `ApiResponse`、`db/migration` |
 
 ### 5.1 主链时序
 
@@ -177,7 +221,8 @@ fenglin-cloud-hub/
   → 工作台加载应用清单（P0 内置 manifest）
   → 动态 import http://localhost:5175/expense-app.js
   → 微应用以同一令牌调用 /api/expense/**（工作台静态服务代理到 8080）
-  → 网关校验 JWT → 注入 X-FL-* → 费用域权限校验 → 租户过滤 → 审计中心
+  → 网关校验 JWT → 注入 X-FL-* → 费用域权限校验 → 租户过滤（应用层 WHERE + PostgreSQL RLS）
+  → 报销单 / 审计事件 / 领域事件同事务写入 → Outbox 中继投递审计中心与事件总线
 ```
 
 ### 5.2 管理端隔离
@@ -187,9 +232,10 @@ fenglin-cloud-hub/
 | 前端 | 5173 | 5174（独立构建） |
 | 网关实例 | 8080 | 8090（同制品 `admin` profile） |
 | 客户端 | `fl-work` | `fl-admin`（网关强制校验） |
-| 身份要求 | 任意有效账号 | `PLATFORM_ADMIN` |
+| 身份要求 | 任意有效账号 | `PLATFORM_ADMIN`（可叠加 TOTP 二次认证） |
 | 管理接口 | 路由不存在，返回 403 | 允许 |
 | 数据面 | `/api/expense/**` 等 | `/api/admin/**`、`/api/audit/**` |
+| MFA | 不适用 | `fl.mfa.enabled` 开启后，已绑定账号必须完成动态口令挑战 |
 
 ---
 
@@ -202,8 +248,10 @@ fenglin-cloud-hub/
 | 网关 | Spring Cloud Gateway | 2023.0.3 |
 | 数据库（本地） | H2（PostgreSQL 兼容模式，内存） | 2.2.x |
 | 数据库（Compose） | PostgreSQL | 16 |
+| 数据库迁移 | Flyway（H2 + PostgreSQL 共用迁移，RLS 单独目录） | 10.10（Boot 管理） |
+| 事件总线 | 事务性 Outbox + kafka-clients（可选）/ 本地日志适配器 | Kafka 3.7 协议 |
 | 前端 | Vue 3 + Vue Router + Vite | 3.5 / 4.4 / 5.4 |
-| 认证 | JWT（HS256，P0） | jjwt 0.12.6 |
+| 认证 | JWT（HS256，P1）+ TOTP（RFC 6238） | jjwt 0.12.6 |
 | 构建 | Maven 3.9 / npm workspaces | — |
 | 容器 | Docker / Docker Compose | 可选 |
 
@@ -217,7 +265,14 @@ fenglin-cloud-hub/
 | `FL_JWT_TTL_SECONDS` | `1800` | 令牌有效期 |
 | `FL_AUDIT_URI` | `http://localhost:8084` | 审计服务地址 |
 | `FL_IAM_URI` / `FL_TENANT_URI` / `FL_AUTHZ_URI` / `FL_EXPENSE_URI` | 各服务本地端口 | 网关路由目标 |
-| `FL_DB_HOST` / `FL_DB_USER` / `FL_DB_PASSWORD` | — | `docker` profile 使用 |
+| `FL_DB_HOST` / `FL_DB_USER` / `FL_DB_PASSWORD` | — | `postgres` profile 使用 |
+| `FL_RLS_ENABLED` | `true`（postgres profile） | 是否启用 RLS 会话注入 |
+| `FL_MFA_ENABLED` | H2 本地 `false`，postgres `true` | 管理端 TOTP 开关 |
+| `FL_MFA_REQUIRED_FOR_ADMIN` | `false` | 是否强制平台管理员绑定 MFA |
+| `FL_EVENTS_TRANSPORT` | `logging` | `logging` 或 `kafka` |
+| `FL_KAFKA_BOOTSTRAP` | `localhost:9092` | Kafka 地址（transport=kafka 时生效） |
+| `FL_RATE_LIMIT_ENABLED` | `false` | 网关按租户限流开关 |
+| `FL_RATE_LIMIT_CAPACITY` / `FL_RATE_LIMIT_REFILL` | `120` / `20` | 令牌桶容量与每秒补充 |
 | `VITE_API_BASE` | 空 | 前端 API 前缀，空表示同源代理 |
 | `VITE_EXPENSE_APP_URL` | `http://localhost:5175/expense-app.js` | 微应用模块地址 |
 
@@ -232,39 +287,48 @@ cd deploy
 docker compose up --build
 ```
 
-包含：PostgreSQL 16（四个独立库 + 初始化脚本）、5 个 Java 服务、2 个网关实例、Nginx 静态站点（5173/5174/5175，内置 `/api` 反向代理）。
+包含：PostgreSQL 16（四个独立库 + 仅建库的初始化脚本）、5 个 Java 服务、2 个网关实例、Nginx 静态站点（5173/5174/5175，内置 `/api` 反向代理）。表结构与种子数据由各服务启动时的 Flyway 迁移创建。
 
-> 说明：本次交付环境未安装 Docker，Compose 未在本地实际拉起；Java 服务与前端均已在 H2 模式下验证。Compose 配置将在仓库接入 CI/具备 Docker 的环境后作为首个流水线任务验证。
+可选启用 Kafka（事件总线走真实 broker）：
+
+```bash
+docker compose --profile kafka up --build
+# 并设置 FL_EVENTS_TRANSPORT=kafka
+```
+
+> 说明：本次交付环境未安装 Docker，`docker compose` 未实际拉起；但 `postgres` profile 已用本地 PostgreSQL 16.16 实例完成迁移、RLS 与全链路冒烟验证（见 3.1）。前端构建与 UI 主链沿用 P0 验证结论（截图见 `docs/screenshots/`），本轮未改 `web/`。
 
 ---
 
 ## 9. ADR 与架构缺口
 
-### 9.1 P0 决策记录
+### 9.1 P1 决策记录
+
+详细版本见 `ecosystem/contracts/adr/`。
 
 | ADR | 决策 | 原因 | 退出条件 |
 | --- | --- | --- | --- |
-| P0-001 | 前端采用 Vue 3 + Vite，微应用以 ESM 动态装载，暂不引入 qiankun | 降低 P0 依赖与复杂度，先验证「独立构建 + 同一登录态」 | P1 接入 qiankun/模块联邦与沙箱隔离 |
-| P0-002 | 本地使用 H2（PostgreSQL 模式），Compose 使用 PostgreSQL | 一键启动不依赖外部数据库 | P1 引入 Flyway，本地也切换 PostgreSQL |
-| P0-003 | JWT 使用 HS256 共享密钥 | 多服务本地联调简单 | P1 改 RS256/ES256 + KMS，短令牌 + 刷新令牌轮换 |
-| P0-004 | 网关校验 JWT 后注入 `X-FL-*` 受信头，服务只信任内部头 | 避免每个服务重复解析令牌 | P1 服务间 mTLS + 内部令牌签名 |
-| P0-005 | 审计同步 HTTP 投递，失败仅记日志 | 先打通审计链路 | P1 改 Outbox + Kafka，异步可靠投递 |
-| P0-006 | 用户端/管理端网关为同一制品、不同 profile/端口 | 保证同源交付，降低维护成本 | 保持；后续增加独立域名与证书 |
-| P0-007 | 租户隔离用应用层 SQL 过滤，未启用 PG RLS | P0 用 H2，RLS 不可用 | P1 PostgreSQL + RLS 双保险 |
+| [P1-001](ecosystem/contracts/adr/ADR-P1-001-flyway-and-postgres-profile.md) | Flyway 统一迁移，新增 `postgres` profile，H2 与 PG 共用可移植 DDL | 消除双份 DDL，升级可审计 | 需要在线数据回填时引入迁移作业 |
+| [P1-002](ecosystem/contracts/adr/ADR-P1-002-postgres-row-level-security.md) | PostgreSQL RLS + `app.tenant_id` 会话变量，FORCE RLS，fail-closed | 应用层漏条件时的越权兜底 | L1 Schema / L2 独立实例落地后降级为 L0 专属 |
+| [P1-003](ecosystem/contracts/adr/ADR-P1-003-transactional-outbox.md) | 审计与领域事件走事务性 Outbox，Kafka / 本地日志适配器，消费幂等 | 不丢事件、可重放、本地不依赖 Kafka | 接入统一事件平台与 Schema Registry |
+| [P1-004](ecosystem/contracts/adr/ADR-P1-004-admin-mfa-totp.md) | 管理端自研 TOTP，本地默认关闭，postgres 默认开启 | 等保双因素要求，同时不阻塞本地开发 | 接入企业 IdP 后由 IdP 承担 |
+| [P1-005](ecosystem/contracts/adr/ADR-P1-005-gateway-tenant-rate-limit.md) | 网关按租户令牌桶限流，429 + `Retry-After`，默认关闭 | 防止单租户打爆平台，零外部依赖 | 接入 Redis 全局限流 |
+
+P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有效；P0-002（H2 不引入 Flyway）、P0-005（审计同步 HTTP）、P0-007（未启用 RLS）已由 P1-001/002/003 取代。
 
 ### 9.2 架构缺口与待办（按优先级）
 
 | # | 缺口 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| 1 | 未启用 PostgreSQL RLS | 应用层漏加条件时存在越权风险 | P1，高 |
-| 2 | 审计/领域事件未走 Outbox + Kafka | 投递失败只记日志，缺少重放 | P1，高 |
-| 3 | 服务间无 mTLS / 内部鉴权 | 内网直连可伪造 `X-FL-*` | P1，高 |
-| 4 | 无数据行/列权限（`@DataScope`） | 仅角色级权限，未覆盖数据范围 | P1，高 |
-| 5 | 无 MFA、会话撤销、单点登出 | 管理端安全强度不足 | P1，高 |
-| 6 | 无租户级限流/配额/订阅计费 | 无法防止单租户打爆平台 | P1，中 |
-| 7 | 可观测仅 Actuator | 缺少 RED 指标、Trace、审计告警 | P1，中 |
-| 8 | OpenAPI 未纳入 CI 校验与消费者契约测试 | 契约漂移风险 | P1，中 |
-| 9 | 数据库变更未用 Flyway | 版本升级不可控 | P1，中 |
+| 1 | 服务间无 mTLS / 内部鉴权 | 内网直连可伪造 `X-FL-*` | P2，高 |
+| 2 | 无数据行/列权限（`@DataScope`） | 仅角色级权限，未覆盖数据范围 | P2，高 |
+| 3 | 无 OpenTelemetry 追踪与 RED 指标 | 排障依赖日志，缺少端到端 Trace | P2，中 |
+| 4 | 限流为单实例内存令牌桶 | 多实例下配额不精确，无订阅级配额 | P2，中 |
+| 5 | TOTP 未做重放拦截与尝试次数限流 | 同一时间窗内可重复提交 | P2，中 |
+| 6 | 身份平面表（`app_user`/`role_permission`）与 Outbox 表未启用 RLS | 依赖显式 `user_id` 过滤与系统上下文 | P2，中 |
+| 7 | Outbox 表无归档/清理策略 | 长期运行表膨胀 | P2，中 |
+| 8 | 审计查询未分页、未做按时间范围检索 | 大数据量下管理端体验受限 | P2，中 |
+| 9 | OpenAPI 未纳入 CI 校验与消费者契约测试 | 契约漂移风险 | P2，中 |
 | 10 | L1 Schema / L2 独立实例与租户迁移未实现 | 大客户隔离等级无法交付 | P2 |
 | 11 | 私有化 Helm/离线安装器/License 未实现 | 私有化交付形态缺失 | P2 |
 | 12 | 运营端（Ops）与租户管理端未拆分 | 管理端角色粒度不足 | P2 |
@@ -276,8 +340,9 @@ docker compose up --build
 ## 10. 安全说明（本地演示）
 
 - 默认 JWT 密钥、演示口令仅用于本地；**禁止直接部署到公网**。
-- 管理端已做客户端与角色双重限制，但 P0 未启用 TLS、MFA、WAF、限流。
-- 审计为同步写入，失败不阻断业务但会记录错误日志。
+- 管理端已做客户端与角色双重限制；`postgres` profile 默认开启 MFA 与 RLS，H2 本地为便于联调默认关闭 MFA/RLS。
+- 审计与领域事件先写本地 Outbox 再可靠投递，失败重试并保留 `DEAD` 记录；审计端按事件 id 幂等。
+- 网关可按租户限流（默认关闭）；尚未启用 TLS、WAF、服务间 mTLS、全局 Redis 限流。
 - 生产落地需按 `docs/architecture/03-等保三级安全体系.md` 完成整改与测评。
 
 ---
