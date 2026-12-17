@@ -56,6 +56,24 @@ describe('工作台应用清单接管', () => {
     expect(app.availability).toBe('READY')
   })
 
+  it('协同占位接管为可启动的协同办公入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-oa',
+      name: '丰麟云协同',
+      brand: '丰麟云协同',
+      domain: 'OA',
+      description: '公文、会议、待办与知识库',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云协同·协同办公')
+    expect(app.entryPath).toBe('/apps/oac')
+    expect(app.subscription).toBe('SUBSCRIBED')
+    expect(app.availability).toBe('READY')
+  })
+
   it('未订阅的其他应用保持原占位状态', () => {
     const app = normalizeAppManifest({
       appId: 'fl-hcm',

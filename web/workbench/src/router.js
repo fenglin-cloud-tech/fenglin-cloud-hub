@@ -12,6 +12,7 @@ import FinAppView from './views/FinAppView.vue'
 import EamAppView from './views/EamAppView.vue'
 import GrcAppView from './views/GrcAppView.vue'
 import PayAppView from './views/PayAppView.vue'
+import OacAppView from './views/OacAppView.vue'
 
 const routes = [
   { path: '/', redirect: '/workbench' },
@@ -26,7 +27,8 @@ const routes = [
   { path: '/apps/fin', name: 'fin', component: FinAppView, meta: { requiresTenant: true } },
   { path: '/apps/eam', name: 'eam', component: EamAppView, meta: { requiresTenant: true } },
   { path: '/apps/grc', name: 'grc', component: GrcAppView, meta: { requiresTenant: true } },
-  { path: '/apps/pay', name: 'pay', component: PayAppView, meta: { requiresTenant: true } }
+  { path: '/apps/pay', name: 'pay', component: PayAppView, meta: { requiresTenant: true } },
+  { path: '/apps/oac', name: 'oac', component: OacAppView, meta: { requiresTenant: true } }
 ]
 
 export const router = createRouter({

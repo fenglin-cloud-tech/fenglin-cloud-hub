@@ -402,13 +402,13 @@ export function createSeed() {
       },
       {
         appId: 'fl-oa',
-        name: '丰麟云协同',
+        name: '丰麟云协同·协同办公',
         brand: '丰麟云协同',
         domain: 'OA',
-        description: '公文、会议、待办与知识库',
+        description: '协同首页、公告与已读回执、文档库与版本、会议室预约与纪要、日程与任务协作',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
+        availability: 'READY',
+        entryPath: '/apps/oac',
         lastUsedAt: null
       },
       {
