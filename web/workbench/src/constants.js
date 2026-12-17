@@ -85,6 +85,14 @@ const APP_MANIFEST_OVERRIDES = {
     name: '丰麟云财务·财务会计',
     description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
     entryPath: '/apps/fin'
+  },
+  // 资产域占位由前端接管为可启动的固定资产微应用：后端清单仍为 PLANNED / 未订阅时也允许进入
+  'fl-asset': {
+    name: '丰麟云资产·固定资产',
+    description: '固定资产台账、领用调拨、折旧计提与盘点差异处理',
+    entryPath: '/apps/eam',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -102,11 +110,18 @@ const HCM_ATTENDANCE_ENTRY = {
 }
 
 export function normalizeAppManifest(app) {
-  if (!app || app.subscription !== 'SUBSCRIBED') {
+  if (!app) {
     return app
   }
   const override = APP_MANIFEST_OVERRIDES[app.appId]
   if (!override) {
+    return app
+  }
+  // 固定资产为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (app.appId === 'fl-asset') {
+    return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
+  }
+  if (app.subscription !== 'SUBSCRIBED') {
     return app
   }
   return {
