@@ -20,6 +20,7 @@ PAY_HEALTH = os.environ.get('FL_PAY_HEALTH_URL', 'http://localhost:8092')
 OAC_HEALTH = os.environ.get('FL_OAC_HEALTH_URL', 'http://localhost:8093')
 SCM_HEALTH = os.environ.get('FL_SCM_HEALTH_URL', 'http://localhost:8094')
 PM_HEALTH = os.environ.get('FL_PM_HEALTH_URL', 'http://localhost:8096')
+BI_HEALTH = os.environ.get('FL_BI_HEALTH_URL', 'http://localhost:8097')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -89,6 +90,7 @@ def main():
     health_urls.append(OAC_HEALTH)
     health_urls.append(SCM_HEALTH)
     health_urls.append(PM_HEALTH)
+    health_urls.append(BI_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -177,10 +179,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 29 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 29
+    check('应用清单 31 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 31
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 31,
+          and len(apps.get('items', [])) == 33,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -1606,6 +1608,36 @@ def main():
               and app.get('entryPath')
               and status == 200 and payload.get('data', {}).get('entryPath'),
               f'app={app} launch_status={status}')
+
+    print('== 数据域三单元 ==')
+    bi_units = {
+        'fl-bi': ('经营分析驾驶舱', '/apps/bi?tab=dashboard'),
+        'fl-bi-analysis': ('自助分析与报表', '/apps/bi?tab=analysis'),
+        'fl-bi-metric': ('指标与数据资产', '/apps/bi?tab=metric')
+    }
+    for app_id, (label, path) in bi_units.items():
+        app = apps.get(app_id, {})
+        status, payload = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
+                               tenant_token)
+        check(f'{label} 可启动', app.get('availability') == 'READY'
+              and app.get('entryPath') == path and status == 200
+              and payload.get('data', {}).get('entryPath') == path,
+              f'app={app} launch_status={status}')
+
+    status, payload = call('GET', f'{USER}/api/bi/datasets?keyword=订单', tenant_token)
+    datasets = payload.get('data', [])
+    check('数据域数据集可读', status == 200 and datasets
+          and datasets[0].get('code') == 'ds_order_revenue', f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/bi/datasets/ds_order_revenue/query',
+                           tenant_token, {
+                               'dimensions': ['region'],
+                               'measures': [{'field': 'revenue_amount',
+                                             'aggregation': 'SUM', 'alias': 'revenue_sum'}],
+                               'filters': [], 'sorts': [], 'limit': 100})
+    rows = payload.get('data', {}).get('rows', [])
+    check('查询构建聚合可用', status == 200 and rows
+          and float(payload['data']['totals']['revenue_sum']) > 0, f'status={status}')
 
     print('== 管理端与用户端分离 ==')
     status, _ = call('GET', f'{USER}/api/admin/tenants', zhangsan['token'])

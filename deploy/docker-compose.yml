@@ -300,6 +300,25 @@ services:
       postgres:
         condition: service_healthy
 
+  fl-biz-bi:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      args:
+        MODULE: domains/bi
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      FL_DB_HOST: postgres
+      FL_DB_USER: fenglin
+      FL_DB_PASSWORD: fenglin_p0
+      FL_AUDIT_URI: http://fl-mid-audit:8084
+      FL_EVENTS_TRANSPORT: ${FL_EVENTS_TRANSPORT:-logging}
+      FL_BI_EVENT_SUBSCRIBERS: ${FL_BI_EVENT_SUBSCRIBERS:-}
+      FL_KAFKA_BOOTSTRAP: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   fl-gateway:
     build:
       context: ..
@@ -322,6 +341,7 @@ services:
       FL_SCM_URI: http://fl-biz-scm:8094
       FL_CRM_URI: http://fl-biz-crm:8095
       FL_PM_URI: http://fl-biz-pm:8096
+      FL_BI_URI: http://fl-biz-bi:8097
     ports:
       - "8080:8080"
     depends_on:
@@ -338,6 +358,7 @@ services:
       - fl-biz-scm
       - fl-biz-crm
       - fl-biz-pm
+      - fl-biz-bi
 
   fl-gateway-admin:
     build:
