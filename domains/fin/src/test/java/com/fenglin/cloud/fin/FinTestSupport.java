@@ -12,7 +12,10 @@ final class FinTestSupport {
             + "fin:ar:read,fin:ar:write,fin:ar:issue,fin:ar:receipt,"
             + "fin:ap:read,fin:ap:write,fin:ap:register,fin:ap:payment,"
             + "fin:budget:read,fin:budget:write,fin:budget:approve,"
-            + "fin:tax:read,fin:tax:write,fin:tax:file";
+            + "fin:tax:read,fin:tax:write,fin:tax:file,"
+            + "fin:travel:read,fin:travel:write,fin:travel:approve,"
+            + "fin:treasury:read,fin:treasury:write,fin:treasury:execute,"
+            + "fin:consolidation:read,fin:consolidation:write,fin:consolidation:run";
 
     static final String ACCOUNTANT = "u_caiwu";
     static final String MANAGER = "u_caiwuzhuguan";

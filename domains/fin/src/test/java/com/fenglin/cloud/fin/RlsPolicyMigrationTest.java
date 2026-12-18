@@ -62,4 +62,28 @@ class RlsPolicyMigrationTest {
         }
         assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
     }
+
+    @Test
+    void postgresMigrationEnablesRowLevelSecurityForTravelTreasuryConsolidationTables()
+            throws Exception {
+        String sql;
+        try (var stream = getClass().getResourceAsStream(
+                "/db/postgresql/V103__rls_travel_treasury_consolidation.sql")) {
+            sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        for (String table : new String[]{"fin_travel_standard", "fin_travel_request",
+                "fin_travel_agreement", "fin_travel_booking", "fin_travel_statement",
+                "fin_travel_statement_line", "fin_travel_expense_pending", "fin_bank_account",
+                "fin_fund_plan", "fin_fund_plan_item", "fin_payment_instruction",
+                "fin_cash_pool", "fin_cash_pool_member", "fin_cash_sweep", "fin_bill",
+                "fin_group_entity", "fin_entity_figure", "fin_internal_transaction",
+                "fin_internal_reconciliation", "fin_elimination_entry", "fin_consolidation_run",
+                "fin_consolidation_statement"}) {
+            assertTrue(sql.contains("ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ON " + table), table);
+        }
+        assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
+    }
 }

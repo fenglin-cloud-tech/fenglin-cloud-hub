@@ -23,6 +23,9 @@ final class FinTopics {
     static final String BUDGET_APPROVED = "fl.fin.budget.approved.v1";
     static final String BUDGET_ALERT = "fl.fin.budget.alert.v1";
     static final String TAX_FILED = "fl.fin.tax.filed.v1";
+    static final String TRAVEL_APPROVED = "fl.fin.travel.approved.v1";
+    static final String TREASURY_PAYMENT_EXECUTED = "fl.fin.treasury.payment.executed.v1";
+    static final String CONSOLIDATION_COMPLETED = "fl.fin.consolidation.completed.v1";
 
     private FinTopics() {
     }

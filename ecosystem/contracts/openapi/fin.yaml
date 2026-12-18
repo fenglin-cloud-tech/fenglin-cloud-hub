@@ -17,6 +17,17 @@ info:
     P1 税务与发票接口：税率/税码、销项/进项发票池、发票查验登记、增值税汇总（销项-进项）、
     附加税、企业所得税预缴、税款缴纳与税务台账；申报与缴款自动生成总账凭证。
 
+    P2 商旅与差旅接口（FL-FIN-02）：职级/城市/淡旺季差旅标准、出差申请与审批、
+    机票/酒店/用车协议价预订（供应商适配器，默认 mock 协议价库）、改签取消、
+    月度对账与回写待报销单（只生成待报销单，不直接写费用域 EXP 表）。
+
+    P2 资金与银企接口（FL-FIN-06）：银行账户、周/月资金计划、收付款指令、
+    银企直联适配器执行（默认 mock 报文）、资金归集、头寸与余额、票据管理。
+
+    P2 集团合并接口（FL-FIN-09）：合并架构与持股比例、主体报表数、内部交易与往来对账、
+    抵消分录（内部交易/内部往来/权益抵消与商誉、少数股东权益）、合并资产负债表/
+    利润表/现金流量表与法定（STATUTORY）/管理（MANAGEMENT）多口径披露。
+
     统一约定：
     - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
       域内按 `@RequirePermission` 二次校验（纵深防御）。
@@ -29,7 +40,11 @@ info:
     - 权限点：`fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、
       `fin:voucher:post`、`fin:period:close`、`fin:report:read`；
       `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`、
-      `fin:budget:read/write/approve`、`fin:tax:read/write/file`。
+      `fin:budget:read/write/approve`、`fin:tax:read/write/file`；
+      `fin:travel:read/write/approve`、`fin:treasury:read/write/execute`、
+      `fin:consolidation:read/write/run`。
+    - 所有业务表带 `tenant_id`，PostgreSQL 环境启用行级安全（RLS）；
+      事件经 Outbox 事务性投递，消费端按事件 ID 幂等。
     - 往来单位当前为 P1 财务侧主数据（`sourceSystem=FIN`），后续由 CRM/SCM 主数据接管，
       可按 `code` 迁移；财务单据保留编码与名称快照，历史单据不随主数据变更。
 servers:
@@ -47,6 +62,9 @@ tags:
   - name: 应付
   - name: 预算
   - name: 税务
+  - name: 商旅
+  - name: 资金
+  - name: 合并
 
 paths:
   /api/fin/accounts/tree:
@@ -2428,6 +2446,1545 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/TaxLedgerReport' }
 
+  # ---------------------------------------------------------------- 商旅与差旅
+
+  /api/fin/travel/requests:
+    get:
+      tags: [商旅]
+      summary: 出差申请列表
+      description: 按状态与关键字分页查询出差申请，携带预订金额与笔数汇总。
+      operationId: listTravelRequests
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TravelRequestStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 出差申请分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequestPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [商旅]
+      summary: 新建出差申请
+      description: |
+        新建草稿出差申请。不传 `estimatedAmount` 时按职级/城市档位/淡旺季差旅标准测算；
+        部门与成本中心必须在租户核算维度中已存在。
+      operationId: createTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelRequestCreate' }
+      responses:
+        '200':
+          description: 新建后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/travel/requests/{requestId}:
+    get:
+      tags: [商旅]
+      summary: 出差申请详情
+      operationId: getTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      responses:
+        '200':
+          description: 出差申请详情（含预订）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [商旅]
+      summary: 修改草稿出差申请
+      description: 仅 DRAFT 可修改；修改日期会重算天数与预估金额。
+      operationId: updateTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelRequestUpdate' }
+      responses:
+        '200':
+          description: 修改后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/requests/{requestId}/submit:
+    post:
+      tags: [商旅]
+      summary: 提交出差申请
+      description: DRAFT → SUBMITTED。
+      operationId: submitTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 提交后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/requests/{requestId}/approve:
+    post:
+      tags: [商旅]
+      summary: 审批出差申请
+      description: SUBMITTED → APPROVED，发布 `fl.fin.travel.approved.v1`；重复审批返回 409。
+      operationId: approveTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:approve
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 审批后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/requests/{requestId}/reject:
+    post:
+      tags: [商旅]
+      summary: 驳回出差申请
+      description: SUBMITTED → REJECTED，`comment` 写入驳回原因。
+      operationId: rejectTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:approve
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 驳回后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/requests/{requestId}/cancel:
+    post:
+      tags: [商旅]
+      summary: 取消出差申请
+      description: 存在未取消预订时返回 409，需先取消预订。
+      operationId: cancelTravelRequest
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 取消后的出差申请
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/standards:
+    get:
+      tags: [商旅]
+      summary: 差旅标准列表
+      description: 按职级/城市档位/淡旺季查询差旅标准（住宿、餐补、交通舱位、市内交通限额）。
+      operationId: listTravelStandards
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: grade
+          in: query
+          schema: { type: string, example: P6 }
+        - name: cityTier
+          in: query
+          schema: { type: string, enum: [T1, T2, T3] }
+        - name: season
+          in: query
+          schema: { $ref: '#/components/schemas/TravelSeason' }
+      responses:
+        '200':
+          description: 差旅标准列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStandardList' }
+    post:
+      tags: [商旅]
+      summary: 新增差旅标准
+      operationId: createTravelStandard
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelStandardRequest' }
+      responses:
+        '200':
+          description: 新增后的差旅标准
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStandard' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/standards/lookup:
+    get:
+      tags: [商旅]
+      summary: 差旅标准测算
+      description: 按职级/城市档位/淡旺季与天数测算住宿、餐补、市内交通限额与预估合计。
+      operationId: lookupTravelStandard
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: grade
+          in: query
+          required: true
+          schema: { type: string, example: P6 }
+        - name: cityTier
+          in: query
+          schema: { type: string, enum: [T1, T2, T3], default: T1 }
+        - name: season
+          in: query
+          schema: { $ref: '#/components/schemas/TravelSeason' }
+        - name: days
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: travelDate
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 标准测算结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStandardLookup' }
+
+  /api/fin/travel/standards/{standardId}:
+    put:
+      tags: [商旅]
+      summary: 修改差旅标准
+      operationId: updateTravelStandard
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelStandardId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelStandardRequest' }
+      responses:
+        '200':
+          description: 修改后的差旅标准
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStandard' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/travel/bookings:
+    get:
+      tags: [商旅]
+      summary: 预订列表
+      operationId: listTravelBookings
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: requestId
+          in: query
+          schema: { type: string }
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TravelBookingStatus' }
+        - name: bookingType
+          in: query
+          schema: { $ref: '#/components/schemas/TravelBookingType' }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 预订分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelBookingPage' }
+    post:
+      tags: [商旅]
+      summary: 新建预订（协议价）
+      description: |
+        仅已批准（APPROVED）出差申请可预订。优先取租户协议价库，未配置时回落到
+        供应商适配器（默认 mock 协议价库）；协议价标记写在 `agreementPrice`。
+      operationId: createTravelBooking
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelBookingCreate' }
+      responses:
+        '200':
+          description: 预订结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelBooking' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/travel/bookings/{bookingId}/change:
+    post:
+      tags: [商旅]
+      summary: 预订改签
+      description: 按协议价重新报价并更新数量与金额，累加改签次数；状态置为 CHANGED。
+      operationId: changeTravelBooking
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelBookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelBookingChange' }
+      responses:
+        '200':
+          description: 改签后的预订
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelBooking' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/bookings/{bookingId}/cancel:
+    post:
+      tags: [商旅]
+      summary: 取消预订
+      description: 已对账确认（CONFIRMED）的预订不能取消，返回 409。
+      operationId: cancelTravelBooking
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelBookingId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelBookingCancel' }
+      responses:
+        '200':
+          description: 取消后的预订
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelBooking' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/statements:
+    get:
+      tags: [商旅]
+      summary: 差旅对账单列表
+      operationId: listTravelStatements
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-12' }
+      responses:
+        '200':
+          description: 对账单列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStatementPage' }
+
+  /api/fin/travel/statements/generate:
+    post:
+      tags: [商旅]
+      summary: 生成月度对账单
+      description: 按预订月份与供应商汇总；已确认对账单不能重新生成（409）。
+      operationId: generateTravelStatement
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelStatementGenerate' }
+      responses:
+        '200':
+          description: 对账单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStatement' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/travel/statements/{statementId}:
+    get:
+      tags: [商旅]
+      summary: 对账单详情
+      operationId: getTravelStatement
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - $ref: '#/components/parameters/TravelStatementId'
+      responses:
+        '200':
+          description: 对账单详情（含供应商明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStatement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/travel/statements/{statementId}/confirm:
+    post:
+      tags: [商旅]
+      summary: 确认对账并回写待报销单
+      description: |
+        DRAFT → CONFIRMED，按预订生成 `fin_travel_expense_pending` 待报销单供费用域拉取，
+        不直接写费用域（EXP）表；重复确认幂等，不重复生成待报销单。
+      operationId: confirmTravelStatement
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:write
+      parameters:
+        - $ref: '#/components/parameters/TravelStatementId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 确认后的对账单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelStatement' }
+
+  /api/fin/travel/expense-pending:
+    get:
+      tags: [商旅]
+      summary: 待报销单列表
+      operationId: listTravelExpensePending
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:travel:read
+      parameters:
+        - name: statementId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, CLAIMED, CANCELLED] }
+      responses:
+        '200':
+          description: 待报销单列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TravelExpensePendingPage' }
+
+  # ---------------------------------------------------------------- 资金与银企
+
+  /api/fin/treasury/accounts:
+    get:
+      tags: [资金]
+      summary: 银行账户列表
+      operationId: listTreasuryAccounts
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/BankAccountType' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, DISABLED] }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 银行账户列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BankAccountPage' }
+    post:
+      tags: [资金]
+      summary: 新增银行账户
+      operationId: createTreasuryAccount
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BankAccountCreate' }
+      responses:
+        '200':
+          description: 新增后的银行账户
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BankAccount' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/accounts/{accountId}:
+    get:
+      tags: [资金]
+      summary: 银行账户详情
+      operationId: getTreasuryAccount
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - $ref: '#/components/parameters/BankAccountId'
+      responses:
+        '200':
+          description: 银行账户详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BankAccount' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [资金]
+      summary: 修改银行账户
+      operationId: updateTreasuryAccount
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      parameters:
+        - $ref: '#/components/parameters/BankAccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BankAccountUpdate' }
+      responses:
+        '200':
+          description: 修改后的银行账户
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BankAccount' }
+
+  /api/fin/treasury/plans:
+    get:
+      tags: [资金]
+      summary: 资金计划列表
+      operationId: listFundPlans
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - name: periodType
+          in: query
+          schema: { $ref: '#/components/schemas/FundPlanPeriodType' }
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-W51' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/FundPlanStatus' }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 资金计划分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlanPage' }
+    post:
+      tags: [资金]
+      summary: 新建资金计划
+      description: 周计划期间为 `2026-W51`，月计划期间为 `2026-12`；流入/流出合计自动汇总。
+      operationId: createFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FundPlanCreate' }
+      responses:
+        '200':
+          description: 新建后的资金计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/fin/treasury/plans/{planId}:
+    get:
+      tags: [资金]
+      summary: 资金计划详情
+      operationId: getFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - $ref: '#/components/parameters/FundPlanId'
+      responses:
+        '200':
+          description: 资金计划详情（含明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [资金]
+      summary: 修改草稿资金计划
+      operationId: updateFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      parameters:
+        - $ref: '#/components/parameters/FundPlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FundPlanUpdate' }
+      responses:
+        '200':
+          description: 修改后的资金计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/plans/{planId}/submit:
+    post:
+      tags: [资金]
+      summary: 提交资金计划
+      description: DRAFT → SUBMITTED。
+      operationId: submitFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      parameters:
+        - $ref: '#/components/parameters/FundPlanId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 提交后的资金计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/plans/{planId}/approve:
+    post:
+      tags: [资金]
+      summary: 批准资金计划
+      description: SUBMITTED → APPROVED；批准后的月计划参与头寸测算与付款指令关联。
+      operationId: approveFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:execute
+      parameters:
+        - $ref: '#/components/parameters/FundPlanId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 批准后的资金计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/plans/{planId}/close:
+    post:
+      tags: [资金]
+      summary: 关闭资金计划
+      description: APPROVED → CLOSED。
+      operationId: closeFundPlan
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:execute
+      parameters:
+        - $ref: '#/components/parameters/FundPlanId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 关闭后的资金计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/FundPlan' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/payments:
+    get:
+      tags: [资金]
+      summary: 收付款指令列表
+      operationId: listPaymentInstructions
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - name: direction
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentDirection' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentInstructionStatus' }
+        - name: planId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 收付款指令分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PaymentInstructionPage' }
+    post:
+      tags: [资金]
+      summary: 新建收付款指令
+      description: 关联资金计划时必须为 APPROVED/CLOSED；账户必须为 ACTIVE。
+      operationId: createPaymentInstruction
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentInstructionCreate' }
+      responses:
+        '200':
+          description: 新建后的指令
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PaymentInstruction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/payments/{instructionId}:
+    get:
+      tags: [资金]
+      summary: 收付款指令详情
+      operationId: getPaymentInstruction
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - $ref: '#/components/parameters/PaymentInstructionId'
+      responses:
+        '200':
+          description: 指令详情（含 mock 银行报文）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PaymentInstruction' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/treasury/payments/{instructionId}/execute:
+    post:
+      tags: [资金]
+      summary: 执行收付款指令（银企直联）
+      description: |
+        经银企直联适配器（默认 mock 报文）执行：成功更新账户余额并发布
+        `fl.fin.treasury.payment.executed.v1`；失败置为 FAILED 且不动账。
+        已执行指令重复调用直接返回，不重复扣款或重复投递事件。
+      operationId: executePaymentInstruction
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:execute
+      parameters:
+        - $ref: '#/components/parameters/PaymentInstructionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentExecuteRequest' }
+      responses:
+        '200':
+          description: 执行后的指令
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PaymentInstruction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/payments/{instructionId}/cancel:
+    post:
+      tags: [资金]
+      summary: 取消收付款指令
+      description: 已执行指令不能取消。
+      operationId: cancelPaymentInstruction
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      parameters:
+        - $ref: '#/components/parameters/PaymentInstructionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 取消后的指令
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PaymentInstruction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/positions:
+    get:
+      tags: [资金]
+      summary: 头寸与余额
+      description: 账户实时余额合计 + 当月已批准月计划的流入/流出，给出预计头寸。
+      operationId: getTreasuryPosition
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - name: asOfDate
+          in: query
+          schema: { type: string, format: date }
+        - name: entityCode
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 头寸
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TreasuryPosition' }
+
+  /api/fin/treasury/pools:
+    get:
+      tags: [资金]
+      summary: 资金归集池列表
+      operationId: listCashPools
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      responses:
+        '200':
+          description: 归集池列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/CashPool' }
+    post:
+      tags: [资金]
+      summary: 新建资金归集池
+      operationId: createCashPool
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CashPoolCreate' }
+      responses:
+        '200':
+          description: 新建后的归集池
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CashPool' }
+
+  /api/fin/treasury/pools/{poolId}:
+    get:
+      tags: [资金]
+      summary: 资金归集池详情
+      operationId: getCashPool
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - $ref: '#/components/parameters/CashPoolId'
+      responses:
+        '200':
+          description: 归集池详情（含成员账户余额）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CashPool' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/treasury/pools/{poolId}/sweep:
+    post:
+      tags: [资金]
+      summary: 执行资金归集
+      description: 成员账户余额超过保留阈值的部分上划到主账户，逐笔记录归集流水。
+      operationId: sweepCashPool
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:execute
+      parameters:
+        - $ref: '#/components/parameters/CashPoolId'
+      responses:
+        '200':
+          description: 归集结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CashSweepResult' }
+
+  /api/fin/treasury/bills:
+    get:
+      tags: [资金]
+      summary: 票据列表
+      operationId: listBills
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:read
+      parameters:
+        - name: direction
+          in: query
+          schema: { $ref: '#/components/schemas/BillDirection' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/BillStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 票据列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BillPage' }
+    post:
+      tags: [资金]
+      summary: 登记票据
+      operationId: createBill
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BillCreate' }
+      responses:
+        '200':
+          description: 登记后的票据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Bill' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/treasury/bills/{billId}/status:
+    put:
+      tags: [资金]
+      summary: 变更票据状态
+      description: 已作废票据不能变更状态。
+      operationId: changeBillStatus
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:treasury:write
+      parameters:
+        - $ref: '#/components/parameters/BillId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BillStatusChange' }
+      responses:
+        '200':
+          description: 变更后的票据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Bill' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- 集团合并
+
+  /api/fin/consolidation/entities:
+    get:
+      tags: [合并]
+      summary: 合并架构
+      description: 返回合并主体、上级主体、持股比例、合并方法与投资成本，并给出穿透后有效持股。
+      operationId: listGroupEntities
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      responses:
+        '200':
+          description: 合并架构
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GroupEntityList' }
+    post:
+      tags: [合并]
+      summary: 新增合并主体
+      operationId: createGroupEntity
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupEntityRequest' }
+      responses:
+        '200':
+          description: 新增后的合并主体
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GroupEntity' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/consolidation/entities/{entityId}:
+    get:
+      tags: [合并]
+      summary: 合并主体详情
+      operationId: getGroupEntity
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - $ref: '#/components/parameters/GroupEntityId'
+      responses:
+        '200':
+          description: 合并主体详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GroupEntity' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [合并]
+      summary: 修改合并主体
+      operationId: updateGroupEntity
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:write
+      parameters:
+        - $ref: '#/components/parameters/GroupEntityId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupEntityRequest' }
+      responses:
+        '200':
+          description: 修改后的合并主体
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GroupEntity' }
+
+  /api/fin/consolidation/figures:
+    get:
+      tags: [合并]
+      summary: 主体报表数
+      operationId: listEntityFigures
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-11' }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: statement
+          in: query
+          schema: { $ref: '#/components/schemas/ConsolidationStatementType' }
+        - name: caliber
+          in: query
+          schema: { $ref: '#/components/schemas/DisclosureCaliber' }
+      responses:
+        '200':
+          description: 主体报表数
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/EntityFigure' }
+    post:
+      tags: [合并]
+      summary: 导入主体报表数
+      description: 按 (主体, 期间, 报表, 报表行, 口径) 覆盖写入。
+      operationId: importEntityFigures
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: '#/components/schemas/EntityFigureRequest' }
+      responses:
+        '200':
+          description: 导入后的报表数
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/EntityFigure' }
+
+  /api/fin/consolidation/internal-transactions:
+    get:
+      tags: [合并]
+      summary: 内部交易列表
+      operationId: listInternalTransactions
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-11' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/InternalTransactionStatus' }
+      responses:
+        '200':
+          description: 内部交易列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InternalTransactionPage' }
+    post:
+      tags: [合并]
+      summary: 登记内部交易
+      description: 对手方确认金额与交易金额一致记 MATCHED，否则记 DIFFERENT。
+      operationId: createInternalTransaction
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InternalTransactionCreate' }
+      responses:
+        '200':
+          description: 登记后的内部交易
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InternalTransaction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/consolidation/internal-transactions/reconcile:
+    post:
+      tags: [合并]
+      summary: 内部往来对账
+      description: 按期间 + 交易双方汇总己方与对手方金额，差异为 0 记 MATCHED，否则 DIFFERENT。
+      operationId: reconcileInternalTransactions
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:write
+      parameters:
+        - name: periodNo
+          in: query
+          required: true
+          schema: { type: string, example: '2026-11' }
+      responses:
+        '200':
+          description: 对账报告
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ReconciliationReport' }
+
+  /api/fin/consolidation/internal-transactions/reconciliation:
+    get:
+      tags: [合并]
+      summary: 内部往来对账报告
+      operationId: getReconciliationReport
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - name: periodNo
+          in: query
+          required: true
+          schema: { type: string, example: '2026-11' }
+      responses:
+        '200':
+          description: 对账报告
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ReconciliationReport' }
+
+  /api/fin/consolidation/runs:
+    get:
+      tags: [合并]
+      summary: 合并批次列表
+      operationId: listConsolidationRuns
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - name: periodNo
+          in: query
+          schema: { type: string, example: '2026-11' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [RUNNING, COMPLETED, FAILED] }
+      responses:
+        '200':
+          description: 合并批次列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ConsolidationRunPage' }
+    post:
+      tags: [合并]
+      summary: 执行合并
+      description: |
+        按 FULL 方法主体汇总报表数，生成内部交易/内部往来/权益抵消与商誉、少数股东权益分录，
+        输出法定（STATUTORY）与管理（MANAGEMENT）两口径合并三大报表，并发布
+        `fl.fin.consolidation.completed.v1`。每次运行生成独立批次。
+      operationId: runConsolidation
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsolidationRunRequest' }
+      responses:
+        '200':
+          description: 合并批次结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ConsolidationRun' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/consolidation/runs/{runId}:
+    get:
+      tags: [合并]
+      summary: 合并批次详情
+      description: 返回抵消分录与按口径、按报表组织的合并报表行（含主体合计、抵消额与合并数）。
+      operationId: getConsolidationRun
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:consolidation:read
+      parameters:
+        - $ref: '#/components/parameters/ConsolidationRunId'
+      responses:
+        '200':
+          description: 合并批次详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ConsolidationRun' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2481,6 +4038,62 @@ components:
       in: path
       required: true
       schema: { type: string, example: tax_sum_demo_202612 }
+
+    TravelRequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: string }
+    TravelStandardId:
+      name: standardId
+      in: path
+      required: true
+      schema: { type: string }
+    TravelBookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema: { type: string }
+    TravelStatementId:
+      name: statementId
+      in: path
+      required: true
+      schema: { type: string }
+    BankAccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: { type: string }
+    FundPlanId:
+      name: planId
+      in: path
+      required: true
+      schema: { type: string }
+    PaymentInstructionId:
+      name: instructionId
+      in: path
+      required: true
+      schema: { type: string }
+    CashPoolId:
+      name: poolId
+      in: path
+      required: true
+      schema: { type: string }
+    BillId:
+      name: billId
+      in: path
+      required: true
+      schema: { type: string }
+    GroupEntityId:
+      name: entityId
+      in: path
+      required: true
+      schema: { type: string }
+    ConsolidationRunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string }
 
   responses:
     Unauthorized:
@@ -4003,6 +5616,858 @@ components:
           type: array
           items: { $ref: '#/components/schemas/TaxLedgerItem' }
 
+    # -------------------------------------------------------------- 商旅与差旅
+
+    TravelRequestStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED]
+    TravelBookingStatus:
+      type: string
+      enum: [BOOKED, CHANGED, CONFIRMED, CANCELLED]
+    TravelBookingType:
+      type: string
+      enum: [FLIGHT, HOTEL, CAR]
+    TravelSeason:
+      type: string
+      enum: [PEAK, NORMAL, OFF]
+      description: 淡旺季；PEAK 为春运/暑期等旺季，OFF 为特价淡季
+    TravelStandard:
+      type: object
+      properties:
+        id: { type: string }
+        grade: { type: string, example: P6 }
+        cityTier: { type: string, enum: [T1, T2, T3] }
+        season: { $ref: '#/components/schemas/TravelSeason' }
+        hotelLimit: { type: number, description: 每晚上限 }
+        mealAllowance: { type: number, description: 每日餐补 }
+        transportClass: { type: string, enum: [ECONOMY, BUSINESS, FIRST] }
+        localTransportLimit: { type: number, description: 每日市内交通限额 }
+        effectiveFrom: { type: string, format: date }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TravelStandardList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TravelStandard' }
+        total: { type: integer }
+        grades:
+          type: array
+          items: { type: string }
+        cityTiers:
+          type: array
+          items: { type: string }
+        seasons:
+          type: array
+          items: { type: string }
+    TravelStandardRequest:
+      type: object
+      required: [grade, hotelLimit, mealAllowance, localTransportLimit]
+      properties:
+        grade: { type: string, example: P6 }
+        cityTier: { type: string, enum: [T1, T2, T3], default: T1 }
+        season: { $ref: '#/components/schemas/TravelSeason' }
+        hotelLimit: { type: number, minimum: 0 }
+        mealAllowance: { type: number, minimum: 0 }
+        transportClass: { type: string, enum: [ECONOMY, BUSINESS, FIRST] }
+        localTransportLimit: { type: number, minimum: 0 }
+        effectiveFrom: { type: string, format: date }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    TravelStandardLookup:
+      type: object
+      properties:
+        standard: { $ref: '#/components/schemas/TravelStandard' }
+        days: { type: integer }
+        hotelEstimate: { type: number }
+        mealEstimate: { type: number }
+        localTransportEstimate: { type: number }
+        estimatedAmount: { type: number }
+        message: { type: string, description: 未匹配标准时的提示 }
+    TravelRequest:
+      type: object
+      properties:
+        id: { type: string }
+        requestNo: { type: string, example: TR-202612-0001 }
+        applicantId: { type: string }
+        applicantName: { type: string }
+        department: { type: string }
+        costCenter: { type: string }
+        destinationCity: { type: string }
+        cityTier: { type: string, enum: [T1, T2, T3] }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        days: { type: integer }
+        purpose: { type: string }
+        grade: { type: string }
+        status: { $ref: '#/components/schemas/TravelRequestStatus' }
+        estimatedAmount: { type: number }
+        currency: { type: string }
+        rejectReason: { type: string }
+        submittedAt: { type: string, format: date-time }
+        approvedBy: { type: string }
+        approvedByName: { type: string }
+        approvedAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time }
+        bookedAmount: { type: number, description: 未取消预订合计 }
+        bookingCount: { type: integer }
+        bookings:
+          type: array
+          items: { $ref: '#/components/schemas/TravelBooking' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TravelRequestPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TravelRequest' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    TravelRequestCreate:
+      type: object
+      required: [destinationCity, cityTier, startDate, endDate, grade]
+      properties:
+        applicantId: { type: string }
+        applicantName: { type: string }
+        department: { type: string }
+        costCenter: { type: string }
+        destinationCity: { type: string }
+        cityTier: { type: string, enum: [T1, T2, T3], default: T1 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        purpose: { type: string }
+        grade: { type: string }
+        estimatedAmount: { type: number, description: 不传则按差旅标准测算 }
+        currency: { type: string, default: CNY }
+    TravelRequestUpdate:
+      type: object
+      properties:
+        department: { type: string }
+        costCenter: { type: string }
+        destinationCity: { type: string }
+        cityTier: { type: string, enum: [T1, T2, T3] }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        purpose: { type: string }
+        grade: { type: string }
+        estimatedAmount: { type: number }
+        currency: { type: string }
+    TravelBooking:
+      type: object
+      properties:
+        id: { type: string }
+        bookingNo: { type: string, example: TRB-202612-0001 }
+        requestId: { type: string }
+        requestNo: { type: string }
+        bookingType: { $ref: '#/components/schemas/TravelBookingType' }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        agreementPrice: { type: boolean, description: 是否协议价 }
+        unitPrice: { type: number }
+        quantity: { type: number }
+        amount: { type: number }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/TravelBookingStatus' }
+        externalRef: { type: string, description: 供应商侧订单号（mock） }
+        bookedAt: { type: string, format: date-time }
+        changedAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time }
+        cancelReason: { type: string }
+        changeCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TravelBookingPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TravelBooking' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    TravelBookingCreate:
+      type: object
+      required: [requestId, bookingType]
+      properties:
+        requestId: { type: string }
+        bookingType: { $ref: '#/components/schemas/TravelBookingType' }
+        supplierCode: { type: string, description: 不传时按产品/城市/职级匹配协议价库 }
+        city: { type: string, description: 不传时取出差申请的目的城市 }
+        grade: { type: string }
+        quantity: { type: number, default: 1 }
+    TravelBookingChange:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: { type: number }
+        reason: { type: string }
+    TravelBookingCancel:
+      type: object
+      properties:
+        reason: { type: string }
+    TravelStatementLine:
+      type: object
+      properties:
+        id: { type: string }
+        lineNo: { type: integer }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        bookingCount: { type: integer }
+        amount: { type: number }
+        reconciledAmount: { type: number }
+        status: { type: string, enum: [MATCHED, DIFFERENT] }
+    TravelStatement:
+      type: object
+      properties:
+        id: { type: string }
+        statementNo: { type: string, example: TRS-202612 }
+        periodNo: { type: string, example: '2026-12' }
+        status: { type: string, enum: [DRAFT, CONFIRMED] }
+        bookingCount: { type: integer }
+        totalAmount: { type: number }
+        reconciledAmount: { type: number }
+        currency: { type: string }
+        generatedAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time }
+        confirmedBy: { type: string }
+        confirmedByName: { type: string }
+        remark: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/TravelStatementLine' }
+        pendingClaimCount: { type: integer, description: 已生成的待报销单数 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TravelStatementPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TravelStatement' }
+        total: { type: integer }
+    TravelStatementGenerate:
+      type: object
+      required: [periodNo]
+      properties:
+        periodNo: { type: string, example: '2026-12' }
+        remark: { type: string }
+    TravelExpensePending:
+      type: object
+      properties:
+        id: { type: string }
+        statementId: { type: string }
+        bookingId: { type: string }
+        requestId: { type: string }
+        applicantId: { type: string }
+        applicantName: { type: string }
+        department: { type: string }
+        costCenter: { type: string }
+        category: { type: string, example: TRAVEL_FLIGHT }
+        amount: { type: number }
+        currency: { type: string }
+        status: { type: string, enum: [PENDING, CLAIMED, CANCELLED] }
+        expenseRef: { type: string, description: 费用域回写的报销单号 }
+        createdAt: { type: string, format: date-time }
+    TravelExpensePendingPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TravelExpensePending' }
+        total: { type: integer }
+        totalAmount: { type: number }
+
+    # -------------------------------------------------------------- 资金与银企
+
+    BankAccountType:
+      type: string
+      enum: [BASIC, GENERAL, SPECIAL]
+      description: 基本户/一般户/专户
+    BankAccount:
+      type: object
+      properties:
+        id: { type: string }
+        accountNo: { type: string }
+        accountName: { type: string }
+        bankName: { type: string }
+        bankCode: { type: string }
+        accountType: { $ref: '#/components/schemas/BankAccountType' }
+        currency: { type: string }
+        entityCode: { type: string }
+        openingBalance: { type: number }
+        currentBalance: { type: number }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BankAccountPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BankAccount' }
+        total: { type: integer }
+        totalBalance: { type: number }
+        typeCounts:
+          type: object
+          additionalProperties: { type: integer }
+    BankAccountCreate:
+      type: object
+      required: [accountNo, accountName, bankName]
+      properties:
+        accountNo: { type: string }
+        accountName: { type: string }
+        bankName: { type: string }
+        bankCode: { type: string }
+        accountType: { $ref: '#/components/schemas/BankAccountType' }
+        currency: { type: string, default: CNY }
+        entityCode: { type: string }
+        openingBalance: { type: number, default: 0 }
+    BankAccountUpdate:
+      type: object
+      properties:
+        accountName: { type: string }
+        bankName: { type: string }
+        bankCode: { type: string }
+        accountType: { $ref: '#/components/schemas/BankAccountType' }
+        entityCode: { type: string }
+        currentBalance: { type: number, description: 银行对账单调整后的余额 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    FundPlanPeriodType:
+      type: string
+      enum: [WEEKLY, MONTHLY]
+    FundPlanStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, CLOSED]
+    FundPlanItem:
+      type: object
+      properties:
+        id: { type: string }
+        lineNo: { type: integer }
+        direction: { type: string, enum: [INFLOW, OUTFLOW] }
+        category: { type: string, example: SALES_COLLECTION }
+        expectedDate: { type: string, format: date }
+        amount: { type: number }
+        accountId: { type: string }
+        description: { type: string }
+    FundPlan:
+      type: object
+      properties:
+        id: { type: string }
+        planNo: { type: string, example: FP-2026-W51-01 }
+        name: { type: string }
+        periodType: { $ref: '#/components/schemas/FundPlanPeriodType' }
+        periodNo: { type: string, example: '2026-W51' }
+        entityCode: { type: string }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/FundPlanStatus' }
+        inflowTotal: { type: number }
+        outflowTotal: { type: number }
+        netAmount: { type: number }
+        description: { type: string }
+        createdBy: { type: string }
+        createdByName: { type: string }
+        submittedAt: { type: string, format: date-time }
+        approvedBy: { type: string }
+        approvedByName: { type: string }
+        approvedAt: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FundPlanItem' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FundPlanPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FundPlan' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    FundPlanItemRequest:
+      type: object
+      required: [direction, category, expectedDate, amount]
+      properties:
+        direction: { type: string, enum: [INFLOW, OUTFLOW] }
+        category: { type: string }
+        expectedDate: { type: string, format: date }
+        amount: { type: number, minimum: 0 }
+        accountId: { type: string }
+        description: { type: string }
+    FundPlanCreate:
+      type: object
+      required: [name, periodType, periodNo, items]
+      properties:
+        name: { type: string }
+        periodType: { $ref: '#/components/schemas/FundPlanPeriodType' }
+        periodNo: { type: string, description: 周计划 2026-W51 / 月计划 2026-12 }
+        entityCode: { type: string }
+        currency: { type: string, default: CNY }
+        description: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FundPlanItemRequest' }
+    FundPlanUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FundPlanItemRequest' }
+    PaymentDirection:
+      type: string
+      enum: [PAYMENT, RECEIPT]
+    PaymentInstructionStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, EXECUTED, FAILED, CANCELLED]
+    PaymentInstruction:
+      type: object
+      properties:
+        id: { type: string }
+        instructionNo: { type: string, example: PAY-202612-0001 }
+        planId: { type: string }
+        direction: { $ref: '#/components/schemas/PaymentDirection' }
+        accountId: { type: string }
+        accountNo: { type: string }
+        counterpartName: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+        method: { type: string, enum: [BANK_DIRECT, TRANSFER, CHECK] }
+        status: { $ref: '#/components/schemas/PaymentInstructionStatus' }
+        bankRef: { type: string, description: 银行流水号 }
+        bankMessage: { type: string, description: 银企直联报文（mock 报文原样返回） }
+        failReason: { type: string }
+        executedAt: { type: string, format: date-time }
+        executedBy: { type: string }
+        executedByName: { type: string }
+        createdBy: { type: string }
+        createdByName: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PaymentInstructionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentInstruction' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+        executedTotal: { type: number }
+    PaymentInstructionCreate:
+      type: object
+      required: [direction, accountId, counterpartName, amount]
+      properties:
+        planId: { type: string }
+        direction: { $ref: '#/components/schemas/PaymentDirection' }
+        accountId: { type: string }
+        counterpartName: { type: string }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, default: CNY }
+        method: { type: string, enum: [BANK_DIRECT, TRANSFER, CHECK], default: BANK_DIRECT }
+    PaymentExecuteRequest:
+      type: object
+      properties:
+        method: { type: string, enum: [BANK_DIRECT, TRANSFER, CHECK] }
+    AccountPosition:
+      type: object
+      properties:
+        accountId: { type: string }
+        accountNo: { type: string }
+        accountName: { type: string }
+        bankName: { type: string }
+        currency: { type: string }
+        balance: { type: number }
+        status: { type: string }
+    TreasuryPosition:
+      type: object
+      properties:
+        asOfDate: { type: string, format: date }
+        entityCode: { type: string }
+        currency: { type: string }
+        totalBalance: { type: number }
+        availableBalance: { type: number }
+        plannedInflow: { type: number }
+        plannedOutflow: { type: number }
+        projectedBalance: { type: number }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/AccountPosition' }
+        accountCount: { type: integer }
+    CashPoolMember:
+      type: object
+      properties:
+        id: { type: string }
+        accountId: { type: string }
+        accountNo: { type: string }
+        accountName: { type: string }
+        balance: { type: number }
+    CashPool:
+      type: object
+      properties:
+        id: { type: string }
+        poolNo: { type: string, example: CP-2026-001 }
+        name: { type: string }
+        mainAccountId: { type: string }
+        mainAccountNo: { type: string }
+        thresholdAmount: { type: number, description: 成员账户保留余额 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        mainBalance: { type: number }
+        memberBalance: { type: number }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/CashPoolMember' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CashPoolCreate:
+      type: object
+      required: [name, mainAccountId]
+      properties:
+        name: { type: string }
+        mainAccountId: { type: string }
+        thresholdAmount: { type: number, default: 0 }
+        memberAccountIds:
+          type: array
+          items: { type: string }
+    CashSweep:
+      type: object
+      properties:
+        id: { type: string }
+        poolId: { type: string }
+        fromAccountId: { type: string }
+        toAccountId: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+        status: { type: string, enum: [SUCCESS, FAILED] }
+        sweptAt: { type: string, format: date-time }
+    CashSweepResult:
+      type: object
+      properties:
+        poolId: { type: string }
+        sweptCount: { type: integer }
+        sweptAmount: { type: number }
+        sweeps:
+          type: array
+          items: { $ref: '#/components/schemas/CashSweep' }
+        mainBalance: { type: number }
+    BillDirection:
+      type: string
+      enum: [RECEIVED, ISSUED]
+    BillStatus:
+      type: string
+      enum: [IN_HOUSE, DISCOUNTED, ENDORSED, MATURED, VOID]
+    Bill:
+      type: object
+      properties:
+        id: { type: string }
+        billNo: { type: string }
+        billType: { type: string, enum: [BANK_ACCEPTANCE, COMMERCIAL_ACCEPTANCE, CHECK] }
+        direction: { $ref: '#/components/schemas/BillDirection' }
+        drawer: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+        issueDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/BillStatus' }
+        accountId: { type: string }
+        remark: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BillPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Bill' }
+        total: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+        receivedTotal: { type: number }
+        issuedTotal: { type: number }
+    BillCreate:
+      type: object
+      required: [billNo, billType, direction, drawer, amount, issueDate, dueDate]
+      properties:
+        billNo: { type: string }
+        billType: { type: string, enum: [BANK_ACCEPTANCE, COMMERCIAL_ACCEPTANCE, CHECK] }
+        direction: { $ref: '#/components/schemas/BillDirection' }
+        drawer: { type: string }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, default: CNY }
+        issueDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        accountId: { type: string }
+        remark: { type: string }
+    BillStatusChange:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/BillStatus' }
+        remark: { type: string }
+
+    # -------------------------------------------------------------- 集团合并
+
+    ConsolidationStatementType:
+      type: string
+      enum: [BS, PL, CF]
+      description: BS 资产负债表 / PL 利润表 / CF 现金流量表
+    DisclosureCaliber:
+      type: string
+      enum: [STATUTORY, MANAGEMENT]
+      description: 法定口径 / 管理口径
+    GroupEntity:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: le_demo }
+        name: { type: string }
+        parentCode: { type: string }
+        ownershipPct: { type: number, description: 直接持股比例 }
+        effectivePct: { type: number, description: 穿透后有效持股比例 }
+        consolidationMethod: { type: string, enum: [FULL, EQUITY, NONE] }
+        investmentAmount: { type: number, description: 母公司长期股权投资成本 }
+        consolidated: { type: boolean }
+        currency: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        sortOrder: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    GroupEntityList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/GroupEntity' }
+        total: { type: integer }
+        consolidatedOwnership: { type: number, description: 纳入合并范围的有效持股合计 }
+        fullCount: { type: integer }
+        equityCount: { type: integer }
+    GroupEntityRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        parentCode: { type: string }
+        ownershipPct: { type: number, minimum: 0, maximum: 100, default: 100 }
+        consolidationMethod: { type: string, enum: [FULL, EQUITY, NONE], default: FULL }
+        investmentAmount: { type: number }
+        currency: { type: string, default: CNY }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        sortOrder: { type: integer }
+    EntityFigure:
+      type: object
+      properties:
+        id: { type: string }
+        entityId: { type: string }
+        periodNo: { type: string }
+        statement: { $ref: '#/components/schemas/ConsolidationStatementType' }
+        section: { type: string, enum: [ASSET_CURRENT, ASSET_NONCURRENT, LIABILITY_CURRENT, LIABILITY_NONCURRENT, EQUITY, REVENUE, COST, EXPENSE, OPERATING, INVESTING, FINANCING] }
+        lineCode: { type: string }
+        lineName: { type: string }
+        caliber: { $ref: '#/components/schemas/DisclosureCaliber' }
+        amount: { type: number }
+    EntityFigureRequest:
+      type: object
+      required: [entityId, periodNo, statement, section, lineCode, amount]
+      properties:
+        entityId: { type: string }
+        periodNo: { type: string }
+        statement: { $ref: '#/components/schemas/ConsolidationStatementType' }
+        section: { type: string }
+        lineCode: { type: string }
+        lineName: { type: string }
+        caliber: { $ref: '#/components/schemas/DisclosureCaliber' }
+        amount: { type: number }
+    InternalTransactionStatus:
+      type: string
+      enum: [OPEN, MATCHED, DIFFERENT, ELIMINATED, CANCELLED]
+    InternalTransaction:
+      type: object
+      properties:
+        id: { type: string }
+        periodNo: { type: string }
+        transactionNo: { type: string, example: IT-202611-0001 }
+        fromEntityId: { type: string }
+        fromEntityName: { type: string }
+        toEntityId: { type: string }
+        toEntityName: { type: string }
+        transactionType: { type: string, enum: [GOODS, SERVICE, ASSET, FUND, LOAN] }
+        amount: { type: number }
+        counterpartyAmount: { type: number }
+        difference: { type: number }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/InternalTransactionStatus' }
+        description: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InternalTransactionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InternalTransaction' }
+        total: { type: integer }
+        totalAmount: { type: number }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    InternalTransactionCreate:
+      type: object
+      required: [periodNo, fromEntityId, toEntityId, amount]
+      properties:
+        periodNo: { type: string }
+        transactionNo: { type: string, description: 不传则自动生成 }
+        fromEntityId: { type: string }
+        toEntityId: { type: string }
+        transactionType: { type: string, enum: [GOODS, SERVICE, ASSET, FUND, LOAN], default: GOODS }
+        amount: { type: number, minimum: 0 }
+        counterpartyAmount: { type: number, description: 对手方确认金额，默认为交易金额 }
+        currency: { type: string, default: CNY }
+        revenueAccount: { type: string, default: '6001' }
+        costAccount: { type: string, default: '6401' }
+        receivableAccount: { type: string, default: '1122' }
+        payableAccount: { type: string, default: '2202' }
+        description: { type: string }
+    InternalReconciliation:
+      type: object
+      properties:
+        id: { type: string }
+        periodNo: { type: string }
+        fromEntityId: { type: string }
+        fromEntityName: { type: string }
+        toEntityId: { type: string }
+        toEntityName: { type: string }
+        ourAmount: { type: number }
+        counterpartyAmount: { type: number }
+        difference: { type: number }
+        status: { type: string, enum: [MATCHED, DIFFERENT] }
+        reconciledAt: { type: string, format: date-time }
+    ReconciliationReport:
+      type: object
+      properties:
+        periodNo: { type: string }
+        pairCount: { type: integer }
+        matchedCount: { type: integer }
+        differentCount: { type: integer }
+        totalAmount: { type: number }
+        totalDifference: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InternalReconciliation' }
+    EliminationEntry:
+      type: object
+      properties:
+        id: { type: string }
+        eliminationType: { type: string, enum: [INTERNAL_TRANSACTION, INTERNAL_BALANCE, EQUITY] }
+        lineNo: { type: integer }
+        debitAccount: { type: string }
+        debitAccountName: { type: string }
+        creditAccount: { type: string }
+        creditAccountName: { type: string }
+        amount: { type: number }
+        sourceRef: { type: string, description: 内部交易编号或主体编码 }
+        description: { type: string }
+    ConsolidationStatementLine:
+      type: object
+      properties:
+        statement: { $ref: '#/components/schemas/ConsolidationStatementType' }
+        section: { type: string }
+        lineCode: { type: string }
+        lineName: { type: string }
+        caliber: { $ref: '#/components/schemas/DisclosureCaliber' }
+        entityAmount: { type: number, description: 主体报表数合计 }
+        eliminatedAmount: { type: number, description: 抵消额（带符号） }
+        consolidatedAmount: { type: number, description: 合并数 }
+    ConsolidationStatementSection:
+      type: object
+      properties:
+        section: { type: string }
+        sectionName: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ConsolidationStatementLine' }
+        total: { type: number }
+    ConsolidationStatement:
+      type: object
+      properties:
+        statement: { $ref: '#/components/schemas/ConsolidationStatementType' }
+        statementName: { type: string }
+        caliber: { $ref: '#/components/schemas/DisclosureCaliber' }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/ConsolidationStatementSection' }
+        totalAmount: { type: number, description: BS 为资产总计、PL 为净利润、CF 为现金净增加额 }
+    ConsolidationRun:
+      type: object
+      properties:
+        id: { type: string }
+        runNo: { type: string, example: CR-202611-001 }
+        periodNo: { type: string }
+        calibers:
+          type: array
+          items: { $ref: '#/components/schemas/DisclosureCaliber' }
+        status: { type: string, enum: [RUNNING, COMPLETED, FAILED] }
+        entityCount: { type: integer }
+        eliminationCount: { type: integer }
+        totalAssets: { type: number }
+        totalLiabilities: { type: number }
+        totalEquity: { type: number }
+        totalLiabilitiesAndEquity: { type: number }
+        revenue: { type: number }
+        profit: { type: number }
+        balanced: { type: boolean, description: 资产 = 负债 + 所有者权益 }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        completedBy: { type: string }
+        completedByName: { type: string }
+        remark: { type: string }
+        eliminations:
+          type: array
+          items: { $ref: '#/components/schemas/EliminationEntry' }
+        statements:
+          type: array
+          items: { $ref: '#/components/schemas/ConsolidationStatement' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ConsolidationRunPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ConsolidationRun' }
+        total: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    ConsolidationRunRequest:
+      type: object
+      required: [periodNo]
+      properties:
+        periodNo: { type: string, example: '2026-11' }
+        calibers:
+          type: array
+          items: { $ref: '#/components/schemas/DisclosureCaliber' }
+          description: 默认同时输出 STATUTORY 与 MANAGEMENT
+        remark: { type: string }
+
   x-events:
     consumed:
       - topic: fl.expense.report.approved
@@ -4027,3 +6492,9 @@ components:
         description: 预算执行预警（WARNING 达阈值 / EXCEEDED 超支）；同一预算项同一期间同一等级只投递一次
       - topic: fl.fin.tax.filed.v1
         description: 税务申报完成（含附加税与企业所得税预缴计提凭证）；重复申报返回 409 不重复投递
+      - topic: fl.fin.travel.approved.v1
+        description: 出差申请审批通过；Outbox 事务性投递，重复审批返回 409 不重复投递
+      - topic: fl.fin.treasury.payment.executed.v1
+        description: 收付款指令经银企直联执行成功（含银行流水号与 mock 报文）；失败或重复执行不投递
+      - topic: fl.fin.consolidation.completed.v1
+        description: 集团合并批次完成（含抵消笔数与法定口径合并汇总数）；每批次投递一次
