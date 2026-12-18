@@ -20,6 +20,9 @@ final class FinTopics {
     static final String AR_RECEIPT_REGISTERED = "fl.fin.ar.receipt.registered.v1";
     static final String AP_INVOICE_REGISTERED = "fl.fin.ap.invoice.registered.v1";
     static final String AP_PAYMENT_COMPLETED = "fl.fin.ap.payment.completed.v1";
+    static final String BUDGET_APPROVED = "fl.fin.budget.approved.v1";
+    static final String BUDGET_ALERT = "fl.fin.budget.alert.v1";
+    static final String TAX_FILED = "fl.fin.tax.filed.v1";
 
     private FinTopics() {
     }

@@ -44,4 +44,22 @@ class RlsPolicyMigrationTest {
         }
         assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
     }
+
+    @Test
+    void postgresMigrationEnablesRowLevelSecurityForBudgetAndTaxTables() throws Exception {
+        String sql;
+        try (var stream = getClass().getResourceAsStream(
+                "/db/postgresql/V102__rls_budget_tax.sql")) {
+            sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        for (String table : new String[]{"fin_budget", "fin_budget_item",
+                "fin_budget_execution", "fin_budget_alert", "fin_tax_rate", "fin_tax_invoice",
+                "fin_tax_verification", "fin_tax_summary", "fin_tax_payment", "fin_tax_ledger"}) {
+            assertTrue(sql.contains("ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ON " + table), table);
+        }
+        assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
+    }
 }
