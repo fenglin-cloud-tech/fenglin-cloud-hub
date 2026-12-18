@@ -8,7 +8,9 @@ const props = defineProps({
   mock: { type: Boolean, default: true },
   persona: { type: String, default: 'chief' },
   showPersona: { type: Boolean, default: false },
-  viewLabel: { type: String, default: '' }
+  viewLabel: { type: String, default: '' },
+  title: { type: String, default: '财务会计' },
+  subtitle: { type: String, default: '会计科目 · 凭证处理 · 期间关账 · 法定报表' }
 })
 
 const emit = defineEmits(['toggle-mock', 'persona-change'])
@@ -21,8 +23,8 @@ const personaOptions = computed(() => PERSONAS)
     <div class="fin-brand">
       <span class="fin-logo" aria-hidden="true">丰麟云财务</span>
       <div class="fin-brand-text">
-        <h2>财务会计</h2>
-        <p>会计科目 · 凭证处理 · 期间关账 · 法定报表</p>
+        <h2>{{ title }}</h2>
+        <p>{{ subtitle }}</p>
       </div>
     </div>
     <div class="fin-top-right">

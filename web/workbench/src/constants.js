@@ -96,6 +96,16 @@ const APP_MANIFEST_OVERRIDES = {
     description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
     entryPath: '/apps/fin'
   },
+  'fl-fin-ar': {
+    name: '丰麟云财务·应收与收入',
+    description: '客户主数据、销售发票、收款核销、账龄分析、信用额度与催收提醒',
+    entryPath: '/apps/fin?tab=ar'
+  },
+  'fl-fin-ap': {
+    name: '丰麟云财务·应付与结算',
+    description: '供应商主数据、采购发票、付款核销、账龄分析、预付款与结算',
+    entryPath: '/apps/fin?tab=ap'
+  },
   // 资产域占位由前端接管为可启动的固定资产微应用：后端清单仍为 PLANNED / 未订阅时也允许进入
   'fl-asset': {
     name: '丰麟云资产·固定资产',
@@ -165,6 +175,29 @@ const HCM_PERF_ENTRY = {
   entryPath: '/apps/hcm?tab=performance'
 }
 
+export const FIN_AR_APP_ID = 'fl-fin-ar'
+export const FIN_AP_APP_ID = 'fl-fin-ap'
+
+const FIN_AR_ENTRY = {
+  appId: FIN_AR_APP_ID,
+  name: '丰麟云财务·应收与收入',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '客户主数据、销售发票、收款核销、账龄分析、信用额度与催收提醒',
+  initial: '应',
+  entryPath: '/apps/fin?tab=ar'
+}
+
+const FIN_AP_ENTRY = {
+  appId: FIN_AP_APP_ID,
+  name: '丰麟云财务·应付与结算',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '供应商主数据、采购发票、付款核销、账龄分析、预付款与结算',
+  initial: '付',
+  entryPath: '/apps/fin?tab=ap'
+}
+
 export function normalizeAppManifest(app) {
   if (!app) {
     return app
@@ -173,8 +206,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期、薪酬与个税、协同办公为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -187,24 +220,31 @@ export function normalizeAppManifest(app) {
   }
 }
 
-// 已订阅清单展开：组织人事之后并列插入考勤、招聘、绩效入口
+// 已订阅清单展开：组织人事之后并列插入考勤、招聘、绩效入口；财务会计之后并列插入应收、应付入口
 export function expandAppEntries(apps = []) {
   const result = []
   const list = Array.isArray(apps) ? apps : []
   const existing = new Set(list.map(app => app?.appId))
   list.forEach(app => {
     result.push(app)
-    if (app?.appId !== 'fl-hcm' || app.subscription !== 'SUBSCRIBED') {
-      return
+    if (app?.appId === 'fl-hcm' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(HCM_ATTENDANCE_APP_ID)) {
+        result.push({ ...app, ...HCM_ATTENDANCE_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(HCM_RECRUIT_APP_ID)) {
+        result.push({ ...app, ...HCM_RECRUIT_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(HCM_PERF_APP_ID)) {
+        result.push({ ...app, ...HCM_PERF_ENTRY, lastUsedAt: '' })
+      }
     }
-    if (!existing.has(HCM_ATTENDANCE_APP_ID)) {
-      result.push({ ...app, ...HCM_ATTENDANCE_ENTRY, lastUsedAt: '' })
-    }
-    if (!existing.has(HCM_RECRUIT_APP_ID)) {
-      result.push({ ...app, ...HCM_RECRUIT_ENTRY, lastUsedAt: '' })
-    }
-    if (!existing.has(HCM_PERF_APP_ID)) {
-      result.push({ ...app, ...HCM_PERF_ENTRY, lastUsedAt: '' })
+    if (app?.appId === 'fl-fin' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(FIN_AR_APP_ID)) {
+        result.push({ ...app, ...FIN_AR_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_AP_APP_ID)) {
+        result.push({ ...app, ...FIN_AP_ENTRY, lastUsedAt: '' })
+      }
     }
   })
   return result

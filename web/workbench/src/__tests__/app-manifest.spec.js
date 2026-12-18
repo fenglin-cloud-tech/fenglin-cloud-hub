@@ -113,4 +113,58 @@ describe('工作台应用清单接管', () => {
     expect(apps.filter(item => item.appId === 'fl-hcm-recruit')).toHaveLength(1)
     expect(apps.filter(item => item.appId === 'fl-hcm-perf')).toHaveLength(1)
   })
+
+  it('应收应付占位也接管为可启动入口', () => {
+    const ar = normalizeAppManifest({
+      appId: 'fl-fin-ar',
+      name: '丰麟云财务·应收与收入',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    const ap = normalizeAppManifest({
+      appId: 'fl-fin-ap',
+      name: '丰麟云财务·应付与结算',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(ar.entryPath).toBe('/apps/fin?tab=ar')
+    expect(ar.availability).toBe('READY')
+    expect(ap.entryPath).toBe('/apps/fin?tab=ap')
+    expect(ap.availability).toBe('READY')
+  })
+
+  it('应收与应付入口在财务会计之后展开并指向对应页签', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-fin', name: '丰麟云财务·财务会计', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-fin',
+      'fl-fin-ar',
+      'fl-fin-ap',
+      'fl-asset'
+    ])
+    expect(apps[1].entryPath).toBe('/apps/fin?tab=ar')
+    expect(apps[1].name).toBe('丰麟云财务·应收与收入')
+    expect(apps[2].entryPath).toBe('/apps/fin?tab=ap')
+    expect(apps[2].name).toBe('丰麟云财务·应付与结算')
+  })
+
+  it('应收应付入口不重复展开已存在的清单项', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-fin', name: '丰麟云财务·财务会计', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-fin-ar', name: '丰麟云财务·应收与收入', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.filter(item => item.appId === 'fl-fin-ar')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-fin-ap')).toHaveLength(1)
+  })
+
+  it('未订阅的财务会计不展开应收应付入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-fin', name: '丰麟云财务·财务会计', subscription: 'NOT_SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual(['fl-fin'])
+  })
 })

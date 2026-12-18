@@ -1,14 +1,31 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { session } from '../store'
 import { USING_MOCK } from '../api'
 
 const router = useRouter()
+const route = useRoute()
 const container = ref(null)
 const error = ref('')
 const loading = ref(true)
 let moduleRef = null
+
+const currentTab = computed(() => (['ar', 'ap'].includes(route.query.tab) ? route.query.tab : ''))
+const pageTitle = computed(() => {
+  if (currentTab.value === 'ar') return '丰麟云财务·应收与收入'
+  if (currentTab.value === 'ap') return '丰麟云财务·应付与结算'
+  return '丰麟云财务·财务会计'
+})
+const pageSub = computed(() => {
+  if (currentTab.value === 'ar') {
+    return '客户主数据、销售发票、收款核销、账龄分析、信用额度与催收提醒，共用统一登录态与权限点。'
+  }
+  if (currentTab.value === 'ap') {
+    return '供应商主数据、采购发票、付款核销、账龄分析、预付款与结算，共用统一登录态与权限点。'
+  }
+  return '独立构建、独立部署的财务会计微应用，由工作台按应用清单装载；科目、凭证、期间与报表共用同一登录态、租户上下文与权限点，制单/审核/记账三权分离。'
+})
 
 const devModuleUrl = 'http://localhost:5177/src/micro.js'
 const moduleUrl =
@@ -31,7 +48,8 @@ onMounted(async () => {
       userName: session.user?.displayName || '',
       permissions: session.permissions,
       roles: session.roles,
-      mock: USING_MOCK
+      mock: USING_MOCK,
+      initialTab: currentTab.value
     })
   } catch (e) {
     error.value = `财务会计应用加载失败：${e.message}。请确认财务应用已在 5177 端口启动。`
@@ -62,10 +80,9 @@ onBeforeUnmount(() => {
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>丰麟云财务·财务会计</h1>
+          <h1>{{ pageTitle }}</h1>
           <p class="muted fin-app-sub" style="margin-top: 8px;">
-            独立构建、独立部署的财务会计微应用，由工作台按应用清单装载；科目、凭证、期间与报表共用同一登录态、
-            租户上下文与权限点，制单/审核/记账三权分离。
+            {{ pageSub }}
           </p>
         </div>
         <span class="pill">微前端 · ESM 装载</span>

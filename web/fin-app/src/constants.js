@@ -8,7 +8,15 @@ export const FIN_PERMISSIONS = {
   VOUCHER_REVIEW: 'fin:voucher:review',
   VOUCHER_POST: 'fin:voucher:post',
   PERIOD_CLOSE: 'fin:period:close',
-  REPORT_READ: 'fin:report:read'
+  REPORT_READ: 'fin:report:read',
+  AR_READ: 'fin:ar:read',
+  AR_WRITE: 'fin:ar:write',
+  AR_ISSUE: 'fin:ar:issue',
+  AR_RECEIPT: 'fin:ar:receipt',
+  AP_READ: 'fin:ap:read',
+  AP_WRITE: 'fin:ap:write',
+  AP_REGISTER: 'fin:ap:register',
+  AP_PAYMENT: 'fin:ap:payment'
 }
 
 export const ACCOUNT_CATEGORIES = [
@@ -71,11 +79,19 @@ export const PERIOD_STATUS_META = PERIOD_STATUSES.reduce((acc, item) => {
 }, {})
 
 export const TABS = [
-  { key: 'accounts', label: '科目表' },
-  { key: 'vouchers', label: '凭证' },
-  { key: 'periods', label: '期间管理' },
-  { key: 'reports', label: '财务报表' }
+  { key: 'accounts', label: '科目表', permission: 'fin:read' },
+  { key: 'vouchers', label: '凭证', permission: 'fin:read' },
+  { key: 'ar', label: '应收与收入', permission: 'fin:ar:read' },
+  { key: 'ap', label: '应付与结算', permission: 'fin:ap:read' },
+  { key: 'periods', label: '期间管理', permission: 'fin:read' },
+  { key: 'reports', label: '财务报表', permission: 'fin:report:read' }
 ]
+
+export const TAB_PERMISSION_LABELS = {
+  'fin:ar:read': '查看应收与收入',
+  'fin:ap:read': '查看应付与结算',
+  'fin:report:read': '查看财务报表'
+}
 
 export const REPORT_TABS = [
   { key: 'balance-sheet', label: '资产负债表' },
@@ -100,7 +116,15 @@ export const PERSONAS = [
       'fin:voucher:review',
       'fin:voucher:post',
       'fin:period:close',
-      'fin:report:read'
+      'fin:report:read',
+      'fin:ar:read',
+      'fin:ar:write',
+      'fin:ar:issue',
+      'fin:ar:receipt',
+      'fin:ap:read',
+      'fin:ap:write',
+      'fin:ap:register',
+      'fin:ap:payment'
     ],
     note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证'
   },
@@ -108,15 +132,26 @@ export const PERSONAS = [
     key: 'maker',
     label: '制单会计',
     roles: ['FIN_ACCOUNTANT'],
-    permissions: ['fin:read', 'fin:account:write', 'fin:voucher:write', 'fin:report:read'],
-    note: '可维护科目、制单与查看报表，无审核、记账与关账权限'
+    permissions: [
+      'fin:read',
+      'fin:account:write',
+      'fin:voucher:write',
+      'fin:report:read',
+      'fin:ar:read',
+      'fin:ar:write',
+      'fin:ar:issue',
+      'fin:ap:read',
+      'fin:ap:write',
+      'fin:ap:register'
+    ],
+    note: '可维护科目、制单、开票与发票登记，无收款/付款核销权限'
   },
   {
     key: 'reviewer',
     label: '审核会计',
     roles: ['FIN_REVIEWER'],
-    permissions: ['fin:read', 'fin:voucher:review', 'fin:report:read'],
-    note: '仅审核待审核凭证，不可制单或记账'
+    permissions: ['fin:read', 'fin:voucher:review', 'fin:report:read', 'fin:ar:read', 'fin:ap:read'],
+    note: '仅审核待审核凭证并查看往来，不可制单、开票或收付款'
   },
   {
     key: 'readonly',
