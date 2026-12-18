@@ -22,6 +22,7 @@ SCM_HEALTH = os.environ.get('FL_SCM_HEALTH_URL', 'http://localhost:8094')
 PM_HEALTH = os.environ.get('FL_PM_HEALTH_URL', 'http://localhost:8096')
 BI_HEALTH = os.environ.get('FL_BI_HEALTH_URL', 'http://localhost:8097')
 MOM_HEALTH = os.environ.get('FL_MOM_HEALTH_URL', 'http://localhost:8098')
+AI_HEALTH = os.environ.get('FL_AI_HEALTH_URL', 'http://localhost:8099')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -93,6 +94,7 @@ def main():
     health_urls.append(PM_HEALTH)
     health_urls.append(BI_HEALTH)
     health_urls.append(MOM_HEALTH)
+    health_urls.append(AI_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -139,7 +141,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 50
+          and summary.get('subscribedAppCount') == 54
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -181,10 +183,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 50 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 50
+    check('应用清单 54 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 54
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 52,
+          and len(apps.get('items', [])) == 56,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -2050,6 +2052,158 @@ def main():
     rows = payload.get('data', {}).get('rows', [])
     check('查询构建聚合可用', status == 200 and rows
           and float(payload['data']['totals']['revenue_sum']) > 0, f'status={status}')
+
+    print('== 智能域四单元（真实 /api/ai/**） ==')
+    ai_units = {
+        'fl-ai': ('智能预测', '/apps/ai?tab=forecast'),
+        'fl-ai-risk': ('风险预警', '/apps/ai?tab=risk'),
+        'fl-ai-audit': ('智能审单', '/apps/ai?tab=audit'),
+        'fl-ai-assistant': ('智能问答', '/apps/ai?tab=assistant')
+    }
+    for app_id, (label, path) in ai_units.items():
+        app = apps.get(app_id, {})
+        status, payload = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
+                               tenant_token)
+        check(f'{label} 可启动', app.get('availability') == 'READY'
+              and app.get('entryPath') == path and status == 200
+              and payload.get('data', {}).get('entryPath') == path,
+              f'app={app} launch_status={status}')
+
+    status, payload = call('GET', f'{USER}/api/ai/forecast/models?targetType=SALES',
+                           manager_token)
+    models = payload.get('data', [])
+    check('预测模型配置 2 个基线', status == 200 and len(models) == 2
+          and {m['code'] for m in models} == {'fcst_sales_ma', 'fcst_sales_lr'},
+          f'status={status} models={models}')
+
+    status, payload = call('POST', f'{USER}/api/ai/forecast/runs', manager_token, {
+        'targetType': 'SALES', 'subjectType': 'REGION', 'subjectId': 'rg_east',
+        'modelCode': 'fcst_sales_lr', 'horizon': 3
+    })
+    forecast_run = payload.get('data', {}).get('run', {})
+    forecast_points = payload.get('data', {}).get('points', [])
+    forecast_backtest = payload.get('data', {}).get('backtest', [])
+    check('销售预测执行与置信区间', status == 200
+          and forecast_run.get('status') == 'SUCCEEDED'
+          and len(forecast_points) == 3
+          and len(forecast_backtest) == 3
+          and forecast_points[0].get('lowerBound') < forecast_points[0].get('forecastValue')
+          < forecast_points[0].get('upperBound'),
+          f'status={status} body={payload}')
+
+    status, payload = call(
+        'GET', f'{USER}/api/ai/forecast/runs/{forecast_run.get("id")}/accuracy',
+        manager_token)
+    accuracy = payload.get('data', {})
+    check('回测准确率（MAPE / 偏差率 / 准确率）', status == 200
+          and accuracy.get('mape') is not None
+          and accuracy.get('accuracyRate') == round(100 - accuracy.get('mape'), 4)
+          and len(accuracy.get('samples', [])) == 3,
+          f'status={status} body={payload}')
+
+    status, payload = call(
+        'POST', f'{USER}/api/ai/forecast/runs/{forecast_run.get("id")}/rerun',
+        manager_token)
+    rerun = payload.get('data', {}).get('run', {})
+    check('手动重算生成新批次', status == 200 and rerun.get('triggeredBy') == 'RERUN'
+          and rerun.get('sourceRunId') == forecast_run.get('id'),
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/ai/risk/churn', manager_token)
+    churn = payload.get('data', [])
+    levels = {item.get('level') for item in churn}
+    check('客户流失分层与特征贡献', status == 200 and len(churn) == 4
+          and {'HIGH', 'MEDIUM', 'LOW'} <= levels
+          and all(item.get('features') for item in churn),
+          f'status={status} churn={churn}')
+
+    status, payload = call('POST', f'{USER}/api/ai/risk/churn/evaluate', manager_token, {})
+    evaluation = payload.get('data', {})
+    check('流失评分重算与分层统计', status == 200 and evaluation.get('total') == 4
+          and evaluation.get('high', 0) >= 1,
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/ai/risk/anomalies', manager_token)
+    anomalies = payload.get('data', [])
+    check('经营异常离群点', status == 200 and len(anomalies) == 4
+          and any(item.get('severity') == 'HIGH' for item in anomalies)
+          and any(item.get('deviationRate', 0) > 0 for item in anomalies),
+          f'status={status} anomalies={anomalies}')
+
+    status, payload = call('POST', f'{USER}/api/ai/risk/anomalies/detect', manager_token,
+                           {'seriesType': 'REVENUE'})
+    detection = payload.get('data', {})
+    check('异常检测按序列重算', status == 200 and detection.get('detected', 0) >= 1
+          and detection.get('items'),
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/ai/risk/alerts?status=OPEN', manager_token)
+    open_alerts = payload.get('data', [])
+    check('风险预警列表（待确认）', status == 200 and open_alerts,
+          f'status={status} alerts={open_alerts}')
+    alert_id = open_alerts[0].get('id')
+    status, payload = call('POST', f'{USER}/api/ai/risk/alerts/{alert_id}/ack',
+                           manager_token)
+    check('预警确认', status == 200
+          and payload.get('data', {}).get('status') == 'ACKNOWLEDGED',
+          f'status={status} body={payload}')
+    status, _ = call('POST', f'{USER}/api/ai/risk/alerts/{alert_id}/ack', manager_token)
+    check('重复确认返回 409', status == 409, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/ai/audit/cases?status=PENDING', manager_token)
+    audit_cases = payload.get('data', {}).get('items', [])
+    check('待审批次队列', status == 200 and payload.get('data', {}).get('total') == 4
+          and audit_cases, f'status={status} body={payload}')
+
+    case_id = next(item['id'] for item in audit_cases
+                   if item.get('caseNo') == 'AIC202612150001')
+    status, payload = call('GET', f'{USER}/api/ai/audit/cases/{case_id}', manager_token)
+    detail = payload.get('data', {})
+    check('审单建议与命中规则', status == 200
+          and detail.get('reviewCase', {}).get('status') == 'PENDING'
+          and detail.get('reviewCase', {}).get('riskLevel') == 'HIGH'
+          and len(detail.get('findings', [])) >= 2,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/ai/audit/cases/{case_id}/review',
+                           manager_token, {'decision': 'CONFIRM', 'comment': '补充附件后确认'})
+    reviewed = payload.get('data', {}).get('reviewCase', {})
+    check('人工确认审单结论并留痕', status == 200 and reviewed.get('status') == 'CONFIRMED'
+          and reviewed.get('reviewerName') and reviewed.get('reviewedAt'),
+          f'status={status} body={payload}')
+    status, _ = call('POST', f'{USER}/api/ai/audit/cases/{case_id}/review', manager_token,
+                     {'decision': 'CONFIRM'})
+    check('重复确认返回 409', status == 409, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/ai/assistant/catalog', manager_token)
+    catalog = payload.get('data', [])
+    check('问答口径目录（指标 + AI 口径）', status == 200 and len(catalog) == 7
+          and any(item.get('sourceType') == 'BI_METRIC' for item in catalog),
+          f'status={status} catalog={catalog}')
+
+    status, payload = call('POST', f'{USER}/api/ai/assistant/questions', manager_token,
+                           {'question': '华东区域下一季度销售预测是多少？'})
+    answer = payload.get('data', {})
+    check('问答答案带来源与口径引用', status == 200 and answer.get('status') == 'ANSWERED'
+          and answer.get('sources') and answer.get('calibers')
+          and answer.get('confidence', 0) > 0,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/ai/assistant/questions', manager_token,
+                           {'question': '昨天火星基地的收入是多少？'})
+    no_data = payload.get('data', {})
+    check('未知主体返回 NO_DATA 且不编造数值', status == 200
+          and no_data.get('status') == 'NO_DATA'
+          and not no_data.get('sources') and not no_data.get('calibers')
+          and no_data.get('confidence') == 0,
+          f'status={status} body={payload}')
+
+    ai_second = switch_tenant(login('tenantadmin2', 'User@12345'), 'tnt_second')
+    status, payload = call('GET', f'{USER}/api/ai/risk/churn', ai_second['token'])
+    second_ids = {item.get('customerId') for item in payload.get('data', [])}
+    check('跨租户流失评分隔离', status == 200
+          and 'cus_demo_001' not in second_ids and 'cus_second_001' in second_ids,
+          f'status={status} ids={sorted(second_ids)}')
 
     print('== 管理端与用户端分离 ==')
     status, _ = call('GET', f'{USER}/api/admin/tenants', zhangsan['token'])

@@ -613,7 +613,8 @@ describe('工作台应用清单接管', () => {
       'fl-ai-risk',
       'fl-ai-audit',
       'fl-ai-assistant',
-      'fl-asset'
+      'fl-asset',
+      'fl-asset-facility'
     ])
     expect(apps[1].name).toBe('丰麟云智能·风险预警')
     expect(apps[1].entryPath).toBe('/apps/ai?tab=risk')

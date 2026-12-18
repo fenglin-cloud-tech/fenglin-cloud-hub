@@ -133,7 +133,7 @@ describe('制造域 mock 传输层', () => {
         safetyStockMode: 'MATERIAL'
       }
     })
-    expect(run.runNo).toContain('MRP-20261218')
+    expect(run.runNo).toMatch(/^MRP-\d{8}-\d{2}$/)
     expect(run.results.every(item => item.onHand === 0)).toBe(true)
     expect(run.results.filter(item => item.plannedOrderQty > 0)
       .every(item => item.plannedOrderQty % 500 === 0)).toBe(true)
