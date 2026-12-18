@@ -85,12 +85,32 @@ describe('工作台应用清单接管', () => {
     expect(app.entryPath).toBeUndefined()
   })
 
-  it('考勤入口继续在组织人事之后展开', () => {
+  it('考勤、招聘与绩效入口继续在组织人事之后展开', () => {
     const apps = expandAppEntries([
       { appId: 'fl-hcm', name: '丰麟云人力·组织人事', subscription: 'SUBSCRIBED' },
       { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' }
     ])
-    expect(apps.map(item => item.appId)).toEqual(['fl-hcm', 'fl-hcm-att', 'fl-asset'])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-hcm',
+      'fl-hcm-att',
+      'fl-hcm-recruit',
+      'fl-hcm-perf',
+      'fl-asset'
+    ])
     expect(apps[1].entryPath).toBe('/apps/hcm?tab=attendance')
+    expect(apps[2].entryPath).toBe('/apps/hcm?tab=recruit')
+    expect(apps[2].name).toBe('丰麟云人力·招聘与人才')
+    expect(apps[3].entryPath).toBe('/apps/hcm?tab=performance')
+    expect(apps[3].name).toBe('丰麟云人力·绩效与目标')
+  })
+
+  it('招聘与绩效入口不重复展开已存在的清单项', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-hcm', name: '丰麟云人力·组织人事', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-hcm-recruit', name: '丰麟云人力·招聘与人才', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-hcm-perf', name: '丰麟云人力·绩效与目标', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.filter(item => item.appId === 'fl-hcm-recruit')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-hcm-perf')).toHaveLength(1)
   })
 })

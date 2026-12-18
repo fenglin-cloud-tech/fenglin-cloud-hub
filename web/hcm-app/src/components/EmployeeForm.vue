@@ -17,6 +17,7 @@ const props = defineProps({
   departments: { type: Array, default: () => [] },
   positions: { type: Array, default: () => [] },
   options: { type: Object, default: () => ({}) },
+  prefill: { type: Object, default: null },
   submitHandler: { type: Function, required: true }
 })
 
@@ -63,6 +64,15 @@ if (props.mode === 'transfer') {
 }
 if (props.mode === 'offboard') {
   values.leaveDate = today
+}
+// 招聘转员工：带入候选人姓名、联系方式与应聘部门/岗位，工号与入职日期仍由 HR 确认
+if (props.mode === 'onboard' && props.prefill) {
+  ;['name', 'gender', 'phone', 'email', 'departmentId', 'positionId', 'employmentType', 'workLocation']
+    .forEach(key => {
+      if (props.prefill[key]) {
+        values[key] = props.prefill[key]
+      }
+    })
 }
 
 const step = ref('edit')

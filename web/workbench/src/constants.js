@@ -81,6 +81,16 @@ const APP_MANIFEST_OVERRIDES = {
     description: '打卡、我的考勤、请假加班、异常申诉、团队出勤与排班月结',
     entryPath: '/apps/hcm?tab=attendance'
   },
+  'fl-hcm-recruit': {
+    name: '丰麟云人力·招聘与人才',
+    description: '招聘需求、候选人管道、面试安排与反馈、Offer 审批与转员工',
+    entryPath: '/apps/hcm?tab=recruit'
+  },
+  'fl-hcm-perf': {
+    name: '丰麟云人力·绩效与目标',
+    description: '绩效周期、目标与 OKR、自评/上级评/互评、校准与结果发布',
+    entryPath: '/apps/hcm?tab=performance'
+  },
   'fl-fin': {
     name: '丰麟云财务·财务会计',
     description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
@@ -120,8 +130,10 @@ const APP_MANIFEST_OVERRIDES = {
   }
 }
 
-// 考勤与排班复用人力微应用，作为与「组织人事」并列的独立入口
+// 考勤与排班、招聘与人才、绩效与目标复用人力微应用，作为并列独立入口
 export const HCM_ATTENDANCE_APP_ID = 'fl-hcm-att'
+export const HCM_RECRUIT_APP_ID = 'fl-hcm-recruit'
+export const HCM_PERF_APP_ID = 'fl-hcm-perf'
 
 const HCM_ATTENDANCE_ENTRY = {
   appId: HCM_ATTENDANCE_APP_ID,
@@ -131,6 +143,26 @@ const HCM_ATTENDANCE_ENTRY = {
   description: '打卡、我的考勤、请假加班、异常申诉、团队出勤与排班月结',
   initial: '考',
   entryPath: '/apps/hcm?tab=attendance'
+}
+
+const HCM_RECRUIT_ENTRY = {
+  appId: HCM_RECRUIT_APP_ID,
+  name: '丰麟云人力·招聘与人才',
+  brand: '丰麟云人力',
+  domain: 'HCM',
+  description: '招聘需求、候选人管道、面试安排与反馈、Offer 审批与转员工',
+  initial: '招',
+  entryPath: '/apps/hcm?tab=recruit'
+}
+
+const HCM_PERF_ENTRY = {
+  appId: HCM_PERF_APP_ID,
+  name: '丰麟云人力·绩效与目标',
+  brand: '丰麟云人力',
+  domain: 'HCM',
+  description: '绩效周期、目标与 OKR、自评/上级评/互评、校准与结果发布',
+  initial: '绩',
+  entryPath: '/apps/hcm?tab=performance'
 }
 
 export function normalizeAppManifest(app) {
@@ -155,20 +187,24 @@ export function normalizeAppManifest(app) {
   }
 }
 
-// 已订阅清单展开：组织人事之后并列插入考勤与排班入口
+// 已订阅清单展开：组织人事之后并列插入考勤、招聘、绩效入口
 export function expandAppEntries(apps = []) {
   const result = []
   const list = Array.isArray(apps) ? apps : []
   const existing = new Set(list.map(app => app?.appId))
   list.forEach(app => {
     result.push(app)
-    if (app?.appId === 'fl-hcm' && app.subscription === 'SUBSCRIBED'
-      && !existing.has(HCM_ATTENDANCE_APP_ID)) {
-      result.push({
-        ...app,
-        ...HCM_ATTENDANCE_ENTRY,
-        lastUsedAt: ''
-      })
+    if (app?.appId !== 'fl-hcm' || app.subscription !== 'SUBSCRIBED') {
+      return
+    }
+    if (!existing.has(HCM_ATTENDANCE_APP_ID)) {
+      result.push({ ...app, ...HCM_ATTENDANCE_ENTRY, lastUsedAt: '' })
+    }
+    if (!existing.has(HCM_RECRUIT_APP_ID)) {
+      result.push({ ...app, ...HCM_RECRUIT_ENTRY, lastUsedAt: '' })
+    }
+    if (!existing.has(HCM_PERF_APP_ID)) {
+      result.push({ ...app, ...HCM_PERF_ENTRY, lastUsedAt: '' })
     }
   })
   return result

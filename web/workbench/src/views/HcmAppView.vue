@@ -11,13 +11,24 @@ const error = ref('')
 const loading = ref(true)
 let moduleRef = null
 
-const isAttendance = computed(() => route.query.tab === 'attendance')
-const pageTitle = computed(() => (isAttendance.value ? '丰麟云人力·考勤与排班' : '丰麟云人力·组织人事'))
-const pageDesc = computed(() =>
-  isAttendance.value
-    ? '打卡、我的考勤、请假加班与异常申诉，经理团队出勤与 HR 班次排班、月度汇总与月结复用同一登录态与租户上下文。'
-    : '独立构建、独立部署的人力资源微应用，由工作台按应用清单装载；组织架构、编制、员工全生命周期与通讯录共用同一登录态与租户上下文。'
-)
+const moduleKey = computed(() => {
+  if (route.query.tab === 'attendance') return 'attendance'
+  if (route.query.tab === 'recruit') return 'recruit'
+  if (route.query.tab === 'performance') return 'performance'
+  return 'org'
+})
+const pageTitle = computed(() => ({
+  attendance: '丰麟云人力·考勤与排班',
+  recruit: '丰麟云人力·招聘与人才',
+  performance: '丰麟云人力·绩效与目标',
+  org: '丰麟云人力·组织人事'
+}[moduleKey.value]))
+const pageDesc = computed(() => ({
+  attendance: '打卡、我的考勤、请假加班与异常申诉，经理团队出勤与 HR 班次排班、月度汇总与月结复用同一登录态与租户上下文。',
+  recruit: '招聘需求、候选人管道、面试安排与反馈、Offer 审批与转员工，与组织人事共用员工主数据与租户权限。',
+  performance: '绩效周期、目标与 OKR、自评/上级评/互评、校准与结果发布，按角色数据范围展示团队或个人视图。',
+  org: '独立构建、独立部署的人力资源微应用，由工作台按应用清单装载；组织架构、编制、员工全生命周期与通讯录共用同一登录态与租户上下文。'
+}[moduleKey.value]))
 
 const devModuleUrl = 'http://localhost:5176/src/micro.js'
 const moduleUrl =
@@ -77,7 +88,7 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <header class="topbar">
-      <div class="brand">丰麟云枢 · {{ isAttendance ? '考勤与排班' : '组织人事' }}</div>
+      <div class="brand">丰麟云枢 · {{ pageTitle.replace('丰麟云人力·', '') }}</div>
       <div class="who">
         <span v-if="USING_MOCK" class="mock-tag">演示数据</span>
         <span class="tenant">{{ session.tenantName }}</span>
