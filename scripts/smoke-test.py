@@ -139,7 +139,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 48
+          and summary.get('subscribedAppCount') == 50
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -181,10 +181,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 48 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 48
+    check('应用清单 50 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 50
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 50,
+          and len(apps.get('items', [])) == 52,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -286,6 +286,24 @@ def main():
           perf_app.get('availability') == 'READY'
           and perf_app.get('entryPath') == '/apps/hcm?tab=performance',
           str(perf_app))
+    training_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-hcm-training'), {})
+    check('培训与学习应用已上线并返回 /apps/hcm?tab=training',
+          training_app.get('name') == '培训与学习'
+          and training_app.get('availability') == 'READY'
+          and training_app.get('entryPath') == '/apps/hcm?tab=training',
+          str(training_app))
+    facility_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-eam-facility'), {})
+    check('设施与空间应用已上线并返回 /apps/eam?tab=facility',
+          facility_app.get('name') == '设施与空间'
+          and facility_app.get('availability') == 'READY'
+          and facility_app.get('entryPath') == '/apps/eam?tab=facility',
+          str(facility_app))
+    oac_admin_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-oac-admin'), {})
+    check('行政服务应用已上线并返回 /apps/oac?tab=admin',
+          oac_admin_app.get('name') == '行政服务'
+          and oac_admin_app.get('availability') == 'READY'
+          and oac_admin_app.get('entryPath') == '/apps/oac?tab=admin',
+          str(oac_admin_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',
