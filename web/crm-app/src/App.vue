@@ -6,6 +6,8 @@ import LeadModule from './components/lead/LeadModule.vue'
 import QuoteModule from './components/quote/QuoteModule.vue'
 import OrderModule from './components/order/OrderModule.vue'
 import MemberModule from './components/member/MemberModule.vue'
+import ServiceModule from './components/service/ServiceModule.vue'
+import ChannelModule from './components/channel/ChannelModule.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import { MODULES, MODULE_MAP, PERSONAS } from './constants'
 import { createPermissionSet, findPersona, personaByPermissions, resolveViewMode } from './permissions'
@@ -94,7 +96,9 @@ const activeSubs = reactive({
   lead: 'leads',
   quote: 'quotes',
   order: 'orders',
-  member: 'members'
+  member: 'members',
+  service: 'requests',
+  channel: 'dealers'
 })
 
 const requestedSub = (props.initialSub || readParam('sub') || '').trim()
@@ -285,7 +289,8 @@ onMounted(loadMeta)
           <code>crm:account:read</code>、<code>crm:lead:read</code>、
           <code>crm:opportunity:read</code>、<code>crm:quote:read</code>、
           <code>crm:contract:read</code>、<code>crm:order:read</code>、
-          <code>crm:member:read</code> 或 <code>crm:campaign:read</code>。
+          <code>crm:member:read</code>、<code>crm:campaign:read</code>、
+          <code>crm:service:read</code> 或 <code>crm:channel:read</code>。
         </p>
         <button class="crm-btn primary" type="button" style="margin-top: 16px;" @click="retryPermissions">
           重新检查权限
@@ -325,7 +330,7 @@ onMounted(loadMeta)
           <strong>客户域 · 微应用</strong>
           租户 {{ tenantName || '—' }}<br />
           权限 {{ effectivePermissions.length }} 项 · {{ today() }}<br />
-          客户 / 线索 / 商机 / 报价 / 合同 / 订单 / 会员营销 统一工作台
+          客户 / 线索 / 商机 / 报价 / 合同 / 订单 / 会员营销 / 售后工单 / 渠道经销 统一工作台
         </div>
       </aside>
 
@@ -388,15 +393,31 @@ onMounted(loadMeta)
         />
 
         <MemberModule
-          v-else
+          v-else-if="activeModule === 'member'"
           :key="`member-${refreshKey}`"
           :sub="activeSub"
           :meta="meta"
           :permission-set="permissionSet"
         />
 
+        <ServiceModule
+          v-else-if="activeModule === 'service'"
+          :key="`service-${refreshKey}`"
+          :sub="activeSub"
+          :meta="meta"
+          :permission-set="permissionSet"
+        />
+
+        <ChannelModule
+          v-else
+          :key="`channel-${refreshKey}`"
+          :sub="activeSub"
+          :meta="meta"
+          :permission-set="permissionSet"
+        />
+
         <footer class="crm-app-foot">
-          <span>权限口径：<code>crm:account:*</code> · <code>crm:lead:*</code> · <code>crm:opportunity:*</code> · <code>crm:quote:*</code> · <code>crm:contract:*</code> · <code>crm:order:*</code> · <code>crm:member:*</code> · <code>crm:campaign:*</code></span>
+          <span>权限口径：<code>crm:account:*</code> · <code>crm:lead:*</code> · <code>crm:opportunity:*</code> · <code>crm:quote:*</code> · <code>crm:contract:*</code> · <code>crm:order:*</code> · <code>crm:member:*</code> · <code>crm:campaign:*</code> · <code>crm:service:*</code> · <code>crm:channel:*</code></span>
           <span>数据模式：{{ mockEnabled ? '演示数据（可在右上角切换真实接口）' : '真实接口 /api/crm/**' }}</span>
         </footer>
       </main>

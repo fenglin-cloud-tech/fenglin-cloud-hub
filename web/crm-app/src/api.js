@@ -16,6 +16,12 @@ import {
   toCampaignPage,
   toCampaignRequest,
   toCampaignRoi,
+  toChannelInventoryPage,
+  toChannelInventoryReport,
+  toChannelOrder,
+  toChannelOrderPage,
+  toChannelPolicy,
+  toChannelPortal,
   toContact,
   toContactRequest,
   toContract,
@@ -26,6 +32,12 @@ import {
   toCoupon,
   toCouponPage,
   toCouponRequest,
+  toDealer,
+  toDealerApprovalRequest,
+  toDealerPage,
+  toDealerQuery,
+  toDealerRequest,
+  toDispatchRequest,
   toInvoiceRequest,
   toLead,
   toLeadPage,
@@ -55,11 +67,28 @@ import {
   toQuotePage,
   toQuoteQuery,
   toQuoteRequest,
+  toRebateRule,
+  toRebateSettleRequest,
+  toRebateStatementPage,
   toReceiveRequest,
   toReturnRequest,
   toSegment,
   toSegmentPage,
   toSegmentRequest,
+  toServiceContractPage,
+  toServiceEngineer,
+  toServiceFollowUpRequest,
+  toServicePart,
+  toServicePartRequest,
+  toServicePartUsage,
+  toServicePlan,
+  toServiceQuery,
+  toServiceRecordPage,
+  toServiceRequest,
+  toServiceRequestDetail,
+  toServiceRequestPage,
+  toServiceRequestRequest,
+  toServiceResolveRequest,
   toShipmentRequest,
   toTimeline
 } from './backend'
@@ -669,7 +698,147 @@ export function createApi({
       '/api/crm/segments',
       { method: 'POST', body: mock ? body : toSegmentRequest(body) },
       toSegment
-    )
+    ),
+
+    // 售后服务与工单（后端契约并行扩展，真实模式按 REST 约定调用）
+    serviceRequests: params => call(
+      withQuery('/api/crm/service/requests', mock ? params : toServiceQuery(params)),
+      {},
+      toServiceRequestPage
+    ),
+    serviceRequest: id => call(`/api/crm/service/requests/${id}`, {}, toServiceRequestDetail),
+    createServiceRequest: body => call(
+      '/api/crm/service/requests',
+      { method: 'POST', body: mock ? body : toServiceRequestRequest(body) },
+      toServiceRequest
+    ),
+    dispatchServiceRequest: (id, body) => call(
+      `/api/crm/service/requests/${id}/dispatch`,
+      { method: 'POST', body: mock ? body : toDispatchRequest(body) },
+      toServiceRequest
+    ),
+    startServiceRequest: id => call(
+      `/api/crm/service/requests/${id}/start`,
+      { method: 'POST', body: {} },
+      toServiceRequest
+    ),
+    resolveServiceRequest: (id, body) => call(
+      `/api/crm/service/requests/${id}/resolve`,
+      { method: 'POST', body: mock ? body : toServiceResolveRequest(body) },
+      toServiceRequest
+    ),
+    escalateServiceRequest: (id, body) => call(
+      `/api/crm/service/requests/${id}/escalate`,
+      { method: 'POST', body: mock ? body : { reason: body?.reason || '' } },
+      toServiceRequest
+    ),
+    closeServiceRequest: id => call(
+      `/api/crm/service/requests/${id}/close`,
+      { method: 'POST', body: {} },
+      toServiceRequest
+    ),
+    issueServicePart: (id, body) => call(
+      `/api/crm/service/requests/${id}/parts`,
+      { method: 'POST', body: mock ? body : toServicePartRequest(body) },
+      toServiceRequestDetail
+    ),
+    followUpServiceRequest: (id, body) => call(
+      `/api/crm/service/requests/${id}/follow-ups`,
+      { method: 'POST', body: mock ? body : toServiceFollowUpRequest(body) },
+      toServiceRequestDetail
+    ),
+    serviceEngineers: () => call(
+      '/api/crm/service/engineers',
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServiceEngineer)
+    ),
+    serviceParts: params => call(
+      withQuery('/api/crm/service/parts', params),
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePart)
+    ),
+    servicePartUsages: params => call(
+      withQuery('/api/crm/service/part-usages', params),
+      {},
+      payload => {
+        const rows = (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePartUsage)
+        return { items: rows, total: payload?.total ?? rows.length, summary: payload?.summary || null }
+      }
+    ),
+    serviceRecords: params => call(
+      withQuery('/api/crm/service/records', params),
+      {},
+      toServiceRecordPage
+    ),
+    serviceContracts: params => call(
+      withQuery('/api/crm/service/contracts', params),
+      {},
+      toServiceContractPage
+    ),
+    servicePlans: params => call(
+      withQuery('/api/crm/service/plans', params),
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePlan)
+    ),
+
+    // 渠道与经销（后端契约并行扩展，真实模式按 REST 约定调用）
+    dealers: params => call(
+      withQuery('/api/crm/channel/dealers', mock ? params : toDealerQuery(params)),
+      {},
+      toDealerPage
+    ),
+    dealer: id => call(`/api/crm/channel/dealers/${id}`, {}, toDealer),
+    createDealer: body => call(
+      '/api/crm/channel/dealers',
+      { method: 'POST', body: mock ? body : toDealerRequest(body) },
+      toDealer
+    ),
+    approveDealer: (id, body) => call(
+      `/api/crm/channel/dealers/${id}/approve`,
+      { method: 'POST', body: mock ? body : toDealerApprovalRequest(body) },
+      toDealer
+    ),
+    channelPolicies: () => call(
+      '/api/crm/channel/policies',
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toChannelPolicy)
+    ),
+    rebateRules: () => call(
+      '/api/crm/channel/rebate-rules',
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toRebateRule)
+    ),
+    rebateStatements: params => call(
+      withQuery('/api/crm/channel/rebates', params),
+      {},
+      toRebateStatementPage
+    ),
+    settleRebates: body => call(
+      '/api/crm/channel/rebates/settle',
+      { method: 'POST', body: mock ? body : toRebateSettleRequest(body) },
+      payload => (mock ? payload : toRebateStatementPage(payload))
+    ),
+    channelOrders: params => call(
+      withQuery('/api/crm/channel/orders', params),
+      {},
+      toChannelOrderPage
+    ),
+    confirmChannelOrder: id => call(
+      `/api/crm/channel/orders/${id}/confirm`,
+      { method: 'POST', body: {} },
+      toChannelOrder
+    ),
+    channelInventory: params => call(
+      withQuery('/api/crm/channel/inventory', params),
+      {},
+      toChannelInventoryPage
+    ),
+    confirmChannelInventory: id => call(
+      `/api/crm/channel/inventory/${id}/confirm`,
+      { method: 'POST', body: {} },
+      toChannelInventoryReport
+    ),
+    channelPortal: () => call('/api/crm/channel/portal', {}, toChannelPortal)
   }
 }
 

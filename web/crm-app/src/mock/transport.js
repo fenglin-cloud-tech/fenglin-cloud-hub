@@ -2,8 +2,19 @@
 // 通过 VITE_CRM_MOCK、?crmMock=、localStorage fl.crm.mock 或界面开关显式切换
 import { createSeed } from './data'
 import { round2 } from '../format'
+import { slaSnapshot } from '../sla'
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+// 与 constants.js SERVICE_PRIORITIES 保持一致的响应 / 解决时限（分钟）
+const SERVICE_PRIORITY_MINUTES = {
+  P1: { response: 30, resolve: 240 },
+  P2: { response: 120, resolve: 480 },
+  P3: { response: 240, resolve: 1440 },
+  P4: { response: 480, resolve: 2880 }
+}
+
+const DEALER_LEVEL_REBATE = { STRATEGIC: 0.09, GOLD: 0.07, SILVER: 0.05, BRONZE: 0.03 }
 
 function fail(status, code, message) {
   const error = new Error(message)
@@ -483,6 +494,231 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       quotes: quotes.slice(0, 6),
       contracts: contracts.slice(0, 6),
       invoices: invoices.slice(0, 6)
+    }
+  }
+
+  // ---------------------------------------------------------------- 售后服务与工单
+  function addMinutes(value, minutes) {
+    const date = new Date(String(value || nowText()).replace(' ', 'T'))
+    if (Number.isNaN(date.getTime())) {
+      return ''
+    }
+    date.setMinutes(date.getMinutes() + Number(minutes || 0))
+    const pad = item => String(item).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  }
+
+  function serviceRequestView(request) {
+    const minutes = SERVICE_PRIORITY_MINUTES[request.priority] || SERVICE_PRIORITY_MINUTES.P3
+    const engineer = state.engineers.find(item => item.id === request.engineerId)
+    const responseDueAt = request.responseDueAt || addMinutes(request.reportedAt, minutes.response)
+    const resolveDueAt = request.resolveDueAt || addMinutes(request.reportedAt, minutes.resolve)
+    const parts = request.parts || []
+    const merged = {
+      ...request,
+      engineerName: request.engineerName || engineer?.name || '',
+      engineerLevel: engineer?.level || '',
+      engineerPhone: engineer?.phone || '',
+      responseMinutes: request.responseMinutes || minutes.response,
+      resolveMinutes: request.resolveMinutes || minutes.resolve,
+      responseDueAt,
+      resolveDueAt
+    }
+    const snapshot = slaSnapshot(merged)
+    return {
+      ...merged,
+      recordCount: (request.records || []).length,
+      partCount: parts.reduce((total, item) => total + Number(item.quantity || 0), 0),
+      partAmount: round2(parts.reduce((total, item) => total + Number(item.amount || 0), 0)),
+      satisfaction: Number(request.followUp?.satisfaction || 0),
+      slaStatus: snapshot.state,
+      slaRemainingMinutes: snapshot.remainingMinutes,
+      slaResponseOverdue: snapshot.responseOverdue,
+      slaHint: snapshot.hint
+    }
+  }
+
+  function pushServiceRecord(request, type, title, content, actor) {
+    request.records = request.records || []
+    request.records.push({
+      id: nextId('srr'),
+      type,
+      title,
+      content,
+      actor: actor || '当前用户',
+      at: nowText()
+    })
+  }
+
+  function findServiceRequest(id) {
+    const request = state.serviceRequests.find(item => item.id === id)
+    if (!request) {
+      throw fail(404, 'FL400404', '服务工单不存在')
+    }
+    return request
+  }
+
+  function serviceSummary(rows) {
+    const today = todayText()
+    const followed = rows.filter(item => item.followUp)
+    const satisfactionRows = followed.filter(item => Number(item.followUp.satisfaction) > 0)
+    return {
+      total: rows.length,
+      pending: rows.filter(item => ['PENDING', 'ASSIGNED'].includes(item.status)).length,
+      processing: rows.filter(item => item.status === 'IN_PROGRESS').length,
+      atRisk: rows.filter(item => item.slaStatus === 'AT_RISK').length,
+      breached: rows.filter(item => item.slaStatus === 'BREACHED').length,
+      resolvedToday: rows.filter(item => String(item.resolvedAt || '').slice(0, 10) === today).length,
+      avgSatisfaction: satisfactionRows.length
+        ? Math.round(satisfactionRows.reduce((total, item) => total + Number(item.followUp.satisfaction), 0) / satisfactionRows.length * 10) / 10
+        : 0
+    }
+  }
+
+  function serviceRecordRows() {
+    return state.serviceRequests
+      .filter(item => ['RESOLVED', 'CLOSED'].includes(item.status))
+      .map(item => {
+        const view = serviceRequestView(item)
+        const resolved = new Date(String(item.resolvedAt || item.closedAt || '').replace(' ', 'T')).getTime()
+        const reported = new Date(String(item.reportedAt || '').replace(' ', 'T')).getTime()
+        return {
+          id: item.id,
+          requestId: item.id,
+          requestNo: item.no,
+          accountName: item.accountName,
+          product: item.product,
+          issueType: item.issueType,
+          engineerName: view.engineerName,
+          status: item.status,
+          resolutionType: item.resolution?.type || '',
+          solution: item.resolution?.solution || '',
+          reportedAt: item.reportedAt,
+          resolvedAt: item.resolvedAt || '',
+          closedAt: item.closedAt || '',
+          durationMinutes: resolved && reported ? Math.max(0, Math.round((resolved - reported) / 60000)) : 0,
+          followUpAt: item.followUp?.at || '',
+          followUpResult: item.followUp?.result || '',
+          satisfaction: Number(item.followUp?.satisfaction || 0),
+          comment: item.followUp?.comment || '',
+          slaState: view.slaStatus
+        }
+      })
+      .sort((a, b) => String(b.resolvedAt || b.closedAt).localeCompare(String(a.resolvedAt || a.closedAt)))
+  }
+
+  function serviceContractSummary(rows) {
+    return {
+      total: rows.length,
+      active: rows.filter(item => item.status === 'ACTIVE').length,
+      expiring: rows.filter(item => item.status === 'EXPIRING').length,
+      amount: round2(rows.reduce((total, item) => total + Number(item.amount || 0), 0)),
+      visitsIncluded: rows.reduce((total, item) => total + Number(item.visitsIncluded || 0), 0),
+      visitsUsed: rows.reduce((total, item) => total + Number(item.visitsUsed || 0), 0)
+    }
+  }
+
+  // ---------------------------------------------------------------- 渠道与经销
+  function dealerView(dealer) {
+    const orders = state.channelOrders.filter(item => item.dealerId === dealer.id)
+    const statements = state.rebateStatements.filter(item => item.dealerId === dealer.id)
+    return {
+      ...dealer,
+      rebateRate: dealer.rebateRate || DEALER_LEVEL_REBATE[dealer.level] || 0,
+      achievementRate: dealer.annualTarget > 0
+        ? Math.round((Number(dealer.ytdSales || 0) / Number(dealer.annualTarget)) * 1000) / 1000
+        : 0,
+      orderCount: dealer.orderCount || orders.length,
+      rebatePending: round2(statements
+        .filter(item => item.status === 'PENDING')
+        .reduce((total, item) => total + Number(item.rebateAmount || 0), 0)),
+      admissionLogs: dealer.admissionLogs || []
+    }
+  }
+
+  function dealerSummary(rows) {
+    return {
+      total: rows.length,
+      active: rows.filter(item => item.status === 'ACTIVE').length,
+      pending: rows.filter(item => item.status === 'PENDING').length,
+      suspended: rows.filter(item => item.status === 'SUSPENDED').length,
+      ytdSales: round2(rows.reduce((total, item) => total + Number(item.ytdSales || 0), 0)),
+      rebatePending: round2(rows.reduce((total, item) => total + Number(item.rebatePending || 0), 0)),
+      avgAchievement: rows.length
+        ? Math.round(rows.reduce((total, item) => total + Number(item.achievementRate || 0), 0) / rows.length * 1000) / 1000
+        : 0
+    }
+  }
+
+  function rebateSummary(rows) {
+    return {
+      total: rows.length,
+      pendingCount: rows.filter(item => item.status === 'PENDING').length,
+      pendingAmount: round2(rows.filter(item => item.status === 'PENDING')
+        .reduce((total, item) => total + Number(item.rebateAmount || 0), 0)),
+      settledAmount: round2(rows.filter(item => ['SETTLED', 'PAID'].includes(item.status))
+        .reduce((total, item) => total + Number(item.rebateAmount || 0), 0)),
+      paidAmount: round2(rows.reduce((total, item) => total + Number(item.paidAmount || 0), 0))
+    }
+  }
+
+  function channelOrderSummary(rows) {
+    return {
+      total: rows.length,
+      amount: round2(rows.reduce((total, item) => total + Number(item.amount || 0), 0)),
+      open: rows.filter(item => ['SUBMITTED', 'CONFIRMED'].includes(item.status)).length,
+      confirmed: rows.filter(item => item.status === 'CONFIRMED').length,
+      shipped: rows.filter(item => item.status === 'SHIPPED').length,
+      received: rows.filter(item => item.status === 'RECEIVED').length
+    }
+  }
+
+  function inventorySummary(rows) {
+    return {
+      reports: rows.length,
+      skuCount: rows.reduce((total, item) => total + Number(item.skuCount || 0), 0),
+      totalValue: round2(rows.reduce((total, item) => total + Number(item.totalValue || 0), 0)),
+      late: rows.filter(item => item.status === 'LATE').length,
+      avgTurnoverDays: rows.length
+        ? Math.round(rows.reduce((total, item) => total + Number(item.turnoverDays || 0), 0) / rows.length)
+        : 0
+    }
+  }
+
+  function portalView() {
+    const activeDealers = state.dealers.filter(item => item.status === 'ACTIVE')
+    const monthPrefix = todayText().slice(0, 7)
+    const dealers = activeDealers.map(dealer => {
+      const monthlyOrders = state.channelOrders.filter(item =>
+        item.dealerId === dealer.id && String(item.orderDate || '').startsWith(monthPrefix))
+      const statements = state.rebateStatements.filter(item => item.dealerId === dealer.id && item.status === 'PENDING')
+      const inventory = state.inventoryReports.find(item => item.dealerId === dealer.id)
+      return {
+        dealerId: dealer.id,
+        dealerName: dealer.name,
+        level: dealer.level,
+        status: dealer.status,
+        portalUsers: dealer.portalUsers || (dealer.level === 'STRATEGIC' ? 6 : dealer.level === 'GOLD' ? 4 : 2),
+        lastLoginAt: dealer.lastLoginAt || dealer.approvedAt || '',
+        monthlyOrders: monthlyOrders.length,
+        monthlySales: round2(monthlyOrders.reduce((total, item) => total + Number(item.amount || 0), 0)),
+        rebatePending: round2(statements.reduce((total, item) => total + Number(item.rebateAmount || 0), 0)),
+        inventoryValue: inventory?.totalValue || dealer.inventoryValue || 0,
+        openTickets: dealer.openTickets || 0
+      }
+    })
+    return {
+      summary: {
+        dealers: state.dealers.length,
+        activeDealers: activeDealers.length,
+        portalUsers: dealers.reduce((total, item) => total + item.portalUsers, 0),
+        monthlyOrders: dealers.reduce((total, item) => total + item.monthlyOrders, 0),
+        monthlySales: round2(dealers.reduce((total, item) => total + item.monthlySales, 0)),
+        rebatePending: round2(dealers.reduce((total, item) => total + item.rebatePending, 0)),
+        inventoryValue: round2(dealers.reduce((total, item) => total + item.inventoryValue, 0)),
+        openTickets: dealers.reduce((total, item) => total + item.openTickets, 0)
+      },
+      dealers
     }
   }
 
@@ -2008,6 +2244,566 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         throw fail(404, 'FL400404', '客群不存在')
       }
       return clone(segmentView(segment))
+    }
+
+    // ---------- 售后服务与工单 ----------
+    if (pathname === '/api/crm/service/engineers' && verb === 'GET') {
+      return clone(state.engineers.map(engineer => ({
+        ...engineer,
+        workload: state.serviceRequests.filter(item =>
+          item.engineerId === engineer.id
+          && ['ASSIGNED', 'IN_PROGRESS'].includes(item.status)).length
+      })))
+    }
+
+    if (pathname === '/api/crm/service/parts' && verb === 'GET') {
+      let rows = state.parts.map(item => ({
+        ...item,
+        status: Number(item.stock) <= Number(item.safetyStock) ? 'LOW' : 'NORMAL'
+      }))
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [item.no, item.name, item.model, item.warehouse]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      return clone(rows)
+    }
+
+    if (pathname === '/api/crm/service/part-usages' && verb === 'GET') {
+      const usages = state.serviceRequests.flatMap(request => (request.parts || []).map(item => ({
+        ...item,
+        requestId: request.id,
+        requestNo: request.no,
+        accountName: request.accountName,
+        engineerName: request.engineerName || '',
+        status: request.status
+      })))
+      let rows = usages
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.requestNo, item.accountName, item.partNo, item.name, item.operator
+        ]))
+      }
+      rows = rows.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      return clone({
+        ...paginate(rows, query, 20),
+        summary: {
+          total: rows.length,
+          quantity: rows.reduce((total, item) => total + Number(item.quantity || 0), 0),
+          amount: round2(rows.reduce((total, item) => total + Number(item.amount || 0), 0)),
+          lowStock: state.parts.filter(item => Number(item.stock) <= Number(item.safetyStock)).length
+        }
+      })
+    }
+
+    if (pathname === '/api/crm/service/records' && verb === 'GET') {
+      let rows = serviceRecordRows()
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.requestNo, item.accountName, item.product, item.engineerName, item.solution
+        ]))
+      }
+      if (query.followUp === 'DONE') {
+        rows = rows.filter(item => item.followUpAt)
+      }
+      if (query.followUp === 'PENDING') {
+        rows = rows.filter(item => !item.followUpAt)
+      }
+      if (query.satisfaction === 'LOW') {
+        rows = rows.filter(item => item.satisfaction > 0 && item.satisfaction <= 2)
+      }
+      if (query.satisfaction === 'HIGH') {
+        rows = rows.filter(item => item.satisfaction >= 4)
+      }
+      const followed = rows.filter(item => item.followUpAt)
+      const scored = followed.filter(item => item.satisfaction > 0)
+      return clone({
+        ...paginate(rows, query),
+        summary: {
+          total: rows.length,
+          followed: followed.length,
+          pending: rows.length - followed.length,
+          avgSatisfaction: scored.length
+            ? Math.round(scored.reduce((total, item) => total + item.satisfaction, 0) / scored.length * 10) / 10
+            : 0,
+          satisfiedRate: scored.length
+            ? Math.round(scored.filter(item => item.satisfaction >= 4).length / scored.length * 1000) / 1000
+            : 0
+        }
+      })
+    }
+
+    if (pathname === '/api/crm/service/contracts' && verb === 'GET') {
+      let rows = state.serviceContracts
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.accountName, item.owner
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      return clone({
+        items: rows,
+        total: rows.length,
+        summary: serviceContractSummary(rows)
+      })
+    }
+
+    if (pathname === '/api/crm/service/plans' && verb === 'GET') {
+      let rows = state.servicePlans.map(item => ({
+        ...item,
+        planStatus: item.status
+      }))
+      if (query.contractId) {
+        rows = rows.filter(item => item.contractId === query.contractId)
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.accountName, item.engineerName
+        ]))
+      }
+      return clone(rows)
+    }
+
+    if (pathname === '/api/crm/service/requests' && verb === 'GET') {
+      let rows = state.serviceRequests.map(serviceRequestView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.accountName, item.product, item.contactName, item.engineerName, item.description
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.priority && query.priority !== 'ALL') {
+        rows = rows.filter(item => item.priority === query.priority)
+      }
+      if (query.slaStatus && query.slaStatus !== 'ALL') {
+        rows = rows.filter(item => item.slaStatus === query.slaStatus)
+      }
+      if (query.engineerId) {
+        rows = rows.filter(item => item.engineerId === query.engineerId)
+      }
+      const priorityOrder = { P1: 0, P2: 1, P3: 2, P4: 3 }
+      rows.sort((a, b) => (priorityOrder[a.priority] ?? 9) - (priorityOrder[b.priority] ?? 9)
+        || String(b.reportedAt).localeCompare(String(a.reportedAt)))
+      return clone({ ...paginate(rows, query), summary: serviceSummary(rows) })
+    }
+
+    if (pathname === '/api/crm/service/requests' && verb === 'POST') {
+      const accountName = requireText(payload.accountName, '请填写客户名称')
+      const product = requireText(payload.product, '请填写产品与模块')
+      const description = requireText(payload.description, '请填写问题描述')
+      const priority = SERVICE_PRIORITY_MINUTES[payload.priority] ? payload.priority : 'P3'
+      const request = {
+        id: nextId('srv'),
+        no: `SR-${new Date().getFullYear()}-${String(1200 + state.serviceRequests.length + 1)}`,
+        accountId: payload.accountId || '',
+        accountName,
+        contactName: payload.contactName || '',
+        contactPhone: payload.contactPhone || '',
+        product,
+        serialNo: payload.serialNo || '',
+        contractId: payload.contractId || '',
+        contractNo: state.serviceContracts.find(item => item.id === payload.contractId)?.no || '',
+        issueType: payload.issueType || 'INCIDENT',
+        priority,
+        description,
+        source: payload.source || 'PHONE',
+        status: 'PENDING',
+        owner: payload.owner || operator,
+        engineerId: '',
+        engineerName: '',
+        reportedAt: nowText(),
+        respondedAt: '',
+        escalated: false,
+        escalationReason: '',
+        records: [],
+        parts: [],
+        resolution: { type: '', solution: '', at: '' },
+        followUp: null
+      }
+      pushServiceRecord(request, 'ACCEPT', '受理服务请求', description, operator)
+      state.serviceRequests.unshift(request)
+      return clone(serviceRequestView(request))
+    }
+
+    const serviceRequestMatch = pathname.match(/^\/api\/crm\/service\/requests\/([^/]+)$/)
+    if (serviceRequestMatch && verb === 'GET') {
+      const request = findServiceRequest(serviceRequestMatch[1])
+      return clone({
+        request: serviceRequestView(request),
+        records: request.records || [],
+        parts: request.parts || [],
+        engineer: state.engineers.find(item => item.id === request.engineerId) || null
+      })
+    }
+
+    const serviceActionMatch = pathname.match(/^\/api\/crm\/service\/requests\/([^/]+)\/(dispatch|start|resolve|escalate|close|parts|follow-ups)$/)
+    if (serviceActionMatch && verb === 'POST') {
+      const request = findServiceRequest(serviceActionMatch[1])
+      const action = serviceActionMatch[2]
+      const closed = ['CLOSED', 'CANCELLED', 'RESOLVED'].includes(request.status)
+
+      if (action === 'dispatch') {
+        if (closed) {
+          throw fail(409, 'FL400409', '已结束的工单不可再派单')
+        }
+        const engineer = state.engineers.find(item => item.id === payload.engineerId)
+        if (!engineer) {
+          throw fail(400, 'FL400400', '请选择有效的工程师')
+        }
+        request.engineerId = engineer.id
+        request.engineerName = engineer.name
+        if (!request.respondedAt) {
+          request.respondedAt = nowText()
+        }
+        if (request.status === 'PENDING') {
+          request.status = 'ASSIGNED'
+        }
+        pushServiceRecord(request, 'DISPATCH', `派单至${engineer.name}`,
+          payload.note || `按技能「${(engineer.skills || []).join('、')}」匹配，计划上门时间 ${payload.planStartAt || '待确认'}。`, operator)
+        return clone(serviceRequestView(request))
+      }
+
+      if (action === 'start') {
+        if (request.status !== 'ASSIGNED') {
+          throw fail(409, 'FL400409', '仅已派单工单可开始处理')
+        }
+        request.status = 'IN_PROGRESS'
+        pushServiceRecord(request, 'START', '工程师开始处理', payload.note || '工程师已接单并开始排查。', operator)
+        return clone(serviceRequestView(request))
+      }
+
+      if (action === 'resolve') {
+        if (request.status !== 'IN_PROGRESS') {
+          throw fail(409, 'FL400409', '仅处理中的工单可登记解决方案')
+        }
+        const solution = requireText(payload.solution, '请填写解决方案')
+        request.status = 'RESOLVED'
+        request.resolvedAt = nowText()
+        request.resolution = {
+          type: payload.resolutionType || 'REMOTE',
+          solution,
+          at: request.resolvedAt
+        }
+        pushServiceRecord(request, 'SOLUTION', '登记解决方案', solution, operator)
+        return clone(serviceRequestView(request))
+      }
+
+      if (action === 'escalate') {
+        if (closed) {
+          throw fail(409, 'FL400409', '已结束的工单无需升级')
+        }
+        request.escalated = true
+        request.escalatedAt = nowText()
+        request.escalationReason = payload.reason || '按 SLA 预警手动升级'
+        pushServiceRecord(request, 'ESCALATE', 'SLA 升级', request.escalationReason, operator)
+        return clone(serviceRequestView(request))
+      }
+
+      if (action === 'close') {
+        if (request.status !== 'RESOLVED') {
+          throw fail(409, 'FL400409', '仅已解决的工单可关闭')
+        }
+        request.status = 'CLOSED'
+        request.closedAt = nowText()
+        pushServiceRecord(request, 'CLOSE', '工单关闭', payload.note || '客户确认解决，工单归档。', operator)
+        return clone(serviceRequestView(request))
+      }
+
+      if (action === 'parts') {
+        if (!['ASSIGNED', 'IN_PROGRESS'].includes(request.status)) {
+          throw fail(409, 'FL400409', '仅已派单或处理中的工单可领用备件')
+        }
+        const partItem = state.parts.find(item => item.id === payload.partId)
+        if (!partItem) {
+          throw fail(400, 'FL400400', '请选择有效的备件')
+        }
+        const quantity = Math.max(1, Number(payload.quantity) || 1)
+        if (quantity > Number(partItem.stock || 0)) {
+          throw fail(409, 'FL400409', `备件 ${partItem.name} 库存不足，当前可用 ${partItem.stock} ${partItem.unit}`)
+        }
+        partItem.stock = Number(partItem.stock) - quantity
+        const usage = {
+          id: nextId('srp'),
+          partId: partItem.id,
+          partNo: partItem.no,
+          name: partItem.name,
+          quantity,
+          unit: partItem.unit,
+          warehouse: payload.warehouse || partItem.warehouse,
+          unitPrice: Number(partItem.unitPrice || 0),
+          amount: round2(quantity * Number(partItem.unitPrice || 0)),
+          operator: operator,
+          at: nowText()
+        }
+        request.parts = request.parts || []
+        request.parts.push(usage)
+        pushServiceRecord(request, 'PART', '领用备件', `领用 ${partItem.name} × ${quantity}（${usage.warehouse}）`, operator)
+        return clone({
+          request: serviceRequestView(request),
+          records: request.records,
+          parts: request.parts,
+          engineer: state.engineers.find(item => item.id === request.engineerId) || null
+        })
+      }
+
+      // follow-ups
+      if (!['RESOLVED', 'CLOSED'].includes(request.status)) {
+        throw fail(409, 'FL400409', '仅已解决的工单可登记回访')
+      }
+      const satisfaction = Number(payload.satisfaction)
+      if (!(satisfaction >= 1 && satisfaction <= 5)) {
+        throw fail(400, 'FL400400', '满意度评分需在 1-5 之间')
+      }
+      request.followUp = {
+        at: nowText(),
+        result: payload.result || 'RESOLVED',
+        satisfaction,
+        comment: payload.comment || '',
+        actor: operator
+      }
+      pushServiceRecord(request, 'FOLLOW_UP', '客户回访',
+        `回访结果：${payload.result || 'RESOLVED'}，满意度 ${satisfaction}/5。${payload.comment || ''}`, operator)
+      return clone({
+        request: serviceRequestView(request),
+        records: request.records,
+        parts: request.parts,
+        engineer: state.engineers.find(item => item.id === request.engineerId) || null
+      })
+    }
+
+    // ---------- 渠道与经销 ----------
+    if (pathname === '/api/crm/channel/policies' && verb === 'GET') {
+      return clone(state.policies)
+    }
+
+    if (pathname === '/api/crm/channel/rebate-rules' && verb === 'GET') {
+      return clone(state.rebateRules)
+    }
+
+    if (pathname === '/api/crm/channel/rebates/settle' && verb === 'POST') {
+      const ids = Array.isArray(payload.statementIds) ? payload.statementIds : [payload.statementId].filter(Boolean)
+      if (!ids.length) {
+        throw fail(400, 'FL400400', '请选择待结算的返利结算单')
+      }
+      const settled = []
+      ids.forEach(id => {
+        const statement = state.rebateStatements.find(item => item.id === id)
+        if (!statement) {
+          throw fail(404, 'FL400404', '返利结算单不存在')
+        }
+        if (statement.status !== 'PENDING') {
+          throw fail(409, 'FL400409', `结算单 ${statement.no} 当前状态不可结算`)
+        }
+        statement.status = 'SETTLED'
+        statement.settledAt = nowText()
+        statement.paidAmount = statement.rebateAmount
+        settled.push(statement)
+      })
+      return clone({
+        items: settled,
+        total: settled.length,
+        summary: rebateSummary(state.rebateStatements),
+        rules: state.rebateRules
+      })
+    }
+
+    if (pathname === '/api/crm/channel/rebates' && verb === 'GET') {
+      let rows = state.rebateStatements
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.dealerName, item.ruleName, item.period
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.period && query.period !== 'ALL') {
+        rows = rows.filter(item => item.period === query.period)
+      }
+      rows = [...rows].sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt)))
+      return clone({
+        ...paginate(rows, query, 20),
+        summary: rebateSummary(rows),
+        rules: state.rebateRules
+      })
+    }
+
+    if (pathname === '/api/crm/channel/orders' && verb === 'GET') {
+      let rows = state.channelOrders
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.dealerName, item.accountName, item.owner
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.dealerId) {
+        rows = rows.filter(item => item.dealerId === query.dealerId)
+      }
+      rows = [...rows].sort((a, b) => String(b.orderDate).localeCompare(String(a.orderDate)))
+      return clone({
+        ...paginate(rows, query),
+        summary: channelOrderSummary(rows)
+      })
+    }
+
+    const channelOrderConfirmMatch = pathname.match(/^\/api\/crm\/channel\/orders\/([^/]+)\/confirm$/)
+    if (channelOrderConfirmMatch && verb === 'POST') {
+      const order = state.channelOrders.find(item => item.id === channelOrderConfirmMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '渠道订单不存在')
+      }
+      if (order.status !== 'SUBMITTED') {
+        throw fail(409, 'FL400409', '仅已提交的渠道订单可确认')
+      }
+      order.status = 'CONFIRMED'
+      return clone(order)
+    }
+
+    if (pathname === '/api/crm/channel/inventory' && verb === 'GET') {
+      let rows = state.inventoryReports
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [item.dealerName, item.period]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.dealerId) {
+        rows = rows.filter(item => item.dealerId === query.dealerId)
+      }
+      rows = [...rows].sort((a, b) => String(b.reportedAt).localeCompare(String(a.reportedAt)))
+      return clone({
+        ...paginate(rows, query),
+        summary: inventorySummary(rows)
+      })
+    }
+
+    const channelInventoryConfirmMatch = pathname.match(/^\/api\/crm\/channel\/inventory\/([^/]+)\/confirm$/)
+    if (channelInventoryConfirmMatch && verb === 'POST') {
+      const report = state.inventoryReports.find(item => item.id === channelInventoryConfirmMatch[1])
+      if (!report) {
+        throw fail(404, 'FL400404', '库存上报记录不存在')
+      }
+      if (!['SUBMITTED', 'LATE'].includes(report.status)) {
+        throw fail(409, 'FL400409', '仅已上报或逾期上报的记录可确认')
+      }
+      report.status = 'CONFIRMED'
+      return clone(report)
+    }
+
+    if (pathname === '/api/crm/channel/portal' && verb === 'GET') {
+      return clone(portalView())
+    }
+
+    if (pathname === '/api/crm/channel/dealers' && verb === 'GET') {
+      let rows = state.dealers.map(dealerView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.shortName, item.region, item.city, item.contact, item.owner
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.level && query.level !== 'ALL') {
+        rows = rows.filter(item => item.level === query.level)
+      }
+      rows.sort((a, b) => {
+        const weight = { PENDING: 0, ACTIVE: 1, SUSPENDED: 2, REJECTED: 3 }
+        return (weight[a.status] ?? 9) - (weight[b.status] ?? 9)
+          || Number(b.ytdSales || 0) - Number(a.ytdSales || 0)
+      })
+      return clone({ ...paginate(rows, query), summary: dealerSummary(rows) })
+    }
+
+    if (pathname === '/api/crm/channel/dealers' && verb === 'POST') {
+      const name = requireText(payload.name, '请填写经销商名称')
+      if (state.dealers.some(item => item.name === name)) {
+        throw fail(409, 'FL400409', '同名经销商已存在')
+      }
+      const dealer = {
+        id: nextId('dlr'),
+        no: `DL-${new Date().getFullYear()}-${String(state.dealers.length + 1).padStart(4, '0')}`,
+        name,
+        shortName: payload.shortName || name.slice(0, 6),
+        region: payload.region || '',
+        city: payload.city || '',
+        level: payload.level || 'BRONZE',
+        status: 'PENDING',
+        admissionStage: 'SUBMITTED',
+        contact: requireText(payload.contact, '请填写联系人'),
+        phone: requireText(payload.phone, '请填写联系电话'),
+        email: payload.email || '',
+        taxNo: payload.taxNo || '',
+        creditLimit: Number(payload.creditLimit || 0),
+        deposit: Number(payload.deposit || 0),
+        owner: payload.owner || operator,
+        score: 0,
+        signedAt: '',
+        annualTarget: Number(payload.annualTarget || 0),
+        ytdSales: 0,
+        rebateRate: DEALER_LEVEL_REBATE[payload.level || 'BRONZE'] || 0.03,
+        orderCount: 0,
+        openTickets: 0,
+        inventoryValue: 0,
+        submittedAt: nowText(),
+        approvedAt: '',
+        rejectReason: '',
+        remark: payload.remark || '',
+        admissionLogs: [
+          { id: nextId('alog'), action: 'SUBMIT', comment: '提交准入申请', actor: operator, at: nowText() }
+        ]
+      }
+      state.dealers.unshift(dealer)
+      return clone(dealerView(dealer))
+    }
+
+    const dealerMatch = pathname.match(/^\/api\/crm\/channel\/dealers\/([^/]+)$/)
+    if (dealerMatch && verb === 'GET') {
+      const dealer = state.dealers.find(item => item.id === dealerMatch[1])
+      if (!dealer) {
+        throw fail(404, 'FL400404', '经销商不存在')
+      }
+      return clone(dealerView(dealer))
+    }
+
+    const dealerApproveMatch = pathname.match(/^\/api\/crm\/channel\/dealers\/([^/]+)\/approve$/)
+    if (dealerApproveMatch && verb === 'POST') {
+      const dealer = state.dealers.find(item => item.id === dealerApproveMatch[1])
+      if (!dealer) {
+        throw fail(404, 'FL400404', '经销商不存在')
+      }
+      if (dealer.status !== 'PENDING') {
+        throw fail(409, 'FL400409', '仅待准入的经销商可执行审批')
+      }
+      const approved = String(payload.decision || 'APPROVED').toUpperCase().startsWith('APPROVE')
+      dealer.status = approved ? 'ACTIVE' : 'REJECTED'
+      dealer.admissionStage = approved ? 'APPROVED' : 'REJECTED'
+      dealer.approvedAt = nowText()
+      dealer.signedAt = approved ? nowText() : ''
+      dealer.rejectReason = approved ? '' : (payload.comment || '资质不满足准入要求')
+      if (approved && payload.level) {
+        dealer.level = payload.level
+        dealer.rebateRate = DEALER_LEVEL_REBATE[payload.level] || dealer.rebateRate
+      }
+      dealer.admissionLogs = dealer.admissionLogs || []
+      dealer.admissionLogs.push({
+        id: nextId('alog'),
+        action: approved ? 'APPROVE' : 'REJECT',
+        comment: payload.comment || (approved ? '准入审批通过' : '准入审批驳回'),
+        actor: operator,
+        at: nowText()
+      })
+      return clone(dealerView(dealer))
     }
 
     throw fail(404, 'FL400404', `接口不存在：${verb} ${pathname}`)

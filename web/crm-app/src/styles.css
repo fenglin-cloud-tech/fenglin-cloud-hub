@@ -1852,3 +1852,90 @@
     font-size: 11.5px;
   }
 }
+
+/* 服务 SLA 倒计时与升级提示 */
+.crm-sla {
+  display: grid;
+  gap: 5px;
+  min-width: 150px;
+}
+
+.crm-sla-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.crm-sla-state {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.crm-sla-time {
+  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.crm-sla.is-ok .crm-sla-state,
+.crm-sla.is-ok .crm-sla-time {
+  color: #15803d;
+}
+
+.crm-sla.is-warn .crm-sla-state,
+.crm-sla.is-warn .crm-sla-time {
+  color: #b45309;
+}
+
+.crm-sla.is-danger .crm-sla-state,
+.crm-sla.is-danger .crm-sla-time {
+  color: #b91c1c;
+}
+
+.crm-sla.is-gray .crm-sla-state,
+.crm-sla.is-gray .crm-sla-time {
+  color: #64748b;
+}
+
+.crm-sla-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  overflow: hidden;
+}
+
+.crm-sla-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0f766e, #14b8a6);
+  transition: width 0.4s ease;
+}
+
+.crm-sla.is-warn .crm-sla-bar span {
+  background: linear-gradient(90deg, #b45309, #f59e0b);
+}
+
+.crm-sla.is-danger .crm-sla-bar span {
+  background: linear-gradient(90deg, #b91c1c, #ef4444);
+}
+
+.crm-sla-hint {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.crm-sla .crm-btn {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+.crm-sla-escalated {
+  justify-self: start;
+  font-size: 11px;
+  color: #b91c1c;
+}

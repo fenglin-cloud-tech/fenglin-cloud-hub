@@ -404,6 +404,112 @@ export function marketingActionStates({ permissionSet } = {}) {
   }
 }
 
+/** 售后动作：受理、派单、开工、解决、升级、备件、回访、关闭 */
+export function serviceActionStates(request, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = request?.status || 'PENDING'
+  const active = !['CLOSED', 'CANCELLED', 'RESOLVED'].includes(status)
+  const assigned = Boolean(request?.engineerId)
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_WRITE,
+      missingReason: '缺少服务受理权限 crm:service:write'
+    }),
+    dispatch: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_DISPATCH,
+      allowed: ['PENDING', 'ASSIGNED', 'IN_PROGRESS'].includes(status),
+      missingReason: '缺少服务派单权限 crm:service:dispatch',
+      denyReason: '已解决或已关闭的工单不可再派单'
+    }),
+    start: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_WRITE,
+      allowed: status === 'ASSIGNED' && assigned,
+      missingReason: '缺少服务处理权限 crm:service:write',
+      denyReason: '仅已派单且已指派工程师的工单可开始处理'
+    }),
+    resolve: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_WRITE,
+      allowed: status === 'IN_PROGRESS',
+      missingReason: '缺少服务处理权限 crm:service:write',
+      denyReason: '仅处理中的工单可登记解决方案'
+    }),
+    escalate: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_DISPATCH,
+      allowed: active,
+      missingReason: '缺少服务派单权限 crm:service:dispatch',
+      denyReason: '已结束的工单无需升级'
+    }),
+    part: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_WRITE,
+      allowed: ['ASSIGNED', 'IN_PROGRESS'].includes(status),
+      missingReason: '缺少服务处理权限 crm:service:write',
+      denyReason: '仅已派单或处理中的工单可领用备件'
+    }),
+    followUp: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_WRITE,
+      allowed: ['RESOLVED', 'CLOSED'].includes(status),
+      missingReason: '缺少服务回访权限 crm:service:write',
+      denyReason: '仅已解决的工单可登记回访与满意度'
+    }),
+    close: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.SERVICE_CLOSE,
+      allowed: status === 'RESOLVED',
+      missingReason: '缺少工单关闭权限 crm:service:close',
+      denyReason: '仅已解决的工单可关闭归档'
+    })
+  }
+}
+
+/** 渠道动作：经销商准入申请/审批、渠道订单确认、库存确认、返利结算 */
+export function channelActionStates(dealer, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = dealer?.status || 'PENDING'
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_WRITE,
+      missingReason: '缺少经销商维护权限 crm:channel:write'
+    }),
+    edit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_WRITE,
+      allowed: status !== 'REJECTED',
+      missingReason: '缺少经销商维护权限 crm:channel:write',
+      denyReason: '已驳回的经销商不可编辑，需重新提交准入'
+    }),
+    approve: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_APPROVE,
+      allowed: status === 'PENDING',
+      missingReason: '缺少渠道准入审批权限 crm:channel:approve',
+      denyReason: '仅待准入状态的经销商可执行审批'
+    }),
+    order: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_WRITE,
+      missingReason: '缺少渠道维护权限 crm:channel:write'
+    }),
+    inventory: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_WRITE,
+      missingReason: '缺少渠道维护权限 crm:channel:write'
+    }),
+    settle: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CHANNEL_SETTLE,
+      missingReason: '缺少返利结算权限 crm:channel:settle'
+    })
+  }
+}
+
 /** 权限说明条：列出当前角色缺失的可写权限，解释入口为何隐藏/禁用 */
 const PERMISSION_LABEL_FALLBACK = {
   'crm:account:write': '维护客户、联系人与标签',
@@ -417,7 +523,13 @@ const PERMISSION_LABEL_FALLBACK = {
   'crm:contract:sign': '销售合同签署',
   'crm:order:write': '创建、确认、发货、签收与退货',
   'crm:member:write': '维护会员档案与积分调整',
-  'crm:campaign:write': '维护优惠券、营销活动与客群'
+  'crm:campaign:write': '维护优惠券、营销活动与客群',
+  'crm:service:write': '受理服务请求、登记记录与回访',
+  'crm:service:dispatch': '派单、指派工程师与超时升级',
+  'crm:service:close': '关闭工单与归档满意度',
+  'crm:channel:write': '维护经销商、渠道订单与库存上报',
+  'crm:channel:approve': '经销商准入审批与等级调整',
+  'crm:channel:settle': '返利规则维护与结算单确认'
 }
 
 export function missingPermissionNotes(permissionSet, permissions = []) {

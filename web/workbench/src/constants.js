@@ -300,6 +300,8 @@ export const CRM_LEAD_APP_ID = 'fl-crm-lead'
 export const CRM_QUOTE_APP_ID = 'fl-crm-quote'
 export const CRM_ORDER_APP_ID = 'fl-crm-order'
 export const CRM_MEMBER_APP_ID = 'fl-crm-member'
+export const CRM_SERVICE_APP_ID = 'fl-crm-service'
+export const CRM_CHANNEL_APP_ID = 'fl-crm-channel'
 
 export const PM_EXECUTION_APP_ID = 'fl-pm-execution'
 export const PM_FINANCE_APP_ID = 'fl-pm-finance'
@@ -500,6 +502,26 @@ const CRM_MEMBER_ENTRY = {
   description: '会员档案与等级、积分台账、优惠券、营销活动、客群分群、活动成员与 ROI 指标',
   initial: '会',
   entryPath: '/apps/crm?tab=member'
+}
+
+const CRM_SERVICE_ENTRY = {
+  appId: CRM_SERVICE_APP_ID,
+  name: '丰麟云客户·售后服务与工单',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '服务请求受理、派单与工程师、SLA 倒计时与升级、备件领用、服务记录与回访满意度、服务合同与保养计划',
+  initial: '服',
+  entryPath: '/apps/crm?tab=service'
+}
+
+const CRM_CHANNEL_ENTRY = {
+  appId: CRM_CHANNEL_APP_ID,
+  name: '丰麟云客户·渠道与经销',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '经销商列表与准入、等级与渠道政策、返利规则与结算单、渠道订单、库存上报视图与渠道门户数据',
+  initial: '渠',
+  entryPath: '/apps/crm?tab=channel'
 }
 
 const SCM_PURCHASE_ENTRY = {
@@ -709,6 +731,12 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(CRM_MEMBER_APP_ID)) {
         result.push({ ...app, ...CRM_MEMBER_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(CRM_SERVICE_APP_ID)) {
+        result.push({ ...app, ...CRM_SERVICE_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(CRM_CHANNEL_APP_ID)) {
+        result.push({ ...app, ...CRM_CHANNEL_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-prj' && app.subscription === 'SUBSCRIBED') {
