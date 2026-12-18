@@ -34,6 +34,10 @@ fl:
     tax:
       surtax-rate: ${FL_FIN_TAX_SURTAX_RATE:0.12}
       cit-rate: ${FL_FIN_TAX_CIT_RATE:0.25}
+    travel:
+      supplier-adapter: ${FL_FIN_TRAVEL_SUPPLIER_ADAPTER:mock}
+    treasury:
+      bank-adapter: ${FL_FIN_TREASURY_BANK_ADAPTER:mock}
   events:
     transport: ${FL_EVENTS_TRANSPORT:logging}
     relay:
