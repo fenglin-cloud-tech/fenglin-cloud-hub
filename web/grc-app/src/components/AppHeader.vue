@@ -18,8 +18,8 @@ const emit = defineEmits(['toggle-mock', 'persona-change'])
     <div class="grc-brand">
       <div class="grc-brand-mark" aria-hidden="true">约</div>
       <div class="grc-brand-text">
-        <span class="grc-brand-title">丰麟云合同 · 合同全生命周期</span>
-        <span class="grc-brand-sub">FENGLIN CLOUD GRC · CONTRACT LIFECYCLE</span>
+        <span class="grc-brand-title">丰麟云合同 · 治理与合规</span>
+        <span class="grc-brand-sub">FENGLIN CLOUD GRC · CONTRACT / LEGAL / AUDIT</span>
       </div>
     </div>
 

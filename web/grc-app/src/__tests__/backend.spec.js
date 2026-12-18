@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
+  toAuditIssue,
+  toAuditPlan,
+  toConsultation,
   toContract,
   toContractDetail,
   toContractPage,
+  toIpAsset,
+  toLawyer,
+  toLegalCase,
+  toLegalFee,
+  toLegalRisk,
   toOverview,
   toTemplate,
   toReminders,
+  toWhistleCase,
   toActionRequest,
+  toConsultationRequest,
   toContractRequest
 } from '../backend'
 
@@ -117,5 +127,88 @@ describe('合同接口适配层', () => {
     expect(request.name).toBe('合同A')
     expect(request.amount).toBe(100)
     expect(request.clauseIds).toEqual(['cl1'])
+  })
+})
+
+describe('法务与审计接口适配层', () => {
+  it('案件字段兼容 caseNo/code、stageLabel 与时间线', () => {
+    const record = toLegalCase({
+      id: 'lc1',
+      code: 'LC-2026-099',
+      title: '尾款纠纷',
+      caseType: 'CONTRACT',
+      caseRole: 'DEFENDANT',
+      counterpartyName: '甲公司',
+      courtName: '上海仲裁委员会',
+      disputeAmount: '860000',
+      stage: 'EVIDENCE',
+      riskLevel: 'HIGH',
+      events: [{ stage: 'INTAKE', label: '立案受理', occurredAt: '2026-01-02T10:00:00' }]
+    })
+    expect(record.caseNo).toBe('LC-2026-099')
+    expect(record.typeLabel).toBe('合同纠纷')
+    expect(record.roleLabel).toBe('被告')
+    expect(record.amount).toBe(860000)
+    expect(record.stageLabel).toBe('证据准备')
+    expect(record.riskLabel).toBe('高风险')
+    expect(record.timeline[0].title).toBe('立案受理')
+  })
+
+  it('律师、咨询、知识产权与费用字段映射', () => {
+    const lawyer = toLawyer({ lawyerName: '赵立', lawFirm: '锦天城', specialties: '商事诉讼、仲裁', score: 4.8, activeCases: 12 })
+    expect(lawyer.name).toBe('赵立')
+    expect(lawyer.firm).toBe('锦天城')
+    expect(lawyer.specialty).toEqual(['商事诉讼', '仲裁'])
+    expect(lawyer.caseCount).toBe(12)
+
+    const consultation = toConsultation({ subject: '条款咨询', requesterName: '陈涛', status: 'ASSIGNED', reply: '建议修订' })
+    expect(consultation.title).toBe('条款咨询')
+    expect(consultation.statusLabel).toBe('处理中')
+    expect(consultation.answer).toBe('建议修订')
+
+    const ip = toIpAsset({ title: '隔离方法', ipType: 'PATENT', status: 'GRANTED', appNo: 'CN2024', annuity: 9000 })
+    expect(ip.name).toBe('隔离方法')
+    expect(ip.typeLabel).toBe('专利')
+    expect(ip.applicationNo).toBe('CN2024')
+
+    const risk = toLegalRisk({ name: '回款风险', likelihood: 4, impact: 5, status: 'OPEN' })
+    expect(risk.score).toBe(20)
+    expect(risk.level).toBe('CRITICAL')
+    expect(risk.levelLabel).toBe('重大风险')
+
+    const fee = toLegalFee({ code: 'LF-1', feeType: 'COUNSEL', payeeName: '锦天城', amount: 68000, status: 'PAID' })
+    expect(fee.typeLabel).toBe('律师费')
+    expect(fee.statusLabel).toBe('已支付')
+    expect(fee.payee).toBe('锦天城')
+  })
+
+  it('审计计划项目、问题、举报与请求体映射', () => {
+    const plan = toAuditPlan({
+      code: 'AP-1',
+      title: '采购专项',
+      planType: 'SPECIAL',
+      status: 'IN_PROGRESS',
+      items: [{ projectNo: 'P-1', title: '订单测试', status: 'REVIEW', progress: 90 }]
+    })
+    expect(plan.planNo).toBe('AP-1')
+    expect(plan.typeLabel).toBe('专项审计')
+    expect(plan.projects[0].statusLabel).toBe('复核中')
+
+    const issue = toAuditIssue({ code: 'AI-1', name: '账户变更', source: 'AUDIT', level: 'HIGH', status: 'OVERDUE' })
+    expect(issue.sourceLabel).toBe('审计发现')
+    expect(issue.severityLabel).toBe('重大')
+    expect(issue.statusLabel).toBe('已逾期')
+
+    const whistle = toWhistleCase({ code: 'WB-1', channel: 'EMAIL', category: 'BRIBE', anonymous: true, status: 'INVESTIGATING' })
+    expect(whistle.channelLabel).toBe('举报邮箱')
+    expect(whistle.categoryLabel).toBe('商业贿赂')
+    expect(whistle.statusLabel).toBe('调查中')
+
+    expect(toConsultationRequest({ title: ' 咨询 ', question: ' 问题 ' })).toMatchObject({
+      title: '咨询',
+      question: '问题',
+      category: '合同审查',
+      priority: 'MEDIUM'
+    })
   })
 })

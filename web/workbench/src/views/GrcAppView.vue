@@ -34,7 +34,7 @@ onMounted(async () => {
       mock: USING_MOCK
     })
   } catch (e) {
-    error.value = `合同全生命周期应用加载失败：${e.message}。请确认合同应用已在 5179 端口启动。`
+    error.value = `治理、风险与合规应用加载失败：${e.message}。请确认合同应用已在 5179 端口启动。`
     loading.value = false
   }
 })
@@ -51,7 +51,7 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <header class="topbar">
-      <div class="brand">丰麟云枢 · 合同全生命周期</div>
+      <div class="brand">丰麟云枢 · 治理、风险与合规</div>
       <div class="who">
         <span v-if="USING_MOCK" class="mock-tag">演示数据</span>
         <span class="tenant">{{ session.tenantName }}</span>
@@ -62,17 +62,18 @@ onBeforeUnmount(() => {
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>丰麟云合同·合同全生命周期</h1>
+          <h1>丰麟云合同 · 法务与内控审计</h1>
           <p class="muted grc-app-sub" style="margin-top: 8px;">
-            独立构建、独立部署的合同微应用，由工作台按应用清单装载；合同看板、列表、审批签署、
-            变更续签、模板条款、相对方与到期提醒共用同一登录态、租户上下文与权限点。
+            独立构建、独立部署的治理微应用，由工作台按应用清单装载；合同全生命周期、法务与诉讼、
+            内控与审计共用同一登录态、租户上下文与权限点，支持
+            <code>/apps/grc?tab=legal</code> 与 <code>/apps/grc?tab=audit</code> 深链。
           </p>
         </div>
         <span class="pill">微前端 · ESM 装载</span>
       </div>
 
       <div ref="container" class="micro-shell">
-        <div v-if="loading" class="loading">正在装载合同全生命周期应用…</div>
+        <div v-if="loading" class="loading">正在装载治理、风险与合规应用…</div>
       </div>
       <p v-if="error" class="error" style="margin-top: 14px;">{{ error }}</p>
     </div>

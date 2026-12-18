@@ -104,3 +104,83 @@ describe('合同 mock 传输层', () => {
     expect([...days].sort((a, b) => a - b)).toEqual(days)
   })
 })
+
+describe('法务与审计 mock 传输层', () => {
+  it('案件列表支持阶段筛选，阶段推进写入时间线', async () => {
+    const transport = setup()
+    const list = await transport.handle('/api/grc/legal/cases?stage=EVIDENCE')
+    expect(list.items.length).toBeGreaterThan(0)
+    expect(list.items.every(item => item.stage === 'EVIDENCE')).toBe(true)
+
+    const target = list.items[0]
+    const result = await transport.handle(`/api/grc/legal/cases/${target.id}/advance`, {
+      method: 'POST',
+      body: { stage: 'FIRST_HEARING', comment: '完成证据交换，进入开庭阶段' }
+    })
+    expect(result.stage).toBe('FIRST_HEARING')
+    expect(result.timeline[0].type).toBe('FIRST_HEARING')
+    expect(result.timeline[0].detail).toContain('证据交换')
+  })
+
+  it('咨询工单、法律风险与费用登记落入台账', async () => {
+    const transport = setup()
+    const consultation = await transport.handle('/api/grc/legal/consultations', {
+      method: 'POST',
+      body: { title: '新合同条款咨询', question: '背靠背条款是否可签', department: '采购中心' }
+    })
+    expect(consultation.status).toBe('OPEN')
+    expect(transport.state.consultations[0].id).toBe(consultation.id)
+
+    const risk = await transport.handle('/api/grc/legal/risks', {
+      method: 'POST',
+      body: { title: '供应商集中度风险', probability: 4, impact: 5 }
+    })
+    expect(risk.level).toBe('CRITICAL')
+    expect(risk.score).toBe(20)
+
+    const fee = await transport.handle('/api/grc/legal/fees', {
+      method: 'POST',
+      body: { payee: '上海锦天城律师事务所', amount: 12000, type: 'COUNSEL' }
+    })
+    expect(fee.status).toBe('PLANNED')
+    expect(fee.amount).toBe(12000)
+  })
+
+  it('审计计划推进、问题整改与举报调查按流程流转', async () => {
+    const transport = setup()
+    const plan = transport.state.auditPlans.find(item => item.status === 'APPROVED')
+    const advanced = await transport.handle(`/api/grc/audit/plans/${plan.id}/advance`, {
+      method: 'POST',
+      body: { status: 'IN_PROGRESS', comment: '批准进场' }
+    })
+    expect(advanced.status).toBe('IN_PROGRESS')
+
+    const issue = transport.state.auditIssues.find(item => item.status === 'RECTIFYING')
+    const rectified = await transport.handle(`/api/grc/audit/issues/${issue.id}/rectify`, {
+      method: 'POST',
+      body: { progress: 100, rectification: '补充确认函并完成流程修订' }
+    })
+    expect(rectified.progress).toBe(100)
+    expect(rectified.status).toBe('PENDING_VERIFY')
+
+    const whistle = transport.state.whistleCases.find(item => item.status === 'RECEIVED')
+    const moved = await transport.handle(`/api/grc/audit/whistleblowing/${whistle.id}/advance`, {
+      method: 'POST',
+      body: { status: 'INVESTIGATING', findings: '完成初步核实，决定立案调查' }
+    })
+    expect(moved.status).toBe('INVESTIGATING')
+    expect(moved.findings).toContain('立案调查')
+  })
+
+  it('风险矩阵与控制点返回完整统计字段', async () => {
+    const transport = setup()
+    const risks = await transport.handle('/api/grc/audit/risk-matrix')
+    expect(risks.items.length).toBeGreaterThan(0)
+    expect(risks.items[0].residualScore).toBeGreaterThan(0)
+
+    const controls = await transport.handle('/api/grc/audit/controls?status=EFFECTIVE')
+    expect(controls.items.every(item => item.status === 'EFFECTIVE')).toBe(true)
+    const plans = await transport.handle('/api/grc/audit/plans')
+    expect(plans.items[0].projects.length).toBeGreaterThan(0)
+  })
+})

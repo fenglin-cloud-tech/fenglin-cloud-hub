@@ -7,19 +7,41 @@
 import { mockTransport } from './mock/transport'
 import {
   toActionRequest,
+  toAdvanceCaseRequest,
+  toAuditAdvanceRequest,
+  toAuditControls,
+  toAuditIssues,
+  toAuditPlan,
+  toAuditPlans,
+  toAuditRisks,
   toClause,
   toClauses,
+  toConsultation,
+  toConsultationRequest,
+  toConsultations,
   toContract,
   toContractDetail,
   toContractPage,
   toContractRequest,
+  toIpAssets,
+  toIssueRectifyRequest,
+  toLawyers,
+  toLegalCase,
+  toLegalCases,
+  toLegalFees,
+  toLegalRiskRequest,
+  toLegalRisks,
+  toLegalFeeRequest,
   toMeta,
   toOverview,
   toParties,
   toParty,
   toReminders,
   toTemplate,
-  toTemplates
+  toTemplates,
+  toWhistleAdvanceRequest,
+  toWhistleCases,
+  toWorkpapers
 } from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -114,7 +136,7 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       throw error
     }
     if (payload === null && raw) {
-      throw new Error('合同接口返回非 JSON 数据，请确认网关与 /api/grc 服务已就绪')
+      throw new Error('治理接口返回非 JSON 数据，请确认网关与 /api/grc 服务已就绪')
     }
     return unwrap(payload)
   }
@@ -179,6 +201,104 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     reminders: async (days = 30) => toReminders(await request(withQuery('/api/grc/reminders', { days }))),
 
     scanReminders: async (days = 30) =>
-      await request('/api/grc/reminders/scan', { method: 'POST', body: { withinDays: days } })
+      await request('/api/grc/reminders/scan', { method: 'POST', body: { withinDays: days } }),
+
+    /* ---------- 法务与诉讼（契约待发布，按 REST 约定先行） ---------- */
+    legalCases: async (params = {}) =>
+      toLegalCases(await request(withQuery('/api/grc/legal/cases', params))),
+
+    legalCase: async id => toLegalCase(await request(`/api/grc/legal/cases/${id}`)),
+
+    advanceLegalCase: async (id, body = {}) =>
+      toLegalCase(
+        await request(`/api/grc/legal/cases/${id}/advance`, {
+          method: 'POST',
+          body: toAdvanceCaseRequest(body)
+        })
+      ),
+
+    lawyers: async (params = {}) =>
+      toLawyers(await request(withQuery('/api/grc/legal/lawyers', params))),
+
+    consultations: async (params = {}) =>
+      toConsultations(await request(withQuery('/api/grc/legal/consultations', params))),
+
+    createConsultation: async body =>
+      toConsultation(
+        await request('/api/grc/legal/consultations', {
+          method: 'POST',
+          body: toConsultationRequest(body)
+        })
+      ),
+
+    ipAssets: async (params = {}) =>
+      toIpAssets(await request(withQuery('/api/grc/legal/ip-assets', params))),
+
+    legalRisks: async (params = {}) =>
+      toLegalRisks(await request(withQuery('/api/grc/legal/risks', params))),
+
+    createLegalRisk: async body =>
+      toLegalRisks(
+        [await request('/api/grc/legal/risks', { method: 'POST', body: toLegalRiskRequest(body) })]
+      )[0],
+
+    legalFees: async (params = {}) =>
+      toLegalFees(await request(withQuery('/api/grc/legal/fees', params))),
+
+    createLegalFee: async body =>
+      toLegalFees(
+        { items: [await request('/api/grc/legal/fees', { method: 'POST', body: toLegalFeeRequest(body) })] }
+      ).items[0],
+
+    /* ---------- 内控与审计（契约待发布，按 REST 约定先行） ---------- */
+    auditRisks: async (params = {}) =>
+      toAuditRisks(await request(withQuery('/api/grc/audit/risk-matrix', params))),
+
+    auditControls: async (params = {}) =>
+      toAuditControls(await request(withQuery('/api/grc/audit/controls', params))),
+
+    auditPlans: async (params = {}) =>
+      toAuditPlans(await request(withQuery('/api/grc/audit/plans', params))),
+
+    auditPlan: async id => toAuditPlan(await request(`/api/grc/audit/plans/${id}`)),
+
+    advanceAuditPlan: async (id, body = {}) =>
+      toAuditPlan(
+        await request(`/api/grc/audit/plans/${id}/advance`, {
+          method: 'POST',
+          body: toAuditAdvanceRequest(body)
+        })
+      ),
+
+    workpapers: async (params = {}) =>
+      toWorkpapers(await request(withQuery('/api/grc/audit/workpapers', params))),
+
+    auditIssues: async (params = {}) =>
+      toAuditIssues(await request(withQuery('/api/grc/audit/issues', params))),
+
+    rectifyAuditIssue: async (id, body = {}) =>
+      toAuditIssues(
+        {
+          items: [
+            await request(`/api/grc/audit/issues/${id}/rectify`, {
+              method: 'POST',
+              body: toIssueRectifyRequest(body)
+            })
+          ]
+        }
+      ).items[0],
+
+    whistleCases: async (params = {}) =>
+      toWhistleCases(await request(withQuery('/api/grc/audit/whistleblowing', params))),
+
+    advanceWhistleCase: async (id, body = {}) =>
+      toWhistleCases(
+        [
+          await request(`/api/grc/audit/whistleblowing/${id}/advance`, {
+            method: 'POST',
+            body: toWhistleAdvanceRequest(body)
+          })
+        ]
+      )[0]
   }
 }
