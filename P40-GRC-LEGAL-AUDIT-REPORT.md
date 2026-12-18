@@ -144,7 +144,7 @@ OEE 查询窗口硬编码 `from=to=2026-12-18`，但报工记录使用服务端�
 | 类型 | 路径 |
 | --- | --- |
 | 代码提交 | `p40-grc-legal-audit` 分支（见报告末尾提交 SHA） |
-| bundle | `/trae/shared/agv2_2b79e26a53b68d473aa0f3007f1e529b8f0a328d/p40-grc-legal-audit-backend/fenglin-cloud-hub-p40-grc-legal-audit.bundle` |
+| bundle | `/trae/shared/agv2_2b79e26a53b68d473aa0f3007f1e529b8f0a328d/p40-grc-legal-audit-backend/fenglin-cloud-hub-p40-grc-legal-audit.bundle`（增量包，前置引用 `4814a60`） |
 | patch（基于 `4814a60`） | `/trae/shared/agv2_2b79e26a53b68d473aa0f3007f1e529b8f0a328d/p40-grc-legal-audit-backend/p40-grc-legal-audit-on-4814a60.patch` |
 | 本报告 | 仓库根 `P40-GRC-LEGAL-AUDIT-REPORT.md`（同份复制到共享目录） |
 
