@@ -146,8 +146,8 @@ git clone --branch p2-complete <full.bundle> repo
 # 增量（仓库已在 3a721e8e）
 git fetch <incremental.bundle> refs/heads/p2-complete:refs/heads/p2-complete \
   refs/tags/p2-complete:refs/tags/p2-complete
-# 补丁
-git am p2-complete-from-3a721e8e.patch
+# 补丁（含 docs/screenshots 二进制差异，需 --binary）
+git apply p2-complete-from-3a721e8e.patch
 ```
 
 `4feac8d` 是 AI 两包共同基点、同时是 `3a721e8e` 的祖先，增量 bundle 会将其记录为第二个 prerequisite，随基线一并满足（已在仅含 `3a721e8e` 历史的临时仓库实测可正常 fetch）。
