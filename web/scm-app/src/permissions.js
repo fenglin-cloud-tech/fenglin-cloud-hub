@@ -42,10 +42,12 @@ export function resolveViewMode(permissions = []) {
   const modules = [
     can.has(SCM_PERMISSIONS.SUPPLIER_READ),
     can.has(SCM_PERMISSIONS.PURCHASE_READ),
-    can.has(SCM_PERMISSIONS.INVENTORY_READ)
+    can.has(SCM_PERMISSIONS.INVENTORY_READ),
+    can.has(SCM_PERMISSIONS.LOGISTICS_READ),
+    can.has(SCM_PERMISSIONS.REPLENISH_READ)
   ].filter(Boolean).length
-  const writes = can.values.some(item => /:(write|review|approve|receive|block|evaluate|transfer|count|reserve)$/.test(item))
-  if (modules === 3 && writes) {
+  const writes = can.values.some(item => /:(write|review|approve|receive|block|evaluate|transfer|count|reserve|settle|claim)$/.test(item))
+  if (modules === 5 && writes) {
     return 'full'
   }
   if (writes) {
@@ -216,11 +218,124 @@ export function missingPermissionNotes(permissionSet, permissions = []) {
   }))
 }
 
+/** 物流动作矩阵：计划创建/发运、运单推进与签收、运费对账、异常上报与赔付 */
+export function logisticsActionStates(record = {}, { permissionSet } = {}) {
+  const has = permission => Boolean(permissionSet?.has(permission))
+  const status = record?.status || ''
+
+  const createPlan = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    missingReason: '缺少物流作业权限 scm:logistics:write'
+  })
+
+  const dispatch = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    allowed: ['DRAFT', 'LOADING'].includes(status),
+    missingReason: '缺少物流作业权限 scm:logistics:write',
+    denyReason: '仅待配载或配载中的运输计划可发运'
+  })
+
+  const advance = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    allowed: ['CREATED', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(status),
+    missingReason: '缺少物流作业权限 scm:logistics:write',
+    denyReason: '运单已签收、异常或退回，无法继续推进节点'
+  })
+
+  const sign = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    allowed: ['PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(status),
+    missingReason: '缺少物流作业权限 scm:logistics:write',
+    denyReason: '仅已揽收、运输中或派送中的运单可签收'
+  })
+
+  const confirmSettlement = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_SETTLE,
+    allowed: ['PENDING', 'MATCHED', 'DISPUTED', 'CONFIRMED'].includes(status),
+    missingReason: '缺少运费结算权限 scm:logistics:settle',
+    denyReason: '该账单已结算，无需重复确认'
+  })
+
+  const disputeSettlement = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_SETTLE,
+    allowed: ['PENDING', 'MATCHED', 'CONFIRMED'].includes(status),
+    missingReason: '缺少运费结算权限 scm:logistics:settle',
+    denyReason: '仅待对账、已匹配或已确认的账单可提出差异'
+  })
+
+  const reportException = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    missingReason: '缺少物流作业权限 scm:logistics:write'
+  })
+
+  const handleException = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_WRITE,
+    allowed: ['OPEN', 'PROCESSING'].includes(status),
+    missingReason: '缺少物流作业权限 scm:logistics:write',
+    denyReason: '仅待处理或处理中的异常可推进处理'
+  })
+
+  const claim = actionState({
+    can: has,
+    permission: SCM_PERMISSIONS.LOGISTICS_CLAIM,
+    allowed: ['OPEN', 'PROCESSING', 'CLAIMING'].includes(status),
+    missingReason: '缺少异常赔付权限 scm:logistics:claim',
+    denyReason: '该异常已结案，无法再发起赔付'
+  })
+
+  return { createPlan, dispatch, advance, sign, confirmSettlement, disputeSettlement, reportException, handleException, claim }
+}
+
+/** 补货动作矩阵：策略维护、建议审批与执行、缺料转补货 */
+export function replenishmentActionStates({ permissionSet } = {}) {
+  const has = permission => Boolean(permissionSet?.has(permission))
+  return {
+    adjustPolicy: actionState({
+      can: has,
+      permission: SCM_PERMISSIONS.REPLENISH_WRITE,
+      missingReason: '缺少补货策略维护权限 scm:replenish:write'
+    }),
+    approveSuggestion: actionState({
+      can: has,
+      permission: SCM_PERMISSIONS.REPLENISH_APPROVE,
+      missingReason: '缺少补货建议审批权限 scm:replenish:approve'
+    }),
+    executeSuggestion: actionState({
+      can: has,
+      permission: SCM_PERMISSIONS.REPLENISH_WRITE,
+      missingReason: '缺少补货执行权限 scm:replenish:write'
+    }),
+    dismissSuggestion: actionState({
+      can: has,
+      permission: SCM_PERMISSIONS.REPLENISH_APPROVE,
+      missingReason: '缺少补货建议审批权限 scm:replenish:approve'
+    }),
+    createSuggestion: actionState({
+      can: has,
+      permission: SCM_PERMISSIONS.REPLENISH_WRITE,
+      missingReason: '缺少补货执行权限 scm:replenish:write'
+    })
+  }
+}
+
 const PERMISSION_LABEL_FALLBACK = {
   'scm:supplier:write': '维护供应商档案',
   'scm:supplier:approve': '供应商准入审核与冻结/黑名单',
   'scm:purchase:write': '维护采购单据与收货',
   'scm:purchase:approve': '采购审批',
   'scm:inventory:write': '出入库、调拨与物料维护',
-  'scm:inventory:adjust': '库存盘点差异调整'
+  'scm:inventory:adjust': '库存盘点差异调整',
+  'scm:logistics:write': '承运商、运输计划与运单作业',
+  'scm:logistics:settle': '运费结算与对账确认',
+  'scm:logistics:claim': '运输异常赔付处理',
+  'scm:replenish:write': '安全库存策略与补货执行',
+  'scm:replenish:approve': '补货与调拨建议审批'
 }

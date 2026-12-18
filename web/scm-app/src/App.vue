@@ -4,6 +4,8 @@ import AppHeader from './components/AppHeader.vue'
 import SupplierModule from './components/SupplierModule.vue'
 import PurchaseModule from './components/PurchaseModule.vue'
 import InventoryModule from './components/InventoryModule.vue'
+import LogisticsModule from './components/LogisticsModule.vue'
+import ReplenishmentModule from './components/ReplenishmentModule.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import { MODULES, MODULE_MAP, PERSONAS } from './constants'
 import { createPermissionSet, findPersona, personaByPermissions, resolveViewMode } from './permissions'
@@ -91,7 +93,9 @@ const activeModule = ref(
 const activeSubs = reactive({
   supplier: 'list',
   purchase: 'requisitions',
-  inventory: 'warehouses'
+  inventory: 'warehouses',
+  logistics: 'carriers',
+  replenishment: 'forecast'
 })
 
 const requestedSub = (props.initialSub || readParam('sub') || '').trim()
@@ -254,10 +258,10 @@ onMounted(loadMeta)
       <div class="scm-card scm-denied">
         <h3>无供应链微应用访问权限</h3>
         <p class="scm-muted">
-          当前账号缺少供应链读取权限，无法查看供应商、采购与库存仓储数据。
+          当前账号缺少供应链读取权限，无法查看供应商、采购、库存、物流运输与需求补货数据。
           请联系租户管理员在角色中授予
-          <code>scm:supplier:read</code>、<code>scm:purchase:read</code>
-          或 <code>scm:inventory:read</code>。
+          <code>scm:supplier:read</code>、<code>scm:purchase:read</code>、<code>scm:inventory:read</code>、
+          <code>scm:logistics:read</code> 或 <code>scm:replenish:read</code>。
         </p>
         <button class="scm-btn primary" type="button" style="margin-top: 16px;" @click="retryPermissions">
           重新检查权限
@@ -297,7 +301,7 @@ onMounted(loadMeta)
           <strong>供应链 · 微应用</strong>
           租户 {{ tenantName || '—' }}<br />
           权限 {{ effectivePermissions.length }} 项 · {{ today() }}<br />
-          供应商 / 采购 / 库存三域统一工作台
+          供应商 / 采购 / 库存 / 物流 / 补货五域统一工作台
         </div>
       </aside>
 
@@ -338,13 +342,28 @@ onMounted(loadMeta)
         />
 
         <InventoryModule
-          v-else
+          v-else-if="activeModule === 'inventory'"
           :key="`inventory-${refreshKey}`"
           :sub="activeSub"
         />
 
+        <LogisticsModule
+          v-else-if="activeModule === 'logistics'"
+          :key="`logistics-${refreshKey}`"
+          :sub="activeSub"
+        />
+
+        <ReplenishmentModule
+          v-else
+          :key="`replenishment-${refreshKey}`"
+          :sub="activeSub"
+        />
+
         <footer class="scm-app-foot">
-          <span>权限口径：<code>scm:supplier:*</code> · <code>scm:purchase:*</code> · <code>scm:inventory:*</code></span>
+          <span>
+            权限口径：<code>scm:supplier:*</code> · <code>scm:purchase:*</code> · <code>scm:inventory:*</code>
+            · <code>scm:logistics:*</code> · <code>scm:replenish:*</code>
+          </span>
           <span>数据模式：{{ mockEnabled ? '演示数据（可在右上角切换真实接口）' : '真实接口 /api/scm/**' }}</span>
         </footer>
       </main>

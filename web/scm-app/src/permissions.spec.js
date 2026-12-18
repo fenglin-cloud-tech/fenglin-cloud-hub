@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   actionState,
   createPermissionSet,
+  logisticsActionStates,
   missingPermissionNotes,
   purchaseActionStates,
+  replenishmentActionStates,
   resolveViewMode,
   supplierActionStates
 } from './permissions'
@@ -83,5 +85,57 @@ describe('供应链权限视图', () => {
     ])
     expect(notes).toHaveLength(2)
     expect(notes.map(item => item.permission)).toContain('scm:supplier:write')
+  })
+
+  it('物流与补货权限参与视图模式判定', () => {
+    expect(resolveViewMode([SCM_PERMISSIONS.LOGISTICS_READ, SCM_PERMISSIONS.REPLENISH_READ])).toBe('readonly')
+    expect(resolveViewMode([SCM_PERMISSIONS.LOGISTICS_READ, SCM_PERMISSIONS.LOGISTICS_SETTLE])).toBe('operator')
+    expect(resolveViewMode(ALL)).toBe('full')
+  })
+
+  it('物流动作按权限与单据状态联动', () => {
+    const reader = logisticsActionStates({ status: 'LOADING' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_READ])
+    })
+    expect(reader.dispatch.visible).toBe(false)
+    expect(reader.dispatch.reason).toContain('scm:logistics:write')
+
+    const writer = logisticsActionStates({ status: 'LOADING' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_WRITE])
+    })
+    expect(writer.dispatch.allowed).toBe(true)
+    expect(logisticsActionStates({ status: 'DISPATCHED' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_WRITE])
+    }).dispatch.allowed).toBe(false)
+
+    const settle = logisticsActionStates({ status: 'SETTLED' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_SETTLE])
+    })
+    expect(settle.confirmSettlement.allowed).toBe(false)
+    expect(settle.confirmSettlement.reason).toContain('已结算')
+
+    const claim = logisticsActionStates({ status: 'CLOSED' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_CLAIM])
+    })
+    expect(claim.claim.allowed).toBe(false)
+    expect(logisticsActionStates({ status: 'OPEN' }, {
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.LOGISTICS_WRITE])
+    }).claim.visible).toBe(false)
+  })
+
+  it('补货审批与执行权限分离', () => {
+    const planner = replenishmentActionStates({
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.REPLENISH_WRITE])
+    })
+    expect(planner.adjustPolicy.allowed).toBe(true)
+    expect(planner.executeSuggestion.allowed).toBe(true)
+    expect(planner.approveSuggestion.visible).toBe(false)
+    expect(planner.approveSuggestion.reason).toContain('scm:replenish:approve')
+
+    const approver = replenishmentActionStates({
+      permissionSet: createPermissionSet([SCM_PERMISSIONS.REPLENISH_APPROVE])
+    })
+    expect(approver.approveSuggestion.allowed).toBe(true)
+    expect(approver.executeSuggestion.visible).toBe(false)
   })
 })

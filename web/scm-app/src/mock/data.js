@@ -1091,6 +1091,731 @@ export function createSeed() {
     { id: 'rs_006', no: 'RS-2026-0046', materialId: 'mat_003', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', warehouseId: 'wh_002', warehouseName: '苏州电子仓', quantity: 6, sourceType: '生产工单', sourceNo: 'MO-2026-0448', status: 'FULFILLED', requester: '顾伟', createdAt: '2026-12-10T02:00:00', requiredAt: '2026-12-15' }
   ]
 
+  // ---------- 物流与运输 ----------
+  const carriers = [
+    {
+      id: 'car_001',
+      code: 'CAR-2026-001',
+      name: '顺丰供应链（华东）',
+      shortName: '顺丰华东',
+      level: 'STRATEGIC',
+      modes: ['FTL', 'EXPRESS'],
+      status: 'ACTIVE',
+      contact: '张宏',
+      phone: '400-111-8888',
+      serviceLevel: '次日达 · 全程温控可选',
+      onTimeRate: 0.978,
+      damageRate: 0.002,
+      rating: 4.8,
+      monthAmount: 268400,
+      paymentTerm: 'NET_30',
+      cooperationSince: '2021-03-01',
+      remark: '华东主承运商，整车与快递双通道，异常响应 2 小时内。',
+      lanes: [
+        { id: 'ln_001', code: 'SH-SZ', from: '上海', to: '苏州', mode: 'FTL', distanceKm: 108, transitHours: 6, basePrice: 620, pricePerKg: 0.85, minCharge: 320, capacityTon: 12, tempControl: false, status: 'ACTIVE' },
+        { id: 'ln_002', code: 'SH-GZ', from: '上海', to: '广州', mode: 'FTL', distanceKm: 1430, transitHours: 26, basePrice: 6800, pricePerKg: 1.15, minCharge: 2400, capacityTon: 18, tempControl: false, status: 'ACTIVE' },
+        { id: 'ln_003', code: 'SH-NB', from: '上海', to: '宁波', mode: 'EXPRESS', distanceKm: 220, transitHours: 8, basePrice: 460, pricePerKg: 0.95, minCharge: 180, capacityTon: 5, tempControl: false, status: 'ACTIVE' }
+      ]
+    },
+    {
+      id: 'car_002',
+      code: 'CAR-2026-002',
+      name: '德邦快运（上海）',
+      shortName: '德邦快运',
+      level: 'CORE',
+      modes: ['LTL', 'FTL'],
+      status: 'ACTIVE',
+      contact: '李文博',
+      phone: '021-6688-2210',
+      serviceLevel: '零担 48 小时达',
+      onTimeRate: 0.944,
+      damageRate: 0.006,
+      rating: 4.3,
+      monthAmount: 126800,
+      paymentTerm: 'NET_60',
+      cooperationSince: '2022-07-15',
+      remark: '零担主力，支持多点卸货与回单电子化。',
+      lanes: [
+        { id: 'ln_004', code: 'SH-SZ-LTL', from: '上海', to: '苏州', mode: 'LTL', distanceKm: 108, transitHours: 12, basePrice: 180, pricePerKg: 0.62, minCharge: 90, capacityTon: 3, tempControl: false, status: 'ACTIVE' },
+        { id: 'ln_005', code: 'SH-HZ', from: '上海', to: '杭州', mode: 'LTL', distanceKm: 175, transitHours: 16, basePrice: 220, pricePerKg: 0.66, minCharge: 100, capacityTon: 3, tempControl: false, status: 'ACTIVE' }
+      ]
+    },
+    {
+      id: 'car_003',
+      code: 'CAR-2026-003',
+      name: '中远海运集运',
+      shortName: '中远集运',
+      level: 'STRATEGIC',
+      modes: ['SEA', 'RAIL'],
+      status: 'ACTIVE',
+      contact: '周海峰',
+      phone: '021-6595-7788',
+      serviceLevel: '海运周班 · 铁路 5 日达',
+      onTimeRate: 0.961,
+      damageRate: 0.001,
+      rating: 4.6,
+      monthAmount: 412000,
+      paymentTerm: 'NET_60',
+      cooperationSince: '2020-01-10',
+      remark: '大宗原料与出口整柜，铁路班列用于华北调拨。',
+      lanes: [
+        { id: 'ln_006', code: 'SH-GZ-SEA', from: '上海港', to: '广州港', mode: 'SEA', distanceKm: 1650, transitHours: 72, basePrice: 9800, pricePerKg: 0.42, minCharge: 5200, capacityTon: 28, tempControl: false, status: 'ACTIVE' },
+        { id: 'ln_007', code: 'SH-BJ-RAIL', from: '上海', to: '北京', mode: 'RAIL', distanceKm: 1318, transitHours: 120, basePrice: 4200, pricePerKg: 0.78, minCharge: 1800, capacityTon: 25, tempControl: false, status: 'ACTIVE' }
+      ]
+    },
+    {
+      id: 'car_004',
+      code: 'CAR-2026-004',
+      name: '安能物流（试运行）',
+      shortName: '安能物流',
+      level: 'BACKUP',
+      modes: ['LTL'],
+      status: 'TRIAL',
+      contact: '吴倩',
+      phone: '400-820-5566',
+      serviceLevel: '零担经济型',
+      onTimeRate: 0.912,
+      damageRate: 0.011,
+      rating: 3.9,
+      monthAmount: 38600,
+      paymentTerm: 'PREPAID',
+      cooperationSince: '2026-11-01',
+      remark: '旺季备份运力，仅开放华南与华中零担线路。',
+      lanes: [
+        { id: 'ln_008', code: 'SH-WH-LTL', from: '上海', to: '武汉', mode: 'LTL', distanceKm: 830, transitHours: 36, basePrice: 760, pricePerKg: 0.58, minCharge: 260, capacityTon: 5, tempControl: false, status: 'ACTIVE' }
+      ]
+    }
+  ]
+
+  const transportPlans = [
+    {
+      id: 'tp_001',
+      no: 'PL-2026-1218-01',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      laneCode: 'SH-SZ',
+      from: '上海原料仓',
+      to: '苏州电子仓',
+      mode: 'FTL',
+      status: 'LOADING',
+      planDate: '2026-12-18',
+      departAt: '2026-12-18T14:00:00',
+      arriveAt: '2026-12-18T20:00:00',
+      vehicleNo: '沪B·8F221',
+      driver: '李强',
+      driverPhone: '139-1822-6710',
+      capacityTon: 12,
+      loadedWeight: 9.6,
+      capacityVolume: 40,
+      loadedVolume: 32.4,
+      packages: 42,
+      freight: 1860,
+      waybillNos: ['WB-2026-1218-01'],
+      remark: '电子元件恒温要求，配载时避开热源区。',
+      lines: [
+        { id: 'tpl_001', sourceNo: 'PO-2026-0091', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', quantity: 30, unit: '台', weight: 4800, volume: 12.6, toWarehouse: '苏州电子仓' },
+        { id: 'tpl_002', sourceNo: 'PO-2026-0092', materialCode: 'PT-SENSOR-021', materialName: '光电传感器', quantity: 100, unit: '只', weight: 3200, volume: 15.2, toWarehouse: '苏州电子仓' },
+        { id: 'tpl_003', sourceNo: 'MO-2026-0451', materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', quantity: 160, unit: '套', weight: 1600, volume: 4.6, toWarehouse: '苏州电子仓' }
+      ]
+    },
+    {
+      id: 'tp_002',
+      no: 'PL-2026-1218-02',
+      carrierId: 'car_002',
+      carrierName: '德邦快运（上海）',
+      laneCode: 'SH-SZ-LTL',
+      from: '上海成品仓',
+      to: '苏州电子仓',
+      mode: 'LTL',
+      status: 'DRAFT',
+      planDate: '2026-12-19',
+      departAt: '2026-12-19T09:30:00',
+      arriveAt: '2026-12-19T21:30:00',
+      vehicleNo: '',
+      driver: '',
+      driverPhone: '',
+      capacityTon: 3,
+      loadedWeight: 0,
+      capacityVolume: 0,
+      loadedVolume: 0,
+      packages: 0,
+      freight: 0,
+      waybillNos: [],
+      remark: '待确认装载明细后配载。',
+      lines: []
+    },
+    {
+      id: 'tp_003',
+      no: 'PL-2026-1217-04',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      laneCode: 'SH-GZ',
+      from: '上海成品仓',
+      to: '广州周转仓',
+      mode: 'FTL',
+      status: 'DISPATCHED',
+      planDate: '2026-12-17',
+      departAt: '2026-12-17T18:00:00',
+      arriveAt: '2026-12-19T20:00:00',
+      vehicleNo: '沪C·6D902',
+      driver: '王海',
+      driverPhone: '138-6612-3345',
+      capacityTon: 18,
+      loadedWeight: 15.2,
+      capacityVolume: 60,
+      loadedVolume: 47.5,
+      packages: 96,
+      freight: 6800,
+      waybillNos: ['WB-2026-1217-04'],
+      remark: '华南客户整机发货，需回单。',
+      lines: [
+        { id: 'tpl_004', sourceNo: 'SO-2026-1024', materialCode: 'FG-ROBOT-100', materialName: '六轴协作机器人', quantity: 6, unit: '台', weight: 9600, volume: 36, toWarehouse: '广州周转仓' },
+        { id: 'tpl_005', sourceNo: 'SO-2026-1024', materialCode: 'PK-CARTON-070', materialName: '五层瓦楞纸箱', quantity: 320, unit: '个', weight: 5600, volume: 11.5, toWarehouse: '广州周转仓' }
+      ]
+    },
+    {
+      id: 'tp_004',
+      no: 'PL-2026-1217-02',
+      carrierId: 'car_003',
+      carrierName: '中远海运集运',
+      laneCode: 'SH-BJ-RAIL',
+      from: '上海原料仓',
+      to: '北京中转仓',
+      mode: 'RAIL',
+      status: 'IN_TRANSIT',
+      planDate: '2026-12-17',
+      departAt: '2026-12-17T06:00:00',
+      arriveAt: '2026-12-22T06:00:00',
+      vehicleNo: '铁路班列 X8216',
+      driver: '班列调度',
+      driverPhone: '021-6595-7700',
+      capacityTon: 25,
+      loadedWeight: 22.4,
+      capacityVolume: 80,
+      loadedVolume: 71.2,
+      packages: 168,
+      freight: 4200,
+      waybillNos: ['WB-2026-1217-02'],
+      remark: '华北区域原料补库，在途跟踪按班列节点。',
+      lines: [
+        { id: 'tpl_006', sourceNo: 'TR-2026-0033', materialCode: 'RM-STEEL-001', materialName: '冷轧钢板', quantity: 120, unit: '张', weight: 16800, volume: 52, toWarehouse: '北京中转仓' },
+        { id: 'tpl_007', sourceNo: 'TR-2026-0033', materialCode: 'RM-STEEL-002', materialName: '不锈钢板', quantity: 40, unit: '张', weight: 5600, volume: 19.2, toWarehouse: '北京中转仓' }
+      ]
+    },
+    {
+      id: 'tp_005',
+      no: 'PL-2026-1216-03',
+      carrierId: 'car_002',
+      carrierName: '德邦快运（上海）',
+      laneCode: 'SH-HZ',
+      from: '上海成品仓',
+      to: '杭州备件仓',
+      mode: 'LTL',
+      status: 'DELIVERED',
+      planDate: '2026-12-16',
+      departAt: '2026-12-16T08:00:00',
+      arriveAt: '2026-12-17T09:20:00',
+      vehicleNo: '沪A·3K771',
+      driver: '赵磊',
+      driverPhone: '137-5522-8890',
+      capacityTon: 3,
+      loadedWeight: 2.4,
+      capacityVolume: 12,
+      loadedVolume: 9.6,
+      packages: 24,
+      freight: 220,
+      waybillNos: ['WB-2026-1216-03'],
+      remark: '备件补库，已签收。',
+      lines: [
+        { id: 'tpl_008', sourceNo: 'TR-2026-0031', materialCode: 'PT-SENSOR-021', materialName: '光电传感器', quantity: 40, unit: '只', weight: 1280, volume: 6.2, toWarehouse: '杭州备件仓' },
+        { id: 'tpl_009', sourceNo: 'TR-2026-0031', materialCode: 'PT-FASTENER-045', materialName: '内六角螺栓', quantity: 60, unit: '盒', weight: 1120, volume: 3.4, toWarehouse: '杭州备件仓' }
+      ]
+    }
+  ]
+
+  const waybills = [
+    {
+      id: 'wb_001',
+      no: 'WB-2026-1218-01',
+      planId: 'tp_001',
+      planNo: 'PL-2026-1218-01',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      laneCode: 'SH-SZ',
+      mode: 'FTL',
+      status: 'CREATED',
+      sender: '上海原料仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '苏州电子仓',
+      consignee: '顾晓芸',
+      consigneePhone: '139-6211-7742',
+      pieces: 42,
+      weight: 9600,
+      volume: 32.4,
+      freight: 1860,
+      insured: true,
+      insuranceFee: 46.5,
+      signedAt: '',
+      signer: '',
+      estimatedArrival: '2026-12-18T20:00:00',
+      createdAt: '2026-12-18T09:10:00',
+      remark: '待承运商上门揽收。',
+      tracking: [
+        { at: '2026-12-18T09:10:00', code: 'CREATED', node: '运单创建', location: '上海原料仓', operator: '周明', description: '运输计划配载完成，运单已生成并推送承运商' }
+      ]
+    },
+    {
+      id: 'wb_002',
+      no: 'WB-2026-1217-04',
+      planId: 'tp_003',
+      planNo: 'PL-2026-1217-04',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      laneCode: 'SH-GZ',
+      mode: 'FTL',
+      status: 'PICKED_UP',
+      sender: '上海成品仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '广州周转仓',
+      consignee: '罗志强',
+      consigneePhone: '135-7020-8819',
+      pieces: 96,
+      weight: 15200,
+      volume: 47.5,
+      freight: 6800,
+      insured: true,
+      insuranceFee: 170,
+      signedAt: '',
+      signer: '',
+      estimatedArrival: '2026-12-19T20:00:00',
+      createdAt: '2026-12-17T16:20:00',
+      remark: '整机六台，含吊装作业。',
+      tracking: [
+        { at: '2026-12-17T16:20:00', code: 'CREATED', node: '运单创建', location: '上海成品仓', operator: '周明', description: '运输计划发运，运单已下发' },
+        { at: '2026-12-17T18:05:00', code: 'PICKED_UP', node: '已揽收', location: '上海嘉定揽收点', operator: '顺丰 李强', description: '货物清点 96 件，外观完好，装车完成' },
+        { at: '2026-12-17T21:40:00', code: 'DEPARTED', node: '离开发运地', location: '上海青浦分拨中心', operator: '顺丰 李强', description: '干线发车，预计 12-19 20:00 抵达' }
+      ]
+    },
+    {
+      id: 'wb_003',
+      no: 'WB-2026-1217-02',
+      planId: 'tp_004',
+      planNo: 'PL-2026-1217-02',
+      carrierId: 'car_003',
+      carrierName: '中远海运集运',
+      laneCode: 'SH-BJ-RAIL',
+      mode: 'RAIL',
+      status: 'IN_TRANSIT',
+      sender: '上海原料仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '北京中转仓',
+      consignee: '马旭',
+      consigneePhone: '136-1108-5521',
+      pieces: 168,
+      weight: 22400,
+      volume: 71.2,
+      freight: 4200,
+      insured: true,
+      insuranceFee: 105,
+      signedAt: '',
+      signer: '',
+      estimatedArrival: '2026-12-22T06:00:00',
+      createdAt: '2026-12-17T05:00:00',
+      remark: '班列运输，华北原料补库。',
+      tracking: [
+        { at: '2026-12-17T05:00:00', code: 'CREATED', node: '运单创建', location: '上海原料仓', operator: '周明', description: '铁路班列运单生成' },
+        { at: '2026-12-17T06:15:00', code: 'PICKED_UP', node: '已装车', location: '上海闵行铁路货场', operator: '中远 周海峰', description: '168 件加固完成，班列 X8216 编组' },
+        { at: '2026-12-17T09:30:00', code: 'IN_TRANSIT', node: '运输中', location: '南京东编组站', operator: '班列调度', description: '途经南京东，运行正常' },
+        { at: '2026-12-18T07:10:00', code: 'IN_TRANSIT', node: '运输中', location: '徐州北站', operator: '班列调度', description: '临时会让，预计延误 3 小时' }
+      ]
+    },
+    {
+      id: 'wb_004',
+      no: 'WB-2026-1216-03',
+      planId: 'tp_005',
+      planNo: 'PL-2026-1216-03',
+      carrierId: 'car_002',
+      carrierName: '德邦快运（上海）',
+      laneCode: 'SH-HZ',
+      mode: 'LTL',
+      status: 'SIGNED',
+      sender: '上海成品仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '杭州备件仓',
+      consignee: '陈宇',
+      consigneePhone: '135-8812-6634',
+      pieces: 24,
+      weight: 2400,
+      volume: 9.6,
+      freight: 220,
+      insured: false,
+      insuranceFee: 0,
+      signedAt: '2026-12-17T09:20:00',
+      signer: '陈宇',
+      estimatedArrival: '2026-12-17T12:00:00',
+      createdAt: '2026-12-16T07:40:00',
+      remark: '提前送达，回单已上传。',
+      tracking: [
+        { at: '2026-12-16T07:40:00', code: 'CREATED', node: '运单创建', location: '上海成品仓', operator: '周明', description: '零担运单生成' },
+        { at: '2026-12-16T10:20:00', code: 'PICKED_UP', node: '已揽收', location: '上海嘉定网点', operator: '德邦 赵磊', description: '24 件已揽收' },
+        { at: '2026-12-16T19:00:00', code: 'IN_TRANSIT', node: '运输中', location: '嘉兴分拨中心', operator: '德邦 赵磊', description: '中转分拨完成' },
+        { at: '2026-12-17T08:40:00', code: 'OUT_FOR_DELIVERY', node: '派送中', location: '杭州西湖网点', operator: '德邦 赵磊', description: '派送员已出发' },
+        { at: '2026-12-17T09:20:00', code: 'SIGNED', node: '已签收', location: '杭州备件仓', operator: '陈宇', description: '外包装完好，签收 24 件' }
+      ]
+    },
+    {
+      id: 'wb_005',
+      no: 'WB-2026-1216-01',
+      planId: 'tp_006',
+      planNo: 'PL-2026-1216-01',
+      carrierId: 'car_004',
+      carrierName: '安能物流（试运行）',
+      laneCode: 'SH-WH-LTL',
+      mode: 'LTL',
+      status: 'EXCEPTION',
+      sender: '上海原料仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '武汉中转仓',
+      consignee: '黄磊',
+      consigneePhone: '137-0712-8899',
+      pieces: 18,
+      weight: 3200,
+      volume: 12.6,
+      freight: 980,
+      insured: true,
+      insuranceFee: 24.5,
+      signedAt: '',
+      signer: '',
+      estimatedArrival: '2026-12-17T18:00:00',
+      createdAt: '2026-12-16T06:00:00',
+      remark: '外包装破损，已转异常处理。',
+      tracking: [
+        { at: '2026-12-16T06:00:00', code: 'CREATED', node: '运单创建', location: '上海原料仓', operator: '周明', description: '零担运单生成' },
+        { at: '2026-12-16T11:30:00', code: 'PICKED_UP', node: '已揽收', location: '上海青浦网点', operator: '安能 刘伟', description: '18 件已揽收' },
+        { at: '2026-12-17T03:20:00', code: 'EXCEPTION', node: '运输异常', location: '合肥分拨中心', operator: '安能 刘伟', description: '装卸过程中外包装破损，2 件货物受损' }
+      ]
+    },
+    {
+      id: 'wb_006',
+      no: 'WB-2026-1215-08',
+      planId: 'tp_005',
+      planNo: 'PL-2026-1215-08',
+      carrierId: 'car_002',
+      carrierName: '德邦快运（上海）',
+      laneCode: 'SH-SZ-LTL',
+      mode: 'LTL',
+      status: 'RETURNED',
+      sender: '上海成品仓',
+      senderContact: '徐建国 138-1722-0091',
+      receiver: '苏州电子仓',
+      consignee: '顾晓芸',
+      consigneePhone: '139-6211-7742',
+      pieces: 6,
+      weight: 480,
+      volume: 2.1,
+      freight: 180,
+      insured: false,
+      insuranceFee: 0,
+      signedAt: '',
+      signer: '',
+      estimatedArrival: '2026-12-16T12:00:00',
+      createdAt: '2026-12-15T09:00:00',
+      remark: '收件方拒收，运单退回。',
+      tracking: [
+        { at: '2026-12-15T09:00:00', code: 'CREATED', node: '运单创建', location: '上海成品仓', operator: '周明', description: '零担运单生成' },
+        { at: '2026-12-15T15:40:00', code: 'OUT_FOR_DELIVERY', node: '派送中', location: '苏州工业园区网点', operator: '德邦 赵磊', description: '派送员已出发' },
+        { at: '2026-12-16T10:30:00', code: 'RETURNED', node: '已退回', location: '苏州电子仓', operator: '德邦 赵磊', description: '收件方以包装破损拒收，货物退回上海成品仓' }
+      ]
+    }
+  ]
+
+  const freightStatements = [
+    {
+      id: 'fs_001',
+      no: 'FS-2026-11-001',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      period: '2026-11',
+      status: 'PENDING',
+      waybillCount: 32,
+      weight: 186400,
+      amount: 268400,
+      systemAmount: 268400,
+      diffAmount: 0,
+      taxRate: 0.09,
+      paidAmount: 0,
+      dueDate: '2026-12-31',
+      confirmedBy: '',
+      confirmedAt: '',
+      remark: '含整车 18 单、快递 14 单，计费重量与系统一致。',
+      lines: [
+        { waybillNo: 'WB-2026-1108-12', route: '上海 → 广州', weight: 15200, amount: 6800, systemAmount: 6800, diff: 0 },
+        { waybillNo: 'WB-2026-1112-03', route: '上海 → 苏州', weight: 9600, amount: 1860, systemAmount: 1860, diff: 0 },
+        { waybillNo: 'WB-2026-1116-07', route: '上海 → 宁波', weight: 4800, amount: 980, systemAmount: 980, diff: 0 }
+      ]
+    },
+    {
+      id: 'fs_002',
+      no: 'FS-2026-11-002',
+      carrierId: 'car_002',
+      carrierName: '德邦快运（上海）',
+      period: '2026-11',
+      status: 'DISPUTED',
+      waybillCount: 46,
+      weight: 62800,
+      amount: 128600,
+      systemAmount: 127340,
+      diffAmount: 1260,
+      taxRate: 0.09,
+      paidAmount: 0,
+      dueDate: '2026-12-25',
+      confirmedBy: '',
+      confirmedAt: '',
+      remark: '3 单计费重量与系统称重不符，已提交差异申诉。',
+      lines: [
+        { waybillNo: 'WB-2026-1105-21', route: '上海 → 杭州', weight: 2400, amount: 220, systemAmount: 220, diff: 0 },
+        { waybillNo: 'WB-2026-1111-06', route: '上海 → 苏州', weight: 3600, amount: 860, systemAmount: 620, diff: 240 },
+        { waybillNo: 'WB-2026-1120-14', route: '上海 → 杭州', weight: 4200, amount: 1280, systemAmount: 260, diff: 1020 }
+      ]
+    },
+    {
+      id: 'fs_003',
+      no: 'FS-2026-11-003',
+      carrierId: 'car_003',
+      carrierName: '中远海运集运',
+      period: '2026-11',
+      status: 'CONFIRMED',
+      waybillCount: 8,
+      weight: 412000,
+      amount: 412000,
+      systemAmount: 412000,
+      diffAmount: 0,
+      taxRate: 0.09,
+      paidAmount: 0,
+      dueDate: '2026-12-20',
+      confirmedBy: '林清',
+      confirmedAt: '2026-12-15T07:20:00',
+      remark: '海运整柜 6 单、铁路班列 2 单，已确认待付款。',
+      lines: [
+        { waybillNo: 'WB-2026-1102-01', route: '上海港 → 广州港', weight: 28000, amount: 9800, systemAmount: 9800, diff: 0 },
+        { waybillNo: 'WB-2026-1118-02', route: '上海 → 北京', weight: 25000, amount: 4200, systemAmount: 4200, diff: 0 }
+      ]
+    },
+    {
+      id: 'fs_004',
+      no: 'FS-2026-10-001',
+      carrierId: 'car_001',
+      carrierName: '顺丰供应链（华东）',
+      period: '2026-10',
+      status: 'SETTLED',
+      waybillCount: 28,
+      weight: 162400,
+      amount: 241800,
+      systemAmount: 241800,
+      diffAmount: 0,
+      taxRate: 0.09,
+      paidAmount: 241800,
+      dueDate: '2026-11-30',
+      confirmedBy: '林清',
+      confirmedAt: '2026-11-12T03:10:00',
+      remark: '已通过银企直连付款，回单归档。',
+      lines: [
+        { waybillNo: 'WB-2026-1016-05', route: '上海 → 广州', weight: 14800, amount: 6600, systemAmount: 6600, diff: 0 }
+      ]
+    }
+  ]
+
+  const logisticsExceptions = [
+    {
+      id: 'ex_001',
+      no: 'LX-2026-0031',
+      waybillNo: 'WB-2026-1216-01',
+      carrierName: '安能物流（试运行）',
+      type: 'DAMAGE',
+      level: 'HIGH',
+      status: 'OPEN',
+      occurredAt: '2026-12-17T03:20:00',
+      location: '合肥分拨中心',
+      description: '装卸过程中 2 件光电传感器外包装破损，初步判定内部元件受潮。',
+      cargoValue: 28600,
+      claimAmount: 8600,
+      approvedAmount: 0,
+      owner: '周明',
+      handledAt: '',
+      resolution: '',
+      timeline: [
+        { at: '2026-12-17T03:20:00', node: '异常上报', operator: '安能 刘伟', description: '分拨中心反馈外包装破损' },
+        { at: '2026-12-17T04:05:00', node: '登记受理', operator: '周明', description: '创建异常单 LX-2026-0031，通知承运商现场拍照取证' }
+      ]
+    },
+    {
+      id: 'ex_002',
+      no: 'LX-2026-0030',
+      waybillNo: 'WB-2026-1217-02',
+      carrierName: '中远海运集运',
+      type: 'DELAY',
+      level: 'MEDIUM',
+      status: 'PROCESSING',
+      occurredAt: '2026-12-18T07:10:00',
+      location: '徐州北站',
+      description: '班列临时会让，预计延误 3 小时，影响北京中转仓 12-22 上线计划。',
+      cargoValue: 156000,
+      claimAmount: 0,
+      approvedAmount: 0,
+      owner: '赵倩',
+      handledAt: '',
+      resolution: '已协调中转仓调整上线顺序，暂不发起赔付。',
+      timeline: [
+        { at: '2026-12-18T07:10:00', node: '异常上报', operator: '班列调度', description: '徐州北站临时会让' },
+        { at: '2026-12-18T08:00:00', node: '处理中', operator: '赵倩', description: '联系承运商确认预计到达时间，同步中转仓' }
+      ]
+    },
+    {
+      id: 'ex_003',
+      no: 'LX-2026-0029',
+      waybillNo: 'WB-2026-1215-08',
+      carrierName: '德邦快运（上海）',
+      type: 'SHORTAGE',
+      level: 'HIGH',
+      status: 'CLAIMING',
+      occurredAt: '2026-12-16T10:30:00',
+      location: '苏州电子仓',
+      description: '到货 4 件，运单 6 件，少 2 件，承运商确认分拨遗漏。',
+      cargoValue: 8600,
+      claimAmount: 4200,
+      approvedAmount: 3200,
+      owner: '林清',
+      handledAt: '2026-12-17T09:00:00',
+      resolution: '承运商按货物申报价值 3200 元赔付，待财务确认收款。',
+      timeline: [
+        { at: '2026-12-16T10:30:00', node: '异常上报', operator: '顾晓芸', description: '签收时发现少 2 件' },
+        { at: '2026-12-16T14:00:00', node: '举证提交', operator: '周明', description: '上传签收单与装箱照片' },
+        { at: '2026-12-17T09:00:00', node: '赔付核定', operator: '林清', description: '核定赔付 3200 元，进入理赔流程' }
+      ]
+    },
+    {
+      id: 'ex_004',
+      no: 'LX-2026-0027',
+      waybillNo: 'WB-2026-1216-03',
+      carrierName: '德邦快运（上海）',
+      type: 'DAMAGE',
+      level: 'LOW',
+      status: 'CLOSED',
+      occurredAt: '2026-12-17T08:10:00',
+      location: '杭州备件仓',
+      description: '1 箱缓冲棉外箱挤压变形，内部货物完好。',
+      cargoValue: 1200,
+      claimAmount: 800,
+      approvedAmount: 600,
+      owner: '林清',
+      handledAt: '2026-12-17T15:30:00',
+      resolution: '按包装损失赔付 600 元，已结案。',
+      timeline: [
+        { at: '2026-12-17T08:10:00', node: '异常上报', operator: '陈宇', description: '签收发现外箱挤压' },
+        { at: '2026-12-17T15:30:00', node: '结案', operator: '林清', description: '赔付 600 元并归档凭证' }
+      ]
+    }
+  ]
+
+  // ---------- 需求计划与补货 ----------
+  const demandForecasts = [
+    { id: 'fc_001', materialId: 'mat_001', materialCode: 'RM-STEEL-001', materialName: '冷轧钢板', unit: '张', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'A', method: 'HOLT_WINTERS', accuracy: 0.941, bias: 0.018, history: [{ period: '2026-06', qty: 1180 }, { period: '2026-07', qty: 1260 }, { period: '2026-08', qty: 1320 }, { period: '2026-09', qty: 1290 }, { period: '2026-10', qty: 1380 }, { period: '2026-11', qty: 1420 }], forecast: [{ period: '2026-12', qty: 1460, lower: 1320, upper: 1600 }, { period: '2027-01', qty: 1380, lower: 1210, upper: 1550 }, { period: '2027-02', qty: 1510, lower: 1330, upper: 1690 }], trend: 'UP', leadDays: 7, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_002', materialId: 'mat_002', materialCode: 'RM-STEEL-002', materialName: '不锈钢板', unit: '张', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'A', method: 'HOLT_WINTERS', accuracy: 0.918, bias: -0.024, history: [{ period: '2026-06', qty: 420 }, { period: '2026-07', qty: 460 }, { period: '2026-08', qty: 510 }, { period: '2026-09', qty: 480 }, { period: '2026-10', qty: 520 }, { period: '2026-11', qty: 545 }], forecast: [{ period: '2026-12', qty: 560, lower: 490, upper: 630 }, { period: '2027-01', qty: 520, lower: 440, upper: 600 }, { period: '2027-02', qty: 590, lower: 500, upper: 680 }], trend: 'UP', leadDays: 9, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_003', materialId: 'mat_003', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', warehouseId: 'wh_002', warehouseName: '苏州电子仓', abcClass: 'A', method: 'LINEAR_REGRESSION', accuracy: 0.886, bias: 0.041, history: [{ period: '2026-06', qty: 86 }, { period: '2026-07', qty: 92 }, { period: '2026-08', qty: 105 }, { period: '2026-09', qty: 98 }, { period: '2026-10', qty: 112 }, { period: '2026-11', qty: 118 }], forecast: [{ period: '2026-12', qty: 124, lower: 96, upper: 152 }, { period: '2027-01', qty: 116, lower: 84, upper: 148 }, { period: '2027-02', qty: 132, lower: 98, upper: 166 }], trend: 'UP', leadDays: 21, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_004', materialId: 'mat_004', materialCode: 'PT-SENSOR-021', materialName: '光电传感器', unit: '只', warehouseId: 'wh_002', warehouseName: '苏州电子仓', abcClass: 'B', method: 'MOVING_AVERAGE', accuracy: 0.903, bias: -0.011, history: [{ period: '2026-06', qty: 520 }, { period: '2026-07', qty: 560 }, { period: '2026-08', qty: 610 }, { period: '2026-09', qty: 580 }, { period: '2026-10', qty: 640 }, { period: '2026-11', qty: 620 }], forecast: [{ period: '2026-12', qty: 660, lower: 570, upper: 750 }, { period: '2027-01', qty: 590, lower: 490, upper: 690 }, { period: '2027-02', qty: 640, lower: 530, upper: 750 }], trend: 'FLAT', leadDays: 12, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_005', materialId: 'mat_005', materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', unit: '套', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'B', method: 'MOVING_AVERAGE', accuracy: 0.932, bias: 0.006, history: [{ period: '2026-06', qty: 980 }, { period: '2026-07', qty: 1020 }, { period: '2026-08', qty: 1080 }, { period: '2026-09', qty: 1040 }, { period: '2026-10', qty: 1120 }, { period: '2026-11', qty: 1160 }], forecast: [{ period: '2026-12', qty: 1180, lower: 1060, upper: 1300 }, { period: '2027-01', qty: 1090, lower: 950, upper: 1230 }, { period: '2027-02', qty: 1140, lower: 990, upper: 1290 }], trend: 'UP', leadDays: 10, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_006', materialId: 'mat_007', materialCode: 'PK-CARTON-070', materialName: '五层瓦楞纸箱', unit: '个', warehouseId: 'wh_003', warehouseName: '上海成品仓', abcClass: 'C', method: 'MOVING_AVERAGE', accuracy: 0.874, bias: 0.032, history: [{ period: '2026-06', qty: 2400 }, { period: '2026-07', qty: 2600 }, { period: '2026-08', qty: 2850 }, { period: '2026-09', qty: 2700 }, { period: '2026-10', qty: 3100 }, { period: '2026-11', qty: 2980 }], forecast: [{ period: '2026-12', qty: 3200, lower: 2760, upper: 3640 }, { period: '2027-01', qty: 2600, lower: 2100, upper: 3100 }, { period: '2027-02', qty: 2450, lower: 1940, upper: 2960 }], trend: 'DOWN', leadDays: 5, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_007', materialId: 'mat_006', materialCode: 'PT-FASTENER-045', materialName: '内六角螺栓', unit: '盒', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'C', method: 'MOVING_AVERAGE', accuracy: 0.821, bias: -0.052, history: [{ period: '2026-06', qty: 300 }, { period: '2026-07', qty: 280 }, { period: '2026-08', qty: 320 }, { period: '2026-09', qty: 260 }, { period: '2026-10', qty: 340 }, { period: '2026-11', qty: 300 }], forecast: [{ period: '2026-12', qty: 320, lower: 250, upper: 390 }, { period: '2027-01', qty: 280, lower: 200, upper: 360 }, { period: '2027-02', qty: 300, lower: 210, upper: 390 }], trend: 'FLAT', leadDays: 15, updatedAt: '2026-12-18T02:00:00' },
+    { id: 'fc_008', materialId: 'mat_010', materialCode: 'FG-ROBOT-100', materialName: '六轴协作机器人', unit: '台', warehouseId: 'wh_003', warehouseName: '上海成品仓', abcClass: 'A', method: 'LINEAR_REGRESSION', accuracy: 0.962, bias: 0.009, history: [{ period: '2026-06', qty: 6 }, { period: '2026-07', qty: 7 }, { period: '2026-08', qty: 8 }, { period: '2026-09', qty: 7 }, { period: '2026-10', qty: 9 }, { period: '2026-11', qty: 10 }], forecast: [{ period: '2026-12', qty: 11, lower: 8, upper: 14 }, { period: '2027-01', qty: 9, lower: 6, upper: 12 }, { period: '2027-02', qty: 12, lower: 8, upper: 16 }], trend: 'UP', leadDays: 45, updatedAt: '2026-12-18T02:00:00' }
+  ]
+
+  const replenishPolicies = [
+    { id: 'pol_001', materialId: 'mat_001', materialCode: 'RM-STEEL-001', materialName: '冷轧钢板', unit: '张', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'A', policy: 'MIN_MAX', safetyStock: 320, serviceLevel: 0.98, leadDays: 7, avgDailyDemand: 47.2, demandStdDev: 12.4, reorderPoint: 430, maxStock: 1200, reviewCycleDays: 3, onHand: 426, available: 340, updatedAt: '2026-12-15T03:00:00', updatedBy: '孙悦' },
+    { id: 'pol_002', materialId: 'mat_002', materialCode: 'RM-STEEL-002', materialName: '不锈钢板', unit: '张', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'A', policy: 'MIN_MAX', safetyStock: 180, serviceLevel: 0.98, leadDays: 9, avgDailyDemand: 17.8, demandStdDev: 5.2, reorderPoint: 245, maxStock: 640, reviewCycleDays: 3, onHand: 214, available: 190, updatedAt: '2026-12-15T03:00:00', updatedBy: '孙悦' },
+    { id: 'pol_003', materialId: 'mat_003', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', warehouseId: 'wh_002', warehouseName: '苏州电子仓', abcClass: 'A', policy: 'ROP', safetyStock: 60, serviceLevel: 0.99, leadDays: 21, avgDailyDemand: 3.9, demandStdDev: 1.6, reorderPoint: 96, maxStock: 220, reviewCycleDays: 7, onHand: 38, available: 26, updatedAt: '2026-12-16T06:20:00', updatedBy: '孙悦' },
+    { id: 'pol_004', materialId: 'mat_004', materialCode: 'PT-SENSOR-021', materialName: '光电传感器', unit: '只', warehouseId: 'wh_002', warehouseName: '苏州电子仓', abcClass: 'B', policy: 'ROP', safetyStock: 240, serviceLevel: 0.95, leadDays: 12, avgDailyDemand: 21.4, demandStdDev: 6.8, reorderPoint: 330, maxStock: 900, reviewCycleDays: 7, onHand: 186, available: 146, updatedAt: '2026-12-14T02:10:00', updatedBy: '周明' },
+    { id: 'pol_005', materialId: 'mat_005', materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', unit: '套', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'B', policy: 'MIN_MAX', safetyStock: 400, serviceLevel: 0.95, leadDays: 10, avgDailyDemand: 38.5, demandStdDev: 9.1, reorderPoint: 520, maxStock: 1600, reviewCycleDays: 7, onHand: 512, available: 452, updatedAt: '2026-12-12T07:40:00', updatedBy: '周明' },
+    { id: 'pol_006', materialId: 'mat_006', materialCode: 'PT-FASTENER-045', materialName: '内六角螺栓', unit: '盒', warehouseId: 'wh_001', warehouseName: '上海原料仓', abcClass: 'C', policy: 'FIXED_CYCLE', safetyStock: 150, serviceLevel: 0.9, leadDays: 15, avgDailyDemand: 10.2, demandStdDev: 4.4, reorderPoint: 210, maxStock: 600, reviewCycleDays: 14, onHand: 96, available: 96, updatedAt: '2026-12-11T05:30:00', updatedBy: '赵倩' },
+    { id: 'pol_007', materialId: 'mat_007', materialCode: 'PK-CARTON-070', materialName: '五层瓦楞纸箱', unit: '个', warehouseId: 'wh_003', warehouseName: '上海成品仓', abcClass: 'C', policy: 'MIN_MAX', safetyStock: 1200, serviceLevel: 0.9, leadDays: 5, avgDailyDemand: 98.6, demandStdDev: 18.2, reorderPoint: 1450, maxStock: 4000, reviewCycleDays: 14, onHand: 1680, available: 1360, updatedAt: '2026-12-10T01:20:00', updatedBy: '赵倩' },
+    { id: 'pol_008', materialId: 'mat_010', materialCode: 'FG-ROBOT-100', materialName: '六轴协作机器人', unit: '台', warehouseId: 'wh_003', warehouseName: '上海成品仓', abcClass: 'A', policy: 'ROP', safetyStock: 8, serviceLevel: 0.99, leadDays: 45, avgDailyDemand: 0.34, demandStdDev: 0.21, reorderPoint: 18, maxStock: 40, reviewCycleDays: 7, onHand: 6, available: 4, updatedAt: '2026-12-17T08:00:00', updatedBy: '孙悦' }
+  ]
+
+  const replenishSuggestions = [
+    { id: 'sg_001', no: 'RP-2026-0081', type: 'REPLENISH', materialId: 'mat_003', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', warehouseId: 'wh_002', warehouseName: '苏州电子仓', fromWarehouseId: '', fromWarehouseName: '', quantity: 60, available: 26, safetyStock: 60, reorderPoint: 96, urgency: 'HIGH', status: 'PENDING', requiredAt: '2026-12-30', estimatedAmount: 100800, reason: '可用 26 台低于再订货点 96，覆盖率不足 7 天', sourceRef: 'FC-2026-12 / PT-MOTOR-010', createdAt: '2026-12-18T02:10:00' },
+    { id: 'sg_002', no: 'RP-2026-0080', type: 'REPLENISH', materialId: 'mat_004', materialCode: 'PT-SENSOR-021', materialName: '光电传感器', unit: '只', warehouseId: 'wh_002', warehouseName: '苏州电子仓', fromWarehouseId: '', fromWarehouseName: '', quantity: 240, available: 146, safetyStock: 240, reorderPoint: 330, urgency: 'HIGH', status: 'PENDING', requiredAt: '2026-12-28', estimatedAmount: 20640, reason: '预测 12 月需求 660 只，当前可用仅 146 只', sourceRef: 'FC-2026-12 / PT-SENSOR-021', createdAt: '2026-12-18T02:10:00' },
+    { id: 'sg_003', no: 'RP-2026-0079', type: 'TRANSFER', materialId: 'mat_003', materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', warehouseId: 'wh_002', warehouseName: '苏州电子仓', fromWarehouseId: 'wh_004', fromWarehouseName: '广州周转仓', quantity: 14, available: 14, safetyStock: 60, reorderPoint: 96, urgency: 'MEDIUM', status: 'APPROVED', requiredAt: '2026-12-26', estimatedAmount: 23400, reason: '广州周转仓冗余 14 台，调拨可覆盖苏州 3 天需求', sourceRef: 'ST-2026-1204 / wh_004', createdAt: '2026-12-17T05:40:00' },
+    { id: 'sg_004', no: 'RP-2026-0078', type: 'TRANSFER', materialId: 'mat_005', materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', unit: '套', warehouseId: 'wh_001', warehouseName: '上海原料仓', fromWarehouseId: 'wh_004', fromWarehouseName: '广州周转仓', quantity: 80, available: 88, safetyStock: 400, reorderPoint: 520, urgency: 'LOW', status: 'PENDING', requiredAt: '2027-01-05', estimatedAmount: 2520, reason: '华南需求回落，建议回流 80 套平衡区域库存', sourceRef: 'ST-2026-1203 / wh_004', createdAt: '2026-12-16T03:00:00' },
+    { id: 'sg_005', no: 'RP-2026-0077', type: 'REPLENISH', materialId: 'mat_010', materialCode: 'FG-ROBOT-100', materialName: '六轴协作机器人', unit: '台', warehouseId: 'wh_003', warehouseName: '上海成品仓', fromWarehouseId: '', fromWarehouseName: '', quantity: 6, available: 4, safetyStock: 8, reorderPoint: 18, urgency: 'HIGH', status: 'EXECUTED', requiredAt: '2026-12-20', estimatedAmount: 768000, reason: '在手 6 台低于安全库存 8，长周期物料需提前锁定产能', sourceRef: 'FC-2026-12 / FG-ROBOT-100', createdAt: '2026-12-15T01:30:00' },
+    { id: 'sg_006', no: 'RP-2026-0076', type: 'REPLENISH', materialId: 'mat_007', materialCode: 'PK-CARTON-070', materialName: '五层瓦楞纸箱', unit: '个', warehouseId: 'wh_003', warehouseName: '上海成品仓', fromWarehouseId: '', fromWarehouseName: '', quantity: 1500, available: 1360, safetyStock: 1200, reorderPoint: 1450, urgency: 'MEDIUM', status: 'DISMISSED', requiredAt: '2026-12-29', estimatedAmount: 12900, reason: '包装耗材按经济批量补货，可延后至下个采购周期', sourceRef: 'FC-2026-12 / PK-CARTON-070', createdAt: '2026-12-14T06:20:00' }
+  ]
+
+  const kittingOrders = [
+    {
+      id: 'kt_001',
+      no: 'MO-2026-0451',
+      productCode: 'FG-ROBOT-100',
+      productName: '六轴协作机器人',
+      planQty: 12,
+      planDate: '2026-12-22',
+      warehouseName: '上海成品仓',
+      status: 'SHORTAGE',
+      readiness: 0.68,
+      lines: [
+        { materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', requiredQty: 36, availableQty: 26, shortageQty: 10, requiredAt: '2026-12-20', substitute: '—' },
+        { materialCode: 'PT-SENSOR-021', materialName: '光电传感器', unit: '只', requiredQty: 96, availableQty: 146, shortageQty: 0, requiredAt: '2026-12-20', substitute: 'PT-SENSOR-022' },
+        { materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', unit: '套', requiredQty: 144, availableQty: 452, shortageQty: 0, requiredAt: '2026-12-20', substitute: '—' },
+        { materialCode: 'RM-STEEL-001', materialName: '冷轧钢板', unit: '张', requiredQty: 60, availableQty: 340, shortageQty: 0, requiredAt: '2026-12-20', substitute: '—' }
+      ]
+    },
+    {
+      id: 'kt_002',
+      no: 'MO-2026-0448',
+      productCode: 'FG-ROBOT-100',
+      productName: '六轴协作机器人',
+      planQty: 8,
+      planDate: '2026-12-20',
+      warehouseName: '上海成品仓',
+      status: 'PARTIAL',
+      readiness: 0.86,
+      lines: [
+        { materialCode: 'PT-SENSOR-021', materialName: '光电传感器', unit: '只', requiredQty: 64, availableQty: 52, shortageQty: 12, requiredAt: '2026-12-19', substitute: 'PT-SENSOR-022' },
+        { materialCode: 'PT-FASTENER-045', materialName: '内六角螺栓', unit: '盒', requiredQty: 24, availableQty: 96, shortageQty: 0, requiredAt: '2026-12-19', substitute: '—' },
+        { materialCode: 'PK-CARTON-070', materialName: '五层瓦楞纸箱', unit: '个', requiredQty: 8, availableQty: 1360, shortageQty: 0, requiredAt: '2026-12-19', substitute: '—' }
+      ]
+    },
+    {
+      id: 'kt_003',
+      no: 'MO-2026-0455',
+      productCode: 'FG-ROBOT-120',
+      productName: '六轴协作机器人（长臂）',
+      planQty: 6,
+      planDate: '2026-12-26',
+      warehouseName: '上海成品仓',
+      status: 'READY',
+      readiness: 1,
+      lines: [
+        { materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', requiredQty: 18, availableQty: 26, shortageQty: 0, requiredAt: '2026-12-24', substitute: '—' },
+        { materialCode: 'RM-STEEL-002', materialName: '不锈钢板', unit: '张', requiredQty: 24, availableQty: 190, shortageQty: 0, requiredAt: '2026-12-24', substitute: '—' }
+      ]
+    },
+    {
+      id: 'kt_004',
+      no: 'MO-2026-0459',
+      productCode: 'FG-ROBOT-100',
+      productName: '六轴协作机器人',
+      planQty: 10,
+      planDate: '2026-12-30',
+      warehouseName: '上海成品仓',
+      status: 'PARTIAL',
+      readiness: 0.74,
+      lines: [
+        { materialCode: 'RM-STEEL-001', materialName: '冷轧钢板', unit: '张', requiredQty: 50, availableQty: 340, shortageQty: 0, requiredAt: '2026-12-28', substitute: '—' },
+        { materialCode: 'PT-MOTOR-010', materialName: '伺服电机', unit: '台', requiredQty: 30, availableQty: 26, shortageQty: 4, requiredAt: '2026-12-28', substitute: '—' },
+        { materialCode: 'PT-BEARING-032', materialName: '深沟球轴承', unit: '套', requiredQty: 120, availableQty: 452, shortageQty: 0, requiredAt: '2026-12-28', substitute: '—' }
+      ]
+    }
+  ]
+
   const meta = {
     departments: ['供应链中心 / 采购组', '制造中心 / 装配一部', '制造中心 / 钣金车间', '综合管理部', '财务中心'],
     buyers: ['周明', '赵倩', '孙悦'],
@@ -1113,6 +1838,15 @@ export function createSeed() {
     priceHistory,
     stocktakes,
     reservations,
+    carriers,
+    transportPlans,
+    waybills,
+    freightStatements,
+    logisticsExceptions,
+    demandForecasts,
+    replenishPolicies,
+    replenishSuggestions,
+    kittingOrders,
     meta
   }
 }

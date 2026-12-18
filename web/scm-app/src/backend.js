@@ -926,3 +926,605 @@ export function toEvaluationRequest(body = {}) {
     remark: body.comment || body.remark
   }
 }
+
+// ---------- 物流与运输 ----------
+// 后端契约并行扩展中，按 /api/scm/logistics/** 的 REST 约定实现；字段兼容 camelCase 与常见别名
+
+function round(value, digits = 2) {
+  const factor = 10 ** digits
+  return Math.round((Number(value) || 0) * factor) / factor
+}
+
+export function toLane(line = {}) {
+  return {
+    id: text(pick(line, 'id', 'laneId', 'laneCode')),
+    code: text(pick(line, 'code', 'laneCode')),
+    from: text(pick(line, 'from', 'origin', 'fromCity')),
+    to: text(pick(line, 'to', 'destination', 'toCity')),
+    mode: text(pick(line, 'mode', 'transportMode'), 'FTL'),
+    distanceKm: num(pick(line, 'distanceKm', 'distance')),
+    transitHours: num(pick(line, 'transitHours', 'transitTimeHours')),
+    basePrice: num(pick(line, 'basePrice', 'baseFreight')),
+    pricePerKg: num(pick(line, 'pricePerKg', 'unitPricePerKg')),
+    minCharge: num(pick(line, 'minCharge', 'minimumCharge')),
+    capacityTon: num(pick(line, 'capacityTon', 'capacity')),
+    tempControl: Boolean(pick(line, 'tempControl', 'temperatureControlled')),
+    status: text(line.status, 'ACTIVE')
+  }
+}
+
+export function toCarrier(item = {}) {
+  const lanes = asArray(item.lanes).map(toLane)
+  return {
+    id: text(pick(item, 'id', 'carrierId')),
+    code: text(pick(item, 'code', 'carrierCode')),
+    name: text(pick(item, 'name', 'carrierName')),
+    shortName: text(pick(item, 'shortName', 'abbr')),
+    level: text(pick(item, 'level', 'carrierLevel'), 'CORE'),
+    modes: asArray(item.modes || item.transportModes || ['FTL']).map(mode => text(mode)),
+    status: text(item.status, 'ACTIVE'),
+    contact: text(pick(item, 'contact', 'contactName')),
+    phone: text(pick(item, 'phone', 'contactPhone')),
+    serviceLevel: text(item.serviceLevel),
+    onTimeRate: num(pick(item, 'onTimeRate', 'otdRate')),
+    damageRate: num(item.damageRate),
+    rating: num(pick(item, 'rating', 'score')),
+    monthAmount: num(pick(item, 'monthAmount', 'monthlyAmount')),
+    paymentTerm: text(pick(item, 'paymentTerm', 'paymentTerms'), 'NET_30'),
+    cooperationSince: text(item.cooperationSince),
+    remark: text(item.remark),
+    lanes,
+    laneCount: num(pick(item, 'laneCount'), lanes.length),
+    activeLaneCount: lanes.filter(lane => lane.status === 'ACTIVE').length,
+    laneSummary: lanes.slice(0, 2).map(lane => `${lane.from} → ${lane.to}`).join('、')
+  }
+}
+
+export function toCarrierPage(payload) {
+  const page = pageOf(payload, toCarrier)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      active: num(summary.active),
+      trial: num(summary.trial),
+      laneCount: num(summary.laneCount),
+      monthAmount: num(summary.monthAmount),
+      avgOnTimeRate: num(summary.avgOnTimeRate)
+    }
+  }
+}
+
+export function toLaneList(payload) {
+  return asArray(payload).map(toLane)
+}
+
+export function toTransportPlan(item = {}) {
+  const lines = asArray(item.lines).map((line, index) => ({
+    id: text(pick(line, 'id', 'lineId'), `tpl_${index}`),
+    sourceNo: text(pick(line, 'sourceNo', 'sourceRef')),
+    materialCode: text(line.materialCode),
+    materialName: text(line.materialName),
+    quantity: num(pick(line, 'quantity', 'qty')),
+    unit: text(line.unit),
+    weight: num(pick(line, 'weight', 'weightKg')),
+    volume: num(pick(line, 'volume', 'volumeCbm')),
+    toWarehouse: text(pick(line, 'toWarehouse', 'targetWarehouseName'))
+  }))
+  const capacityTon = num(pick(item, 'capacityTon', 'capacityWeightTon'))
+  const loadedWeight = num(pick(item, 'loadedWeight', 'loadedWeightKg'))
+  const capacityVolume = num(pick(item, 'capacityVolume', 'capacityCbm'))
+  const loadedVolume = num(pick(item, 'loadedVolume', 'loadedVolumeCbm'))
+  const weightRate = capacityTon ? loadedWeight / capacityTon : 0
+  const volumeRate = capacityVolume ? loadedVolume / capacityVolume : 0
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'planNo'), item.id),
+    carrierId: text(item.carrierId),
+    carrierName: text(item.carrierName),
+    laneCode: text(pick(item, 'laneCode', 'lane')),
+    from: text(pick(item, 'from', 'origin')),
+    to: text(pick(item, 'to', 'destination')),
+    mode: text(pick(item, 'mode', 'transportMode'), 'FTL'),
+    status: text(item.status, 'DRAFT'),
+    planDate: text(pick(item, 'planDate', 'planningDate')),
+    departAt: text(pick(item, 'departAt', 'departureAt')),
+    arriveAt: text(pick(item, 'arriveAt', 'arrivalAt')),
+    vehicleNo: text(pick(item, 'vehicleNo', 'vehicleNumber')),
+    driver: text(item.driver),
+    driverPhone: text(pick(item, 'driverPhone', 'driverMobile')),
+    capacityTon,
+    loadedWeight,
+    capacityVolume,
+    loadedVolume,
+    packages: num(pick(item, 'packages', 'packageCount'), lines.reduce((total, line) => total + line.quantity, 0)),
+    quantityTotal: lines.reduce((total, line) => total + line.quantity, 0),
+    freight: num(pick(item, 'freight', 'freightAmount')),
+    waybillNos: asArray(item.waybillNos || item.waybillNumbers).map(no => text(no)),
+    remark: text(item.remark),
+    lines,
+    lineCount: lines.length,
+    waybillCount: asArray(item.waybillNos || item.waybillNumbers).length,
+    weightRate: round(weightRate, 4),
+    volumeRate: round(volumeRate, 4),
+    loadRate: round(Math.max(weightRate, volumeRate), 4)
+  }
+}
+
+export function toTransportPlanPage(payload) {
+  const page = pageOf(payload, toTransportPlan)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      pending: num(summary.pending),
+      inTransit: num(summary.inTransit),
+      delivered: num(summary.delivered),
+      loadRate: num(summary.loadRate),
+      freight: num(summary.freight)
+    }
+  }
+}
+
+function toTrackingNode(node = {}) {
+  return {
+    at: text(pick(node, 'at', 'occurredAt', 'time')),
+    code: text(pick(node, 'code', 'status')),
+    node: text(pick(node, 'node', 'title', 'name')),
+    location: text(node.location),
+    operator: text(node.operator),
+    description: text(pick(node, 'description', 'remark'))
+  }
+}
+
+export function toWaybill(item = {}) {
+  const tracking = asArray(item.tracking || item.tracks || item.events).map(toTrackingNode)
+  const progressMap = { CREATED: 0.1, PICKED_UP: 0.35, IN_TRANSIT: 0.6, OUT_FOR_DELIVERY: 0.85, SIGNED: 1, EXCEPTION: 0.5, RETURNED: 1 }
+  const status = text(item.status, 'CREATED')
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'waybillNo'), item.id),
+    planId: text(item.planId),
+    planNo: text(pick(item, 'planNo', 'transportPlanNo')),
+    carrierId: text(item.carrierId),
+    carrierName: text(item.carrierName),
+    laneCode: text(item.laneCode),
+    mode: text(pick(item, 'mode', 'transportMode'), 'FTL'),
+    status,
+    sender: text(pick(item, 'sender', 'senderName')),
+    senderContact: text(item.senderContact),
+    receiver: text(pick(item, 'receiver', 'receiverName')),
+    consignee: text(item.consignee),
+    consigneePhone: text(pick(item, 'consigneePhone', 'receiverPhone')),
+    pieces: num(pick(item, 'pieces', 'pieceCount')),
+    weight: num(pick(item, 'weight', 'weightKg')),
+    volume: num(pick(item, 'volume', 'volumeCbm')),
+    freight: num(pick(item, 'freight', 'freightAmount')),
+    insured: Boolean(item.insured),
+    insuranceFee: num(item.insuranceFee),
+    signedAt: text(item.signedAt),
+    signer: text(item.signer),
+    estimatedArrival: text(pick(item, 'estimatedArrival', 'expectedArrival')),
+    createdAt: text(item.createdAt),
+    remark: text(item.remark),
+    tracking,
+    nodeCount: tracking.length,
+    latestNode: tracking[tracking.length - 1] || null,
+    progress: progressMap[status] ?? 0
+  }
+}
+
+export function toWaybillPage(payload) {
+  const page = pageOf(payload, toWaybill)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      inTransit: num(summary.inTransit),
+      signed: num(summary.signed),
+      exception: num(summary.exception),
+      freight: num(summary.freight)
+    }
+  }
+}
+
+export function toFreightStatement(item = {}) {
+  const amount = num(pick(item, 'amount', 'totalAmount'))
+  const taxRate = num(item.taxRate)
+  const lines = asArray(item.lines).map(line => ({
+    waybillNo: text(pick(line, 'waybillNo', 'no')),
+    route: text(line.route),
+    weight: num(line.weight),
+    amount: num(line.amount),
+    systemAmount: num(pick(line, 'systemAmount', 'systemTotal')),
+    diff: num(pick(line, 'diff', 'difference'), num(line.amount) - num(pick(line, 'systemAmount', 'systemTotal')))
+  }))
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'statementNo', 'billNo'), item.id),
+    carrierId: text(item.carrierId),
+    carrierName: text(item.carrierName),
+    period: text(pick(item, 'period', 'periodNo', 'month')),
+    status: text(item.status, 'PENDING'),
+    waybillCount: num(pick(item, 'waybillCount', 'billCount')),
+    weight: num(item.weight),
+    amount,
+    systemAmount: num(pick(item, 'systemAmount', 'systemTotal'), amount),
+    diffAmount: num(pick(item, 'diffAmount', 'difference')),
+    taxRate,
+    taxAmount: num(item.taxAmount, round(amount * taxRate)),
+    payable: num(item.payable, round(amount * (1 + taxRate))),
+    paidAmount: num(item.paidAmount),
+    dueDate: text(pick(item, 'dueDate', 'paymentDueDate')),
+    confirmedBy: text(item.confirmedBy),
+    confirmedAt: text(item.confirmedAt),
+    remark: text(item.remark),
+    lines,
+    diffRate: amount ? round(num(pick(item, 'diffAmount', 'difference')) / amount, 4) : 0
+  }
+}
+
+export function toFreightPage(payload) {
+  const page = pageOf(payload, toFreightStatement)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      pending: num(summary.pending),
+      disputed: num(summary.disputed),
+      amount: num(summary.amount),
+      diffAmount: num(summary.diffAmount),
+      paidAmount: num(summary.paidAmount)
+    }
+  }
+}
+
+export function toLogisticsException(item = {}) {
+  const timeline = asArray(item.timeline || item.events).map(node => ({
+    at: text(pick(node, 'at', 'occurredAt', 'time')),
+    node: text(pick(node, 'node', 'title', 'status')),
+    operator: text(node.operator),
+    description: text(pick(node, 'description', 'remark'))
+  }))
+  const claimAmount = num(item.claimAmount)
+  const approvedAmount = num(item.approvedAmount)
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'exceptionNo'), item.id),
+    waybillNo: text(pick(item, 'waybillNo', 'waybill')),
+    carrierName: text(item.carrierName),
+    type: text(pick(item, 'type', 'exceptionType'), 'DELAY'),
+    level: text(pick(item, 'level', 'severity'), 'MEDIUM'),
+    status: text(item.status, 'OPEN'),
+    occurredAt: text(pick(item, 'occurredAt', 'happenedAt')),
+    location: text(item.location),
+    description: text(pick(item, 'description', 'detail')),
+    cargoValue: num(pick(item, 'cargoValue', 'goodsValue')),
+    claimAmount,
+    approvedAmount,
+    owner: text(pick(item, 'owner', 'handler')),
+    handledAt: text(item.handledAt),
+    resolution: text(item.resolution),
+    timeline,
+    nodeCount: timeline.length,
+    claimRate: claimAmount ? round(approvedAmount / claimAmount, 4) : 0
+  }
+}
+
+export function toLogisticsExceptionPage(payload) {
+  const page = pageOf(payload, toLogisticsException)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      open: num(summary.open),
+      processing: num(summary.processing),
+      closed: num(summary.closed),
+      claimAmount: num(summary.claimAmount),
+      approvedAmount: num(summary.approvedAmount)
+    }
+  }
+}
+
+// ---------- 需求计划与补货 ----------
+export function toForecast(item = {}) {
+  const history = asArray(item.history || item.actuals).map(row => ({
+    period: text(pick(row, 'period', 'periodNo', 'month')),
+    qty: num(pick(row, 'qty', 'quantity', 'actualQty'))
+  }))
+  const forecast = asArray(item.forecast || item.forecastPeriods).map(row => ({
+    period: text(pick(row, 'period', 'periodNo', 'month')),
+    qty: num(pick(row, 'qty', 'quantity', 'forecastQty')),
+    lower: num(pick(row, 'lower', 'lowerBound')),
+    upper: num(pick(row, 'upper', 'upperBound'))
+  }))
+  const accuracy = num(pick(item, 'accuracy', 'forecastAccuracy'))
+  return {
+    id: text(item.id),
+    materialId: text(item.materialId),
+    materialCode: text(item.materialCode),
+    materialName: text(item.materialName),
+    unit: text(item.unit),
+    warehouseId: text(item.warehouseId),
+    warehouseName: text(item.warehouseName),
+    abcClass: text(pick(item, 'abcClass', 'abc')),
+    method: text(pick(item, 'method', 'algorithm'), 'MOVING_AVERAGE'),
+    accuracy,
+    bias: num(pick(item, 'bias', 'forecastBias')),
+    trend: text(item.trend, 'FLAT'),
+    leadDays: num(pick(item, 'leadDays', 'leadTimeDays')),
+    updatedAt: text(item.updatedAt),
+    history,
+    forecast,
+    historyAvg: history.length ? round(history.reduce((total, row) => total + row.qty, 0) / history.length) : 0,
+    nextQty: forecast[0]?.qty || 0,
+    nextPeriod: forecast[0]?.period || '',
+    totalForecast: round(forecast.reduce((total, row) => total + row.qty, 0)),
+    accuracyLevel: accuracy >= 0.92 ? 'GOOD' : accuracy >= 0.85 ? 'WATCH' : 'POOR'
+  }
+}
+
+export function toForecastPage(payload) {
+  const page = pageOf(payload, toForecast)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      avgAccuracy: num(summary.avgAccuracy),
+      belowTarget: num(summary.belowTarget),
+      good: num(summary.good),
+      nextPeriodQty: num(summary.nextPeriodQty)
+    }
+  }
+}
+
+export function toInventoryPolicy(item = {}) {
+  const available = num(item.available)
+  const reorderPoint = num(pick(item, 'reorderPoint', 'orderPoint'))
+  const safetyStock = num(item.safetyStock)
+  const avgDailyDemand = num(pick(item, 'avgDailyDemand', 'dailyDemand'))
+  const coverageDays = avgDailyDemand ? round(available / avgDailyDemand) : 0
+  const gap = round(available - reorderPoint)
+  const risk = text(item.risk, available < safetyStock ? 'CRITICAL' : gap < 0 ? 'HIGH' : coverageDays < 14 ? 'MEDIUM' : 'NORMAL')
+  return {
+    id: text(item.id),
+    materialId: text(item.materialId),
+    materialCode: text(item.materialCode),
+    materialName: text(item.materialName),
+    unit: text(item.unit),
+    warehouseId: text(item.warehouseId),
+    warehouseName: text(item.warehouseName),
+    abcClass: text(pick(item, 'abcClass', 'abc')),
+    policy: text(pick(item, 'policy', 'policyType'), 'MIN_MAX'),
+    safetyStock,
+    serviceLevel: num(pick(item, 'serviceLevel', 'serviceLevelTarget'), 0.95),
+    leadDays: num(pick(item, 'leadDays', 'leadTimeDays')),
+    avgDailyDemand,
+    demandStdDev: num(pick(item, 'demandStdDev', 'demandStdDeviation')),
+    reorderPoint,
+    maxStock: num(pick(item, 'maxStock', 'maximumStock')),
+    reviewCycleDays: num(pick(item, 'reviewCycleDays', 'reviewCycle')),
+    onHand: num(item.onHand),
+    available,
+    gap,
+    coverageDays,
+    risk,
+    updatedAt: text(item.updatedAt),
+    updatedBy: text(item.updatedBy),
+    suggestedSafetyStock: num(item.suggestedSafetyStock)
+  }
+}
+
+export function toInventoryPolicyPage(payload) {
+  const page = pageOf(payload, toInventoryPolicy)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      critical: num(summary.critical),
+      high: num(summary.high),
+      avgServiceLevel: num(summary.avgServiceLevel),
+      safetyStockValue: num(summary.safetyStockValue)
+    }
+  }
+}
+
+export function toSuggestion(item = {}) {
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'suggestionNo'), item.id),
+    type: text(pick(item, 'type', 'suggestionType'), 'REPLENISH'),
+    materialId: text(item.materialId),
+    materialCode: text(item.materialCode),
+    materialName: text(item.materialName),
+    unit: text(item.unit),
+    warehouseId: text(item.warehouseId),
+    warehouseName: text(item.warehouseName),
+    fromWarehouseId: text(item.fromWarehouseId),
+    fromWarehouseName: text(item.fromWarehouseName),
+    quantity: num(pick(item, 'quantity', 'suggestedQty')),
+    available: num(item.available),
+    safetyStock: num(item.safetyStock),
+    reorderPoint: num(pick(item, 'reorderPoint', 'orderPoint')),
+    urgency: text(item.urgency, 'MEDIUM'),
+    status: text(item.status, 'PENDING'),
+    requiredAt: text(item.requiredAt),
+    estimatedAmount: num(pick(item, 'estimatedAmount', 'estimatedCost')),
+    reason: text(item.reason),
+    sourceRef: text(pick(item, 'sourceRef', 'source')),
+    createdAt: text(item.createdAt),
+    gapToReorder: round(num(pick(item, 'reorderPoint', 'orderPoint')) - num(item.available))
+  }
+}
+
+export function toSuggestionPage(payload) {
+  const page = pageOf(payload, toSuggestion)
+  const summary = payload?.summary || {}
+  return {
+    ...page,
+    summary: {
+      total: num(summary.total, page.total),
+      pending: num(summary.pending),
+      approved: num(summary.approved),
+      executed: num(summary.executed),
+      amount: num(summary.amount)
+    }
+  }
+}
+
+export function toKittingOrder(item = {}) {
+  const lines = asArray(item.lines || item.components).map((line, index) => {
+    const requiredQty = num(pick(line, 'requiredQty', 'requiredQuantity'))
+    const availableQty = num(pick(line, 'availableQty', 'availableQuantity'))
+    return {
+      id: text(pick(line, 'id', 'lineId'), `ktl_${index}`),
+      materialId: text(line.materialId),
+      materialCode: text(line.materialCode),
+      materialName: text(line.materialName),
+      unit: text(line.unit),
+      requiredQty,
+      availableQty,
+      shortageQty: num(pick(line, 'shortageQty', 'shortageQuantity'), Math.max(0, requiredQty - availableQty)),
+      requiredAt: text(line.requiredAt),
+      substitute: text(pick(line, 'substitute', 'substituteMaterial'), '—')
+    }
+  })
+  const shortageLines = lines.filter(line => line.shortageQty > 0)
+  return {
+    id: text(item.id),
+    no: text(pick(item, 'no', 'orderNo'), item.id),
+    productCode: text(item.productCode),
+    productName: text(item.productName),
+    planQty: num(pick(item, 'planQty', 'plannedQuantity')),
+    planDate: text(pick(item, 'planDate', 'plannedDate')),
+    warehouseId: text(item.warehouseId),
+    warehouseName: text(item.warehouseName),
+    status: text(item.status, 'PARTIAL'),
+    readiness: num(pick(item, 'readiness', 'readinessRate')),
+    lines,
+    shortageLines,
+    lineCount: lines.length,
+    shortageCount: shortageLines.length,
+    shortageQty: round(shortageLines.reduce((total, line) => total + line.shortageQty, 0))
+  }
+}
+
+export function toShortagePage(payload) {
+  const page = pageOf(payload, toKittingOrder)
+  const summary = payload?.summary || {}
+  const alerts = asArray(payload?.alerts).map(alert => ({
+    orderNo: text(pick(alert, 'orderNo', 'no')),
+    planDate: text(alert.planDate),
+    materialCode: text(alert.materialCode),
+    materialName: text(alert.materialName),
+    unit: text(alert.unit),
+    requiredQty: num(pick(alert, 'requiredQty', 'requiredQuantity')),
+    availableQty: num(pick(alert, 'availableQty', 'availableQuantity')),
+    shortageQty: num(pick(alert, 'shortageQty', 'shortageQuantity')),
+    requiredAt: text(alert.requiredAt),
+    substitute: text(pick(alert, 'substitute'), '—'),
+    level: text(alert.level, 'HIGH')
+  }))
+  return {
+    ...page,
+    alerts,
+    summary: {
+      total: num(summary.total, page.total),
+      shortageOrders: num(summary.shortageOrders),
+      readyOrders: num(summary.readyOrders),
+      shortageLines: num(summary.shortageLines, alerts.length),
+      criticalLines: num(summary.criticalLines),
+      readiness: num(summary.readiness)
+    }
+  }
+}
+
+export function toCarrierRequest(body = {}) {
+  return {
+    carrierId: body.carrierId,
+    laneCode: body.laneCode,
+    code: body.code,
+    from: body.from,
+    to: body.to,
+    mode: body.mode,
+    distanceKm: body.distanceKm,
+    transitHours: body.transitHours,
+    basePrice: body.basePrice,
+    pricePerKg: body.pricePerKg,
+    minCharge: body.minCharge,
+    capacityTon: body.capacityTon,
+    tempControl: Boolean(body.tempControl),
+    status: body.status
+  }
+}
+
+export function toTransportPlanRequest(body = {}) {
+  return {
+    carrierId: body.carrierId,
+    laneCode: body.laneCode,
+    planDate: body.planDate,
+    departAt: body.departAt,
+    arriveAt: body.arriveAt,
+    vehicleNo: body.vehicleNo,
+    driver: body.driver,
+    driverPhone: body.driverPhone,
+    capacityTon: body.capacityTon,
+    remark: body.remark,
+    lines: (body.lines || []).map(line => ({
+      sourceNo: line.sourceNo,
+      materialCode: line.materialCode,
+      materialName: line.materialName,
+      quantity: line.quantity,
+      unit: line.unit,
+      weight: line.weight,
+      volume: line.volume,
+      toWarehouse: line.toWarehouse
+    }))
+  }
+}
+
+export function toExceptionRequest(body = {}) {
+  return {
+    waybillNo: body.waybillNo,
+    type: body.type,
+    level: body.level,
+    occurredAt: body.occurredAt,
+    location: body.location,
+    description: body.description,
+    cargoValue: body.cargoValue,
+    claimAmount: body.claimAmount,
+    owner: body.owner
+  }
+}
+
+export function toPolicyRequest(body = {}) {
+  return {
+    policy: body.policy,
+    safetyStock: body.safetyStock,
+    serviceLevel: body.serviceLevel,
+    leadDays: body.leadDays,
+    maxStock: body.maxStock,
+    reviewCycleDays: body.reviewCycleDays
+  }
+}
+
+export function toSuggestionRequest(body = {}) {
+  return {
+    type: body.type,
+    materialId: body.materialId,
+    warehouseId: body.warehouseId,
+    fromWarehouseId: body.fromWarehouseId,
+    quantity: body.quantity,
+    urgency: body.urgency,
+    requiredAt: body.requiredAt,
+    reason: body.reason,
+    sourceRef: body.sourceRef
+  }
+}

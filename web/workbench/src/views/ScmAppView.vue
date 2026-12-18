@@ -86,10 +86,11 @@ onBeforeUnmount(() => {
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>丰麟云供应链 · 供应商 / 采购 / 库存仓储</h1>
+          <h1>丰麟云供应链 · 供应商 / 采购 / 库存 / 物流 / 补货</h1>
           <p class="muted scm-app-sub" style="margin-top: 8px;">
-            独立构建、独立部署的供应链微应用，由工作台按应用清单装载。供应商管理、采购管理与库存仓储共用同一登录态、
-            租户上下文与 scm:* 权限点；入口页签通过 ?tab=supplier|purchase|inventory 直达。
+            独立构建、独立部署的供应链微应用，由工作台按应用清单装载。供应商管理、采购管理、库存仓储、
+            物流与运输、需求计划与补货共用同一登录态、租户上下文与 scm:* 权限点；
+            入口页签通过 ?tab=supplier|purchase|inventory|logistics|replenishment 直达。
           </p>
         </div>
         <span class="pill">微前端 · ESM 装载</span>
