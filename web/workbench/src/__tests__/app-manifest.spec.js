@@ -277,19 +277,46 @@ describe('工作台应用清单接管', () => {
     expect(app.availability).toBe('READY')
   })
 
-  it('供应链在供应商管理之后展开采购管理与库存仓储入口', () => {
+  it('供应链在供应商管理之后展开采购、库存、物流与补货入口', () => {
     const apps = expandAppEntries([
       { appId: 'fl-scm', name: '丰麟云供应链·供应商管理', subscription: 'SUBSCRIBED' }
     ])
     expect(apps.map(item => item.appId)).toEqual([
       'fl-scm',
       'fl-scm-purchase',
-      'fl-scm-inventory'
+      'fl-scm-inventory',
+      'fl-scm-logistics',
+      'fl-scm-replenishment'
     ])
     expect(apps[1].name).toBe('丰麟云供应链·采购管理')
     expect(apps[1].entryPath).toBe('/apps/scm?tab=purchase')
     expect(apps[2].name).toBe('丰麟云供应链·库存与仓储')
     expect(apps[2].entryPath).toBe('/apps/scm?tab=inventory')
+    expect(apps[3].name).toBe('丰麟云供应链·物流与运输')
+    expect(apps[3].entryPath).toBe('/apps/scm?tab=logistics')
+    expect(apps[4].name).toBe('丰麟云供应链·需求计划与补货')
+    expect(apps[4].entryPath).toBe('/apps/scm?tab=replenishment')
+  })
+
+  it('物流与补货入口不重复展开，占位清单也接管为可启动入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-scm', name: '丰麟云供应链·供应商管理', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-scm-logistics', name: '丰麟云供应链·物流与运输', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.filter(item => item.appId === 'fl-scm-logistics')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-scm-replenishment')).toHaveLength(1)
+
+    const placeholder = normalizeAppManifest({
+      appId: 'fl-scm-replenishment',
+      name: '丰麟云供应链',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(placeholder.name).toBe('丰麟云供应链·需求计划与补货')
+    expect(placeholder.entryPath).toBe('/apps/scm?tab=replenishment')
+    expect(placeholder.subscription).toBe('SUBSCRIBED')
+    expect(placeholder.availability).toBe('READY')
   })
 
   it('客户域占位接管为可启动的客户 360 入口', () => {

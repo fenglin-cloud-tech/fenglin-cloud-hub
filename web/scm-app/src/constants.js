@@ -18,7 +18,16 @@ export const SCM_PERMISSIONS = {
   INVENTORY_WRITE: 'scm:inventory:write',
   INVENTORY_TRANSFER: 'scm:inventory:write',
   INVENTORY_COUNT: 'scm:inventory:adjust',
-  INVENTORY_RESERVE: 'scm:inventory:write'
+  INVENTORY_RESERVE: 'scm:inventory:write',
+  // 物流与运输：建单/配载/发运走 logistics:write，对账确认走 logistics:settle，赔付走 logistics:claim
+  LOGISTICS_READ: 'scm:logistics:read',
+  LOGISTICS_WRITE: 'scm:logistics:write',
+  LOGISTICS_SETTLE: 'scm:logistics:settle',
+  LOGISTICS_CLAIM: 'scm:logistics:claim',
+  // 需求计划与补货：策略维护与建议执行走 replenish:write，建议审批走 replenish:approve
+  REPLENISH_READ: 'scm:replenish:read',
+  REPLENISH_WRITE: 'scm:replenish:write',
+  REPLENISH_APPROVE: 'scm:replenish:approve'
 }
 
 export const PERMISSION_LABELS = {
@@ -30,10 +39,17 @@ export const PERMISSION_LABELS = {
   'scm:purchase:approve': '采购审批',
   'scm:inventory:read': '查看库存仓储',
   'scm:inventory:write': '出入库、调拨与物料维护',
-  'scm:inventory:adjust': '库存盘点差异调整'
+  'scm:inventory:adjust': '库存盘点差异调整',
+  'scm:logistics:read': '查看物流与运输',
+  'scm:logistics:write': '承运商、运输计划与运单作业',
+  'scm:logistics:settle': '运费结算与对账确认',
+  'scm:logistics:claim': '运输异常赔付处理',
+  'scm:replenish:read': '查看需求计划与补货',
+  'scm:replenish:write': '安全库存策略与补货执行',
+  'scm:replenish:approve': '补货与调拨建议审批'
 }
 
-// 顶层页签即需求中的三个工作台入口，子页签承载具体业务场景
+// 顶层页签即需求中的五个工作台入口，子页签承载具体业务场景
 export const MODULES = [
   {
     key: 'supplier',
@@ -76,6 +92,35 @@ export const MODULES = [
       { key: 'movements', label: '出入库与调拨', permission: SCM_PERMISSIONS.INVENTORY_READ },
       { key: 'stocktakes', label: '盘点', permission: SCM_PERMISSIONS.INVENTORY_READ },
       { key: 'reservations', label: '预留与预警', permission: SCM_PERMISSIONS.INVENTORY_READ }
+    ]
+  },
+  {
+    key: 'logistics',
+    label: '物流与运输',
+    icon: '运',
+    permission: SCM_PERMISSIONS.LOGISTICS_READ,
+    kicker: 'TRANSPORT & FREIGHT',
+    desc: '承运商与线路、运输计划与配载、运单轨迹、运费结算对账、运输异常与赔付的完整闭环。',
+    tabs: [
+      { key: 'carriers', label: '承运商与线路', permission: SCM_PERMISSIONS.LOGISTICS_READ },
+      { key: 'plans', label: '运输计划与配载', permission: SCM_PERMISSIONS.LOGISTICS_READ },
+      { key: 'waybills', label: '运单与轨迹', permission: SCM_PERMISSIONS.LOGISTICS_READ },
+      { key: 'freight', label: '运费与对账', permission: SCM_PERMISSIONS.LOGISTICS_READ },
+      { key: 'exceptions', label: '异常与赔付', permission: SCM_PERMISSIONS.LOGISTICS_READ }
+    ]
+  },
+  {
+    key: 'replenishment',
+    label: '需求计划与补货',
+    icon: '补',
+    permission: SCM_PERMISSIONS.REPLENISH_READ,
+    kicker: 'DEMAND & REPLENISHMENT',
+    desc: '需求预测与准确率、安全库存与服务水平设置、补货与调拨建议、缺料与齐套预警。',
+    tabs: [
+      { key: 'forecast', label: '需求预测与准确率', permission: SCM_PERMISSIONS.REPLENISH_READ },
+      { key: 'policy', label: '安全库存与服务水平', permission: SCM_PERMISSIONS.REPLENISH_READ },
+      { key: 'suggestions', label: '补货与调拨建议', permission: SCM_PERMISSIONS.REPLENISH_READ },
+      { key: 'shortage', label: '缺料与齐套预警', permission: SCM_PERMISSIONS.REPLENISH_READ }
     ]
   }
 ]
@@ -187,6 +232,126 @@ export const RESERVATION_STATUSES = [
   { value: 'RELEASED', label: '已释放', tone: 'gray' }
 ]
 
+// ---------- 物流与运输 ----------
+export const CARRIER_STATUSES = [
+  { value: 'ACTIVE', label: '合作中', tone: 'ok' },
+  { value: 'TRIAL', label: '试运行', tone: 'info' },
+  { value: 'SUSPENDED', label: '已停用', tone: 'gray' }
+]
+
+export const CARRIER_LEVELS = [
+  { value: 'STRATEGIC', label: '战略承运商' },
+  { value: 'CORE', label: '核心承运商' },
+  { value: 'BACKUP', label: '备份承运商' }
+]
+
+export const TRANSPORT_MODES = [
+  { value: 'FTL', label: '整车运输', tone: 'ok' },
+  { value: 'LTL', label: '零担运输', tone: 'info' },
+  { value: 'EXPRESS', label: '快递', tone: 'copper' },
+  { value: 'RAIL', label: '铁路', tone: 'warn' },
+  { value: 'AIR', label: '空运', tone: 'danger' },
+  { value: 'SEA', label: '海运', tone: 'gray' }
+]
+
+export const PLAN_STATUSES = [
+  { value: 'DRAFT', label: '待配载', tone: 'gray' },
+  { value: 'LOADING', label: '配载中', tone: 'warn' },
+  { value: 'DISPATCHED', label: '已发运', tone: 'info' },
+  { value: 'IN_TRANSIT', label: '在途', tone: 'copper' },
+  { value: 'DELIVERED', label: '已送达', tone: 'ok' },
+  { value: 'CLOSED', label: '已关闭', tone: 'gray' }
+]
+
+export const WAYBILL_STATUSES = [
+  { value: 'CREATED', label: '待揽收', tone: 'gray' },
+  { value: 'PICKED_UP', label: '已揽收', tone: 'info' },
+  { value: 'IN_TRANSIT', label: '运输中', tone: 'copper' },
+  { value: 'OUT_FOR_DELIVERY', label: '派送中', tone: 'warn' },
+  { value: 'SIGNED', label: '已签收', tone: 'ok' },
+  { value: 'EXCEPTION', label: '运输异常', tone: 'danger' },
+  { value: 'RETURNED', label: '已退回', tone: 'gray' }
+]
+
+export const FREIGHT_STATUSES = [
+  { value: 'PENDING', label: '待对账', tone: 'warn' },
+  { value: 'MATCHED', label: '已匹配', tone: 'info' },
+  { value: 'DISPUTED', label: '有差异', tone: 'danger' },
+  { value: 'CONFIRMED', label: '已确认', tone: 'ok' },
+  { value: 'SETTLED', label: '已结算', tone: 'ok' }
+]
+
+export const EXCEPTION_TYPES = [
+  { value: 'DELAY', label: '运输延误', tone: 'warn' },
+  { value: 'DAMAGE', label: '货物破损', tone: 'danger' },
+  { value: 'LOSS', label: '货物丢失', tone: 'danger' },
+  { value: 'SHORTAGE', label: '到货少件', tone: 'copper' },
+  { value: 'TEMPERATURE', label: '温控异常', tone: 'info' }
+]
+
+export const EXCEPTION_STATUSES = [
+  { value: 'OPEN', label: '待处理', tone: 'danger' },
+  { value: 'PROCESSING', label: '处理中', tone: 'warn' },
+  { value: 'CLAIMING', label: '理赔中', tone: 'copper' },
+  { value: 'CLOSED', label: '已结案', tone: 'ok' }
+]
+
+export const EXCEPTION_LEVELS = [
+  { value: 'HIGH', label: '高', tone: 'danger' },
+  { value: 'MEDIUM', label: '中', tone: 'warn' },
+  { value: 'LOW', label: '低', tone: 'gray' }
+]
+
+// ---------- 需求计划与补货 ----------
+export const FORECAST_METHODS = [
+  { value: 'HOLT_WINTERS', label: 'Holt-Winters 季节模型' },
+  { value: 'MOVING_AVERAGE', label: '移动平均 + 季节因子' },
+  { value: 'LINEAR_REGRESSION', label: '线性回归趋势' }
+]
+
+export const POLICY_TYPES = [
+  { value: 'MIN_MAX', label: '最小-最大库存', tone: 'info' },
+  { value: 'ROP', label: '再订货点 (s, Q)', tone: 'ok' },
+  { value: 'FIXED_CYCLE', label: '定期补货 (R, S)', tone: 'copper' }
+]
+
+export const SERVICE_LEVELS = [
+  { value: 0.9, label: '90% · 一般物料' },
+  { value: 0.95, label: '95% · 常规标准' },
+  { value: 0.98, label: '98% · 关键物料' },
+  { value: 0.99, label: '99% · 停线敏感' }
+]
+
+export const SUGGESTION_TYPES = [
+  { value: 'REPLENISH', label: '补货建议', tone: 'ok' },
+  { value: 'TRANSFER', label: '调拨建议', tone: 'info' }
+]
+
+export const SUGGESTION_STATUSES = [
+  { value: 'PENDING', label: '待处理', tone: 'warn' },
+  { value: 'APPROVED', label: '已批准', tone: 'info' },
+  { value: 'EXECUTED', label: '已执行', tone: 'ok' },
+  { value: 'DISMISSED', label: '已忽略', tone: 'gray' }
+]
+
+export const URGENCY_LEVELS = [
+  { value: 'HIGH', label: '高', tone: 'danger' },
+  { value: 'MEDIUM', label: '中', tone: 'warn' },
+  { value: 'LOW', label: '低', tone: 'gray' }
+]
+
+export const KITTING_STATUSES = [
+  { value: 'READY', label: '齐套', tone: 'ok' },
+  { value: 'PARTIAL', label: '部分缺料', tone: 'warn' },
+  { value: 'SHORTAGE', label: '缺料停线', tone: 'danger' }
+]
+
+export const SHORTAGE_LEVELS = [
+  { value: 'CRITICAL', label: '紧急', tone: 'danger' },
+  { value: 'HIGH', label: '高', tone: 'warn' },
+  { value: 'MEDIUM', label: '中', tone: 'info' }
+]
+
 export const WAREHOUSE_TYPES = [
   { value: 'RAW', label: '原料仓' },
   { value: 'FINISHED', label: '成品仓' },
@@ -224,13 +389,41 @@ export const PERSONAS = [
   {
     key: 'manager',
     label: '供应链经理',
-    description: '供应商、采购、库存仓储全量权限，可审核准入与采购审批',
+    description: '供应商、采购、库存、物流运输与需求补货全量权限',
     permissions: Object.values(SCM_PERMISSIONS)
+  },
+  {
+    key: 'logistics',
+    label: '物流调度员',
+    description: '承运商线路、运输计划配载、运单推进与运费对账，可赔付处理；不可审批补货建议',
+    permissions: [
+      SCM_PERMISSIONS.SUPPLIER_READ,
+      SCM_PERMISSIONS.PURCHASE_READ,
+      SCM_PERMISSIONS.INVENTORY_READ,
+      SCM_PERMISSIONS.LOGISTICS_READ,
+      SCM_PERMISSIONS.LOGISTICS_WRITE,
+      SCM_PERMISSIONS.LOGISTICS_SETTLE,
+      SCM_PERMISSIONS.LOGISTICS_CLAIM,
+      SCM_PERMISSIONS.REPLENISH_READ
+    ]
+  },
+  {
+    key: 'planner',
+    label: '计划与补货专员',
+    description: '需求预测、安全库存与服务水平维护、补货与调拨建议执行；不可审批建议与处理赔付',
+    permissions: [
+      SCM_PERMISSIONS.SUPPLIER_READ,
+      SCM_PERMISSIONS.PURCHASE_READ,
+      SCM_PERMISSIONS.INVENTORY_READ,
+      SCM_PERMISSIONS.LOGISTICS_READ,
+      SCM_PERMISSIONS.REPLENISH_READ,
+      SCM_PERMISSIONS.REPLENISH_WRITE
+    ]
   },
   {
     key: 'buyer',
     label: '采购专员',
-    description: '维护供应商档案与采购单据、收货与价格库，不可准入审核与采购审批',
+    description: '维护供应商档案与采购单据、收货与价格库，可查看物流与补货，不可准入审核与采购审批',
     permissions: [
       SCM_PERMISSIONS.SUPPLIER_READ,
       SCM_PERMISSIONS.SUPPLIER_WRITE,
@@ -239,13 +432,15 @@ export const PERSONAS = [
       SCM_PERMISSIONS.PURCHASE_WRITE,
       SCM_PERMISSIONS.PURCHASE_RECEIVE,
       SCM_PERMISSIONS.PURCHASE_PRICE,
-      SCM_PERMISSIONS.INVENTORY_READ
+      SCM_PERMISSIONS.INVENTORY_READ,
+      SCM_PERMISSIONS.LOGISTICS_READ,
+      SCM_PERMISSIONS.REPLENISH_READ
     ]
   },
   {
     key: 'warehouse',
     label: '仓管员',
-    description: '出入库、调拨、盘点与预留，查看采购订单与价格库，不可审批或维护供应商',
+    description: '出入库、调拨、盘点与预留，查看运单与补货建议，不可审批或维护供应商',
     permissions: [
       SCM_PERMISSIONS.SUPPLIER_READ,
       SCM_PERMISSIONS.PURCHASE_READ,
@@ -255,17 +450,21 @@ export const PERSONAS = [
       SCM_PERMISSIONS.INVENTORY_WRITE,
       SCM_PERMISSIONS.INVENTORY_TRANSFER,
       SCM_PERMISSIONS.INVENTORY_COUNT,
-      SCM_PERMISSIONS.INVENTORY_RESERVE
+      SCM_PERMISSIONS.INVENTORY_RESERVE,
+      SCM_PERMISSIONS.LOGISTICS_READ,
+      SCM_PERMISSIONS.REPLENISH_READ
     ]
   },
   {
     key: 'viewer',
     label: '只读查看',
-    description: '仅可浏览供应商、采购与库存数据，所有写操作隐藏或禁用',
+    description: '仅可浏览供应商、采购、库存、物流与补货数据，所有写操作隐藏或禁用',
     permissions: [
       SCM_PERMISSIONS.SUPPLIER_READ,
       SCM_PERMISSIONS.PURCHASE_READ,
-      SCM_PERMISSIONS.INVENTORY_READ
+      SCM_PERMISSIONS.INVENTORY_READ,
+      SCM_PERMISSIONS.LOGISTICS_READ,
+      SCM_PERMISSIONS.REPLENISH_READ
     ]
   }
 ]

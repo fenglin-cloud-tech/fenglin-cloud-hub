@@ -19,7 +19,7 @@ const emit = defineEmits(['toggle-mock', 'persona-change'])
       <div class="scm-brand-mark" aria-hidden="true">链</div>
       <div class="scm-brand-text">
         <span class="scm-brand-title">丰麟云供应链 · 供应链管理</span>
-        <span class="scm-brand-sub">FENGLIN CLOUD SUPPLY CHAIN · SUPPLIER / SOURCING / INVENTORY</span>
+        <span class="scm-brand-sub">FENGLIN CLOUD SUPPLY CHAIN · SOURCING / INVENTORY / LOGISTICS / REPLENISHMENT</span>
       </div>
     </div>
 

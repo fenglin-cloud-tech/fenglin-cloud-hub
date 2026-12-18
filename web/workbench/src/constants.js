@@ -178,11 +178,39 @@ const APP_MANIFEST_OVERRIDES = {
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
-  // 供应链域占位由前端接管为可启动的供应链微应用，供应商 / 采购 / 库存仓储并列入口
+  // 供应链域占位由前端接管为可启动的供应链微应用，供应商 / 采购 / 库存仓储 / 物流运输 / 需求补货并列入口
   'fl-scm': {
     name: '丰麟云供应链·供应商管理',
     description: '供应商档案、准入审核、分类等级、联系人银行、资质附件元数据、冻结黑名单与绩效评估',
     entryPath: '/apps/scm?tab=supplier',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  'fl-scm-purchase': {
+    name: '丰麟云供应链·采购管理',
+    description: '请购单、询价比价、采购订单、审批、收货退货与价格库历史价',
+    entryPath: '/apps/scm?tab=purchase',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  'fl-scm-inventory': {
+    name: '丰麟云供应链·库存与仓储',
+    description: '仓库库位、物料档案、出入库调拨盘点、预留、安全库存预警与移动加权平均成本',
+    entryPath: '/apps/scm?tab=inventory',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  'fl-scm-logistics': {
+    name: '丰麟云供应链·物流与运输',
+    description: '承运商与线路、运输计划与配载、运单轨迹、运费结算对账、运输异常与赔付',
+    entryPath: '/apps/scm?tab=logistics',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  'fl-scm-replenishment': {
+    name: '丰麟云供应链·需求计划与补货',
+    description: '需求预测与准确率、安全库存与服务水平、补货与调拨建议、缺料与齐套预警',
+    entryPath: '/apps/scm?tab=replenishment',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
@@ -265,6 +293,8 @@ export const FIN_CONSOLIDATION_APP_ID = 'fl-fin-consolidation'
 
 export const SCM_PURCHASE_APP_ID = 'fl-scm-purchase'
 export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
+export const SCM_LOGISTICS_APP_ID = 'fl-scm-logistics'
+export const SCM_REPLENISHMENT_APP_ID = 'fl-scm-replenishment'
 
 export const CRM_LEAD_APP_ID = 'fl-crm-lead'
 export const CRM_QUOTE_APP_ID = 'fl-crm-quote'
@@ -492,6 +522,26 @@ const SCM_INVENTORY_ENTRY = {
   entryPath: '/apps/scm?tab=inventory'
 }
 
+const SCM_LOGISTICS_ENTRY = {
+  appId: SCM_LOGISTICS_APP_ID,
+  name: '丰麟云供应链·物流与运输',
+  brand: '丰麟云供应链',
+  domain: 'SCM',
+  description: '承运商与线路、运输计划与配载、运单轨迹、运费结算对账、运输异常与赔付',
+  initial: '运',
+  entryPath: '/apps/scm?tab=logistics'
+}
+
+const SCM_REPLENISHMENT_ENTRY = {
+  appId: SCM_REPLENISHMENT_APP_ID,
+  name: '丰麟云供应链·需求计划与补货',
+  brand: '丰麟云供应链',
+  domain: 'SCM',
+  description: '需求预测与准确率、安全库存与服务水平、补货与调拨建议、缺料与齐套预警',
+  initial: '补',
+  entryPath: '/apps/scm?tab=replenishment'
+}
+
 const FIN_AR_ENTRY = {
   appId: FIN_AR_APP_ID,
   name: '丰麟云财务·应收与收入',
@@ -571,7 +621,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、法务与诉讼、内控与审计、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-scm-purchase', 'fl-scm-inventory', 'fl-scm-logistics', 'fl-scm-replenishment', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -639,6 +689,12 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(SCM_INVENTORY_APP_ID)) {
         result.push({ ...app, ...SCM_INVENTORY_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(SCM_LOGISTICS_APP_ID)) {
+        result.push({ ...app, ...SCM_LOGISTICS_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(SCM_REPLENISHMENT_APP_ID)) {
+        result.push({ ...app, ...SCM_REPLENISHMENT_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-crm' && app.subscription === 'SUBSCRIBED') {

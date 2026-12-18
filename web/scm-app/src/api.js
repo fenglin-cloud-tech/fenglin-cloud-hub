@@ -3,13 +3,26 @@
 import { createMockTransport } from './mock/transport'
 import {
   toAlerts,
+  toCarrier,
+  toCarrierPage,
+  toCarrierRequest,
   toEvaluation,
   toEvaluationPage,
   toEvaluationRequest,
+  toExceptionRequest,
+  toForecastPage,
+  toFreightPage,
+  toInventoryPolicy,
+  toInventoryPolicyPage,
+  toLane,
+  toLaneList,
+  toLogisticsException,
+  toLogisticsExceptionPage,
   toMaterial,
   toMaterialPage,
   toMeta,
   toMovementPage,
+  toPolicyRequest,
   toPriceHistory,
   toPricePage,
   toPurchaseOrder,
@@ -27,14 +40,23 @@ import {
   toReviewRequest,
   toRfq,
   toRfqPage,
+  toShortagePage,
   toStockPage,
   toStocktake,
   toStocktakePage,
+  toSuggestion,
+  toSuggestionPage,
+  toSuggestionRequest,
   toSupplier,
   toSupplierPage,
   toSupplierRequest,
+  toTransportPlan,
+  toTransportPlanPage,
+  toTransportPlanRequest,
   toValuation,
-  toWarehouseList
+  toWarehouseList,
+  toWaybill,
+  toWaybillPage
 } from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -689,6 +711,143 @@ export function createApi({
     },
     valuation: () => (mock
       ? call('/api/scm/inventory/valuation', {}, toValuation)
-      : request('/api/scm/stocks').then(data => toValuation(data || [])))
+      : request('/api/scm/stocks').then(data => toValuation(data || []))),
+
+    // 物流与运输：mock 与真实模式共用 /api/scm/logistics/** 的 REST 约定
+    carriers: params => call(
+      withQuery('/api/scm/logistics/carriers', params),
+      {},
+      toCarrierPage
+    ),
+    carrier: id => call(`/api/scm/logistics/carriers/${id}`, {}, toCarrier),
+    carrierLanes: carrierId => call(
+      `/api/scm/logistics/carriers/${carrierId}/lanes`,
+      {},
+      toLaneList
+    ),
+    createCarrierLane: (carrierId, body) => call(
+      `/api/scm/logistics/carriers/${carrierId}/lanes`,
+      { method: 'POST', body: toCarrierRequest(body) },
+      toLane
+    ),
+    updateCarrierStatus: (carrierId, status) => call(
+      `/api/scm/logistics/carriers/${carrierId}/status`,
+      { method: 'PUT', body: { status } },
+      toCarrier
+    ),
+    transportPlans: params => call(
+      withQuery('/api/scm/logistics/plans', params),
+      {},
+      toTransportPlanPage
+    ),
+    transportPlan: id => call(`/api/scm/logistics/plans/${id}`, {}, toTransportPlan),
+    createTransportPlan: body => call(
+      '/api/scm/logistics/plans',
+      { method: 'POST', body: toTransportPlanRequest(body) },
+      toTransportPlan
+    ),
+    dispatchTransportPlan: id => call(
+      `/api/scm/logistics/plans/${id}/dispatch`,
+      { method: 'POST', body: {} },
+      toTransportPlan
+    ),
+    waybills: params => call(
+      withQuery('/api/scm/logistics/waybills', params),
+      {},
+      toWaybillPage
+    ),
+    waybill: id => call(`/api/scm/logistics/waybills/${id}`, {}, toWaybill),
+    advanceWaybill: (id, body = {}) => call(
+      `/api/scm/logistics/waybills/${id}/advance`,
+      { method: 'POST', body },
+      toWaybill
+    ),
+    signWaybill: (id, body = {}) => call(
+      `/api/scm/logistics/waybills/${id}/sign`,
+      { method: 'POST', body },
+      toWaybill
+    ),
+    freightStatements: params => call(
+      withQuery('/api/scm/logistics/freight-statements', params),
+      {},
+      toFreightPage
+    ),
+    confirmFreightStatement: id => call(
+      `/api/scm/logistics/freight-statements/${id}/confirm`,
+      { method: 'POST', body: {} },
+      payload => toFreightPage({ items: [payload] }).items[0]
+    ),
+    disputeFreightStatement: (id, body = {}) => call(
+      `/api/scm/logistics/freight-statements/${id}/dispute`,
+      { method: 'POST', body },
+      payload => toFreightPage({ items: [payload] }).items[0]
+    ),
+    logisticsExceptions: params => call(
+      withQuery('/api/scm/logistics/exceptions', params),
+      {},
+      toLogisticsExceptionPage
+    ),
+    createLogisticsException: body => call(
+      '/api/scm/logistics/exceptions',
+      { method: 'POST', body: toExceptionRequest(body) },
+      toLogisticsException
+    ),
+    handleLogisticsException: (id, body = {}) => call(
+      `/api/scm/logistics/exceptions/${id}/handle`,
+      { method: 'POST', body },
+      toLogisticsException
+    ),
+    claimLogisticsException: (id, body = {}) => call(
+      `/api/scm/logistics/exceptions/${id}/claim`,
+      { method: 'POST', body },
+      toLogisticsException
+    ),
+
+    // 需求计划与补货：/api/scm/replenishment/**
+    forecasts: params => call(
+      withQuery('/api/scm/replenishment/forecast', params),
+      {},
+      toForecastPage
+    ),
+    inventoryPolicies: params => call(
+      withQuery('/api/scm/replenishment/policies', params),
+      {},
+      toInventoryPolicyPage
+    ),
+    updateInventoryPolicy: (id, body) => call(
+      `/api/scm/replenishment/policies/${id}`,
+      { method: 'PUT', body: toPolicyRequest(body) },
+      toInventoryPolicy
+    ),
+    replenishSuggestions: params => call(
+      withQuery('/api/scm/replenishment/suggestions', params),
+      {},
+      toSuggestionPage
+    ),
+    createReplenishSuggestion: body => call(
+      '/api/scm/replenishment/suggestions',
+      { method: 'POST', body: toSuggestionRequest(body) },
+      toSuggestion
+    ),
+    approveReplenishSuggestion: id => call(
+      `/api/scm/replenishment/suggestions/${id}/approve`,
+      { method: 'POST', body: {} },
+      toSuggestion
+    ),
+    executeReplenishSuggestion: id => call(
+      `/api/scm/replenishment/suggestions/${id}/execute`,
+      { method: 'POST', body: {} },
+      toSuggestion
+    ),
+    dismissReplenishSuggestion: (id, body = {}) => call(
+      `/api/scm/replenishment/suggestions/${id}/dismiss`,
+      { method: 'POST', body },
+      toSuggestion
+    ),
+    shortages: params => call(
+      withQuery('/api/scm/replenishment/shortages', params),
+      {},
+      toShortagePage
+    )
   }
 }

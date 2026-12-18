@@ -343,6 +343,144 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     }
   }
 
+  function kittingView(order) {
+    const warehouse = state.warehouses.find(item => item.name === order.warehouseName)
+    const lines = (order.lines || []).map(line => ({
+      ...line,
+      materialId: state.materials.find(item => item.code === line.materialCode)?.id || '',
+      shortageQty: round2(Math.max(0, Number(line.requiredQty || 0) - Number(line.availableQty || 0))),
+      shortageRate: Number(line.requiredQty || 0)
+        ? round4(Math.max(0, Number(line.requiredQty || 0) - Number(line.availableQty || 0)) / Number(line.requiredQty))
+        : 0
+    }))
+    const shortageLines = lines.filter(line => Number(line.shortageQty) > 0)
+    return {
+      ...order,
+      warehouseId: warehouse?.id || '',
+      lines,
+      shortageLines,
+      lineCount: lines.length,
+      shortageCount: shortageLines.length,
+      shortageQty: round2(shortageLines.reduce((total, line) => total + line.shortageQty, 0)),
+      readiness: lines.length
+        ? round4(lines.filter(line => Number(line.shortageQty) === 0).length / lines.length)
+        : Number(order.readiness || 0)
+    }
+  }
+
+  // ---------- 物流与补货视图模型 ----------
+  function carrierView(carrier) {
+    const lanes = carrier.lanes || []
+    return {
+      ...carrier,
+      laneCount: lanes.length,
+      activeLaneCount: lanes.filter(lane => lane.status === 'ACTIVE').length,
+      laneSummary: lanes.slice(0, 2).map(lane => `${lane.from} → ${lane.to}`).join('、')
+    }
+  }
+
+  function planView(plan) {
+    const weightRate = Number(plan.capacityTon) ? Number(plan.loadedWeight || 0) / Number(plan.capacityTon) : 0
+    const volumeRate = Number(plan.capacityVolume) ? Number(plan.loadedVolume || 0) / Number(plan.capacityVolume) : 0
+    const lines = plan.lines || []
+    return {
+      ...plan,
+      lines,
+      weightRate: round4(weightRate),
+      volumeRate: round4(volumeRate),
+      loadRate: round4(Math.max(weightRate, volumeRate)),
+      lineCount: lines.length,
+      waybillCount: (plan.waybillNos || []).length,
+      packages: Number(plan.packages || 0),
+      quantityTotal: lines.reduce((total, line) => total + Number(line.quantity || 0), 0)
+    }
+  }
+
+  const WAYBILL_PROGRESS = {
+    CREATED: 0.1,
+    PICKED_UP: 0.35,
+    IN_TRANSIT: 0.6,
+    OUT_FOR_DELIVERY: 0.85,
+    SIGNED: 1,
+    EXCEPTION: 0.5,
+    RETURNED: 1
+  }
+
+  function waybillView(waybill) {
+    const tracking = (waybill.tracking || []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)))
+    return {
+      ...waybill,
+      tracking,
+      nodeCount: tracking.length,
+      latestNode: tracking[tracking.length - 1] || null,
+      progress: WAYBILL_PROGRESS[waybill.status] ?? 0
+    }
+  }
+
+  function freightView(statement) {
+    const amount = Number(statement.amount || 0)
+    const taxRate = Number(statement.taxRate || 0)
+    return {
+      ...statement,
+      taxAmount: round2(amount * taxRate),
+      payable: round2(amount + amount * taxRate),
+      diffRate: amount ? round4(Number(statement.diffAmount || 0) / amount) : 0
+    }
+  }
+
+  function exceptionView(exception) {
+    const claimAmount = Number(exception.claimAmount || 0)
+    const approvedAmount = Number(exception.approvedAmount || 0)
+    return {
+      ...exception,
+      claimRate: claimAmount ? round4(approvedAmount / claimAmount) : 0,
+      nodeCount: (exception.timeline || []).length
+    }
+  }
+
+  function forecastView(forecast) {
+    const history = forecast.history || []
+    const rows = forecast.forecast || []
+    const historyQty = history.reduce((total, item) => total + Number(item.qty || 0), 0)
+    return {
+      ...forecast,
+      history,
+      forecast: rows,
+      historyAvg: history.length ? round2(historyQty / history.length) : 0,
+      nextQty: rows[0]?.qty || 0,
+      nextPeriod: rows[0]?.period || '',
+      totalForecast: round2(rows.reduce((total, item) => total + Number(item.qty || 0), 0)),
+      accuracyLevel: Number(forecast.accuracy) >= 0.92 ? 'GOOD' : Number(forecast.accuracy) >= 0.85 ? 'WATCH' : 'POOR'
+    }
+  }
+
+  function policyView(policy) {
+    const available = Number(policy.available ?? 0)
+    const reorderPoint = Number(policy.reorderPoint || 0)
+    const safetyStock = Number(policy.safetyStock || 0)
+    const gap = round2(available - reorderPoint)
+    const coverageDays = Number(policy.avgDailyDemand) ? round2(available / Number(policy.avgDailyDemand)) : 0
+    const risk = available < safetyStock ? 'CRITICAL' : gap < 0 ? 'HIGH' : coverageDays < 14 ? 'MEDIUM' : 'NORMAL'
+    return {
+      ...policy,
+      gap,
+      coverageDays,
+      risk,
+      suggestedSafetyStock: round2(Number(policy.avgDailyDemand || 0) * Number(policy.leadDays || 1)
+        * (1 + Number(policy.serviceLevel || 0.95)) * 0.5 + Number(policy.demandStdDev || 0) * 1.65)
+    }
+  }
+
+  function suggestionView(suggestion) {
+    const quantity = Number(suggestion.quantity || 0)
+    return {
+      ...suggestion,
+      quantity,
+      coverageDays: Number(suggestion.available || 0) > 0 ? round2(Number(suggestion.available) / Math.max(1, quantity / 30)) : 0,
+      gapToReorder: round2(Number(suggestion.reorderPoint || 0) - Number(suggestion.available || 0))
+    }
+  }
+
   async function handle(path, { method = 'GET', body, actor = '' } = {}) {
     await delay(latency)
     const { pathname, query } = splitPath(path)
@@ -1496,6 +1634,667 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         totalValue: round2(rows.reduce((total, row) => total + row.stockValue, 0)),
         materialCount: rows.length,
         aboveStandard: rows.filter(row => row.movingAvgCost > row.standardCost).length
+      } }
+    }
+
+    // ---------- 物流与运输：承运商与线路 ----------
+    if (pathname === '/api/scm/logistics/carriers' && verb === 'GET') {
+      let items = state.carriers.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.mode && query.mode !== 'ALL') {
+        items = items.filter(item => (item.modes || []).includes(query.mode))
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.code, item.name, item.shortName, item.contact]))
+      }
+      items.sort((a, b) => Number(b.monthAmount || 0) - Number(a.monthAmount || 0))
+      const page = paginate(items.map(carrierView), query)
+      return { ...page, summary: {
+        total: state.carriers.length,
+        active: state.carriers.filter(item => item.status === 'ACTIVE').length,
+        trial: state.carriers.filter(item => item.status === 'TRIAL').length,
+        laneCount: state.carriers.reduce((total, item) => total + (item.lanes || []).length, 0),
+        monthAmount: round2(state.carriers.reduce((total, item) => total + Number(item.monthAmount || 0), 0)),
+        avgOnTimeRate: state.carriers.length
+          ? round4(state.carriers.reduce((total, item) => total + Number(item.onTimeRate || 0), 0) / state.carriers.length)
+          : 0
+      } }
+    }
+
+    const carrierMatch = pathname.match(/^\/api\/scm\/logistics\/carriers\/([^/]+)(?:\/(.+))?$/)
+    if (carrierMatch) {
+      const carrier = state.carriers.find(item => item.id === carrierMatch[1])
+      if (!carrier) {
+        throw fail(404, 'FL400404', '承运商不存在')
+      }
+      const action = carrierMatch[2] || ''
+      if (!action && verb === 'GET') {
+        return clone(carrierView(carrier))
+      }
+      if (action === 'lanes' && verb === 'GET') {
+        return clone(carrier.lanes || [])
+      }
+      if (action === 'lanes' && verb === 'POST') {
+        if (carrier.status === 'SUSPENDED') {
+          throw fail(409, 'FL400409', '已停用的承运商不可新增线路')
+        }
+        const code = requireText(payload.code, '请填写线路编码')
+        if ((carrier.lanes || []).some(item => item.code === code)) {
+          throw fail(409, 'FL400409', `线路编码 ${code} 已存在`)
+        }
+        const lane = {
+          id: nextId('ln'),
+          code,
+          from: requireText(payload.from, '请填写起运地'),
+          to: requireText(payload.to, '请填写目的地'),
+          mode: payload.mode || 'FTL',
+          distanceKm: Number(payload.distanceKm || 0),
+          transitHours: Number(payload.transitHours || 0),
+          basePrice: Number(payload.basePrice || 0),
+          pricePerKg: Number(payload.pricePerKg || 0),
+          minCharge: Number(payload.minCharge || 0),
+          capacityTon: Number(payload.capacityTon || 0),
+          tempControl: Boolean(payload.tempControl),
+          status: 'ACTIVE'
+        }
+        carrier.lanes = [...(carrier.lanes || []), lane]
+        return clone(lane)
+      }
+      if (action === 'status' && verb === 'PUT') {
+        const next = String(payload.status || '').toUpperCase()
+        if (!['ACTIVE', 'TRIAL', 'SUSPENDED'].includes(next)) {
+          throw fail(400, 'FL400400', '承运商状态仅支持 ACTIVE / TRIAL / SUSPENDED')
+        }
+        carrier.status = next
+        return clone(carrierView(carrier))
+      }
+      throw fail(404, 'FL400404', '承运商接口不存在')
+    }
+
+    // ---------- 物流与运输：运输计划与配载 ----------
+    if (pathname === '/api/scm/logistics/plans' && verb === 'GET') {
+      let items = state.transportPlans.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.carrierId && query.carrierId !== 'ALL') {
+        items = items.filter(item => item.carrierId === query.carrierId)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.carrierName, item.from, item.to, item.vehicleNo, item.driver]))
+      }
+      items.sort((a, b) => String(b.planDate).localeCompare(String(a.planDate)) || String(b.no).localeCompare(String(a.no)))
+      const page = paginate(items.map(planView), query)
+      const views = state.transportPlans.map(planView)
+      return { ...page, summary: {
+        total: views.length,
+        pending: views.filter(item => ['DRAFT', 'LOADING'].includes(item.status)).length,
+        inTransit: views.filter(item => ['DISPATCHED', 'IN_TRANSIT'].includes(item.status)).length,
+        delivered: views.filter(item => item.status === 'DELIVERED').length,
+        loadRate: views.length ? round4(views.reduce((total, item) => total + item.loadRate, 0) / views.length) : 0,
+        freight: round2(views.reduce((total, item) => total + Number(item.freight || 0), 0))
+      } }
+    }
+
+    if (pathname === '/api/scm/logistics/plans' && verb === 'POST') {
+      const carrier = state.carriers.find(item => item.id === payload.carrierId)
+      if (!carrier) {
+        throw fail(400, 'FL400400', '请选择有效承运商')
+      }
+      const lane = (carrier.lanes || []).find(item => item.code === payload.laneCode)
+      if (!lane) {
+        throw fail(400, 'FL400400', '请选择该承运商下的有效线路')
+      }
+      const planDate = requireText(payload.planDate, '请填写计划日期')
+      const plan = {
+        id: nextId('tp'),
+        no: `PL-${planDate.replace(/-/g, '')}-${String(state.transportPlans.length + 1).padStart(2, '0')}`,
+        carrierId: carrier.id,
+        carrierName: carrier.name,
+        laneCode: lane.code,
+        from: payload.from || lane.from,
+        to: payload.to || lane.to,
+        mode: lane.mode,
+        status: 'DRAFT',
+        planDate,
+        departAt: payload.departAt || '',
+        arriveAt: payload.arriveAt || '',
+        vehicleNo: payload.vehicleNo || '',
+        driver: payload.driver || '',
+        driverPhone: payload.driverPhone || '',
+        capacityTon: Number(payload.capacityTon || lane.capacityTon || 0),
+        loadedWeight: 0,
+        capacityVolume: 0,
+        loadedVolume: 0,
+        packages: 0,
+        freight: 0,
+        waybillNos: [],
+        remark: payload.remark || '',
+        lines: (payload.lines || []).map((line, index) => ({
+          id: `tpl_new_${index}`,
+          sourceNo: line.sourceNo || '',
+          materialCode: line.materialCode || '',
+          materialName: line.materialName || '',
+          quantity: Number(line.quantity || 0),
+          unit: line.unit || '',
+          weight: Number(line.weight || 0),
+          volume: Number(line.volume || 0),
+          toWarehouse: line.toWarehouse || payload.to || lane.to
+        }))
+      }
+      plan.loadedWeight = plan.lines.reduce((total, line) => total + Number(line.weight || 0), 0)
+      plan.loadedVolume = plan.lines.reduce((total, line) => total + Number(line.volume || 0), 0)
+      state.transportPlans.unshift(plan)
+      return clone(planView(plan))
+    }
+
+    const planMatch = pathname.match(/^\/api\/scm\/logistics\/plans\/([^/]+)(?:\/(.+))?$/)
+    if (planMatch) {
+      const plan = state.transportPlans.find(item => item.id === planMatch[1])
+      if (!plan) {
+        throw fail(404, 'FL400404', '运输计划不存在')
+      }
+      const action = planMatch[2] || ''
+      if (!action && verb === 'GET') {
+        return clone(planView(plan))
+      }
+      if (action === 'dispatch' && verb === 'POST') {
+        if (!['DRAFT', 'LOADING'].includes(plan.status)) {
+          throw fail(409, 'FL400409', '仅待配载或配载中的运输计划可发运')
+        }
+        plan.status = 'DISPATCHED'
+        const related = state.waybills.filter(item => item.planId === plan.id)
+        if (related.length) {
+          related.forEach(waybill => {
+            if (waybill.status === 'CREATED') {
+              waybill.status = 'PICKED_UP'
+              waybill.tracking = [...(waybill.tracking || []), {
+                at: nowText(),
+                code: 'PICKED_UP',
+                node: '已揽收',
+                location: plan.from,
+                operator: `${plan.carrierName} ${plan.driver || '调度'}`,
+                description: `运输计划 ${plan.no} 已发运，车辆 ${plan.vehicleNo || '待定'} 完成装车`
+              }]
+            }
+          })
+          plan.waybillNos = related.map(item => item.no)
+        } else {
+          const no = `WB-${String(plan.planDate).replace(/-/g, '')}-${String(state.waybills.length + 1).padStart(2, '0')}`
+          state.waybills.unshift({
+            id: nextId('wb'),
+            no,
+            planId: plan.id,
+            planNo: plan.no,
+            carrierId: plan.carrierId,
+            carrierName: plan.carrierName,
+            laneCode: plan.laneCode,
+            mode: plan.mode,
+            status: 'PICKED_UP',
+            sender: plan.from,
+            senderContact: '',
+            receiver: plan.to,
+            consignee: '',
+            consigneePhone: '',
+            pieces: plan.lines.length,
+            weight: plan.loadedWeight,
+            volume: plan.loadedVolume,
+            freight: plan.freight,
+            insured: false,
+            insuranceFee: 0,
+            signedAt: '',
+            signer: '',
+            estimatedArrival: plan.arriveAt,
+            createdAt: nowText(),
+            remark: '由运输计划发运自动生成',
+            tracking: [{ at: nowText(), code: 'PICKED_UP', node: '已揽收', location: plan.from, operator: '系统', description: `运输计划 ${plan.no} 发运` }]
+          })
+          plan.waybillNos = [no]
+        }
+        return clone(planView(plan))
+      }
+      throw fail(404, 'FL400404', '运输计划接口不存在')
+    }
+
+    // ---------- 物流与运输：运单与轨迹 ----------
+    if (pathname === '/api/scm/logistics/waybills' && verb === 'GET') {
+      let items = state.waybills.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.carrierId && query.carrierId !== 'ALL') {
+        items = items.filter(item => item.carrierId === query.carrierId)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.planNo, item.carrierName, item.sender, item.receiver, item.consignee]))
+      }
+      items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      const page = paginate(items.map(waybillView), query)
+      const views = state.waybills.map(waybillView)
+      return { ...page, summary: {
+        total: views.length,
+        inTransit: views.filter(item => ['PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(item.status)).length,
+        signed: views.filter(item => item.status === 'SIGNED').length,
+        exception: views.filter(item => item.status === 'EXCEPTION').length,
+        freight: round2(views.reduce((total, item) => total + Number(item.freight || 0), 0))
+      } }
+    }
+
+    const waybillMatch = pathname.match(/^\/api\/scm\/logistics\/waybills\/([^/]+)(?:\/(.+))?$/)
+    if (waybillMatch) {
+      const waybill = state.waybills.find(item => item.id === waybillMatch[1])
+      if (!waybill) {
+        throw fail(404, 'FL400404', '运单不存在')
+      }
+      const action = waybillMatch[2] || ''
+      if (!action && verb === 'GET') {
+        return clone(waybillView(waybill))
+      }
+      if (action === 'advance' && verb === 'POST') {
+        const next = {
+          CREATED: { code: 'PICKED_UP', node: '已揽收', description: '承运商完成揽收，货物离开发货仓' },
+          PICKED_UP: { code: 'IN_TRANSIT', node: '运输中', description: '货物已进入干线运输' },
+          IN_TRANSIT: { code: 'OUT_FOR_DELIVERY', node: '派送中', description: '到达目的地网点，开始派送' },
+          OUT_FOR_DELIVERY: { code: 'SIGNED', node: '已签收', description: '收货方确认签收' }
+        }[waybill.status]
+        if (!next) {
+          throw fail(409, 'FL400409', '运单已签收、异常或退回，无法继续推进节点')
+        }
+        waybill.tracking = [...(waybill.tracking || []), {
+          at: nowText(),
+          code: next.code,
+          node: next.node,
+          location: next.code === 'SIGNED' ? waybill.receiver : waybill.receiver,
+          operator: payload.operator || operator,
+          description: payload.description || next.description
+        }]
+        waybill.status = next.code
+        if (next.code === 'SIGNED') {
+          waybill.signedAt = nowText()
+          waybill.signer = payload.signer || waybill.consignee || '收货人'
+        }
+        return clone(waybillView(waybill))
+      }
+      if (action === 'sign' && verb === 'POST') {
+        if (!['PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(waybill.status)) {
+          throw fail(409, 'FL400409', '仅已揽收、运输中或派送中的运单可签收')
+        }
+        waybill.status = 'SIGNED'
+        waybill.signedAt = nowText()
+        waybill.signer = payload.signer || waybill.consignee || '收货人'
+        waybill.tracking = [...(waybill.tracking || []), {
+          at: nowText(),
+          code: 'SIGNED',
+          node: '已签收',
+          location: waybill.receiver,
+          operator: waybill.signer,
+          description: payload.remark || '收货方确认签收，回单已上传'
+        }]
+        return clone(waybillView(waybill))
+      }
+      throw fail(404, 'FL400404', '运单接口不存在')
+    }
+
+    // ---------- 物流与运输：运费与结算对账 ----------
+    if (pathname === '/api/scm/logistics/freight-statements' && verb === 'GET') {
+      let items = state.freightStatements.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.carrierId && query.carrierId !== 'ALL') {
+        items = items.filter(item => item.carrierId === query.carrierId)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.carrierName, item.period]))
+      }
+      items.sort((a, b) => String(b.period).localeCompare(String(a.period)) || String(b.no).localeCompare(String(a.no)))
+      const page = paginate(items.map(freightView), query)
+      const views = state.freightStatements.map(freightView)
+      return { ...page, summary: {
+        total: views.length,
+        pending: views.filter(item => ['PENDING', 'MATCHED'].includes(item.status)).length,
+        disputed: views.filter(item => item.status === 'DISPUTED').length,
+        amount: round2(views.reduce((total, item) => total + Number(item.amount || 0), 0)),
+        diffAmount: round2(views.reduce((total, item) => total + Number(item.diffAmount || 0), 0)),
+        paidAmount: round2(views.reduce((total, item) => total + Number(item.paidAmount || 0), 0))
+      } }
+    }
+
+    const freightMatch = pathname.match(/^\/api\/scm\/logistics\/freight-statements\/([^/]+)\/(confirm|dispute)$/)
+    if (freightMatch && verb === 'POST') {
+      const statement = state.freightStatements.find(item => item.id === freightMatch[1])
+      if (!statement) {
+        throw fail(404, 'FL400404', '运费账单不存在')
+      }
+      if (freightMatch[2] === 'confirm') {
+        if (statement.status === 'SETTLED') {
+          throw fail(409, 'FL400409', '该账单已结算，无需重复确认')
+        }
+        statement.status = 'CONFIRMED'
+        statement.confirmedBy = operator
+        statement.confirmedAt = nowText()
+        statement.diffAmount = 0
+        return clone(freightView(statement))
+      }
+      if (!['PENDING', 'MATCHED', 'CONFIRMED'].includes(statement.status)) {
+        throw fail(409, 'FL400409', '仅待对账、已匹配或已确认的账单可提出差异')
+      }
+      statement.status = 'DISPUTED'
+      statement.remark = `${statement.remark}${statement.remark ? '；' : ''}差异申诉：${payload.reason || '计费重量与系统不符'}（${operator}）`
+      return clone(freightView(statement))
+    }
+
+    // ---------- 物流与运输：异常与赔付 ----------
+    if (pathname === '/api/scm/logistics/exceptions' && verb === 'GET') {
+      let items = state.logisticsExceptions.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.type && query.type !== 'ALL') {
+        items = items.filter(item => item.type === query.type)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.waybillNo, item.carrierName, item.description, item.owner]))
+      }
+      items.sort((a, b) => String(b.occurredAt).localeCompare(String(a.occurredAt)))
+      const page = paginate(items.map(exceptionView), query)
+      const views = state.logisticsExceptions.map(exceptionView)
+      return { ...page, summary: {
+        total: views.length,
+        open: views.filter(item => item.status === 'OPEN').length,
+        processing: views.filter(item => ['PROCESSING', 'CLAIMING'].includes(item.status)).length,
+        closed: views.filter(item => item.status === 'CLOSED').length,
+        claimAmount: round2(views.reduce((total, item) => total + Number(item.claimAmount || 0), 0)),
+        approvedAmount: round2(views.reduce((total, item) => total + Number(item.approvedAmount || 0), 0))
+      } }
+    }
+
+    if (pathname === '/api/scm/logistics/exceptions' && verb === 'POST') {
+      const waybillNo = requireText(payload.waybillNo, '请填写关联运单号')
+      const waybill = state.waybills.find(item => item.no === waybillNo)
+      const exception = {
+        id: nextId('ex'),
+        no: `LX-2026-${String(state.logisticsExceptions.length + 32).padStart(4, '0')}`,
+        waybillNo,
+        carrierName: waybill?.carrierName || payload.carrierName || '',
+        type: payload.type || 'DELAY',
+        level: payload.level || 'MEDIUM',
+        status: 'OPEN',
+        occurredAt: payload.occurredAt || nowText(),
+        location: payload.location || '',
+        description: requireText(payload.description, '请填写异常描述'),
+        cargoValue: Number(payload.cargoValue || 0),
+        claimAmount: Number(payload.claimAmount || 0),
+        approvedAmount: 0,
+        owner: payload.owner || operator,
+        handledAt: '',
+        resolution: '',
+        timeline: [{ at: nowText(), node: '异常上报', operator, description: payload.description }]
+      }
+      state.logisticsExceptions.unshift(exception)
+      if (waybill) {
+        waybill.status = 'EXCEPTION'
+        waybill.tracking = [...(waybill.tracking || []), {
+          at: nowText(),
+          code: 'EXCEPTION',
+          node: '运输异常',
+          location: exception.location,
+          operator,
+          description: exception.description
+        }]
+      }
+      return clone(exceptionView(exception))
+    }
+
+    const exceptionMatch = pathname.match(/^\/api\/scm\/logistics\/exceptions\/([^/]+)\/(handle|claim)$/)
+    if (exceptionMatch && verb === 'POST') {
+      const exception = state.logisticsExceptions.find(item => item.id === exceptionMatch[1])
+      if (!exception) {
+        throw fail(404, 'FL400404', '异常单不存在')
+      }
+      if (exception.status === 'CLOSED') {
+        throw fail(409, 'FL400409', '该异常已结案，无法继续处理')
+      }
+      if (exceptionMatch[2] === 'handle') {
+        exception.status = payload.close ? 'CLOSED' : 'PROCESSING'
+        exception.resolution = payload.resolution || exception.resolution
+        exception.handledAt = nowText()
+        exception.timeline = [...(exception.timeline || []), {
+          at: nowText(),
+          node: payload.close ? '结案' : '处理中',
+          operator,
+          description: payload.resolution || '承运商已受理并安排处理'
+        }]
+        return clone(exceptionView(exception))
+      }
+      const approvedAmount = Number(payload.approvedAmount || 0)
+      exception.approvedAmount = approvedAmount
+      exception.status = payload.close || approvedAmount > 0 ? 'CLAIMING' : 'PROCESSING'
+      exception.resolution = payload.resolution || exception.resolution
+      exception.handledAt = nowText()
+      exception.timeline = [...(exception.timeline || []), {
+        at: nowText(),
+        node: '赔付核定',
+        operator,
+        description: `核定赔付 ${approvedAmount} 元${payload.resolution ? `：${payload.resolution}` : ''}`
+      }]
+      if (payload.close) {
+        exception.status = 'CLOSED'
+      }
+      return clone(exceptionView(exception))
+    }
+
+    // ---------- 需求计划与补货：需求预测 ----------
+    if (pathname === '/api/scm/replenishment/forecast' && verb === 'GET') {
+      let items = state.demandForecasts.slice()
+      if (query.abcClass && query.abcClass !== 'ALL') {
+        items = items.filter(item => item.abcClass === query.abcClass)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.materialCode, item.materialName, item.warehouseName]))
+      }
+      items.sort((a, b) => Number(a.accuracy) - Number(b.accuracy))
+      const page = paginate(items.map(forecastView), query)
+      const views = state.demandForecasts.map(forecastView)
+      return { ...page, summary: {
+        total: views.length,
+        avgAccuracy: views.length
+          ? round4(views.reduce((total, item) => total + Number(item.accuracy || 0), 0) / views.length)
+          : 0,
+        belowTarget: views.filter(item => Number(item.accuracy) < 0.9).length,
+        good: views.filter(item => item.accuracyLevel === 'GOOD').length,
+        nextPeriodQty: round2(views.reduce((total, item) => total + Number(item.nextQty || 0), 0))
+      } }
+    }
+
+    // ---------- 需求计划与补货：安全库存与服务水平 ----------
+    if (pathname === '/api/scm/replenishment/policies' && verb === 'GET') {
+      let items = state.replenishPolicies.slice()
+      if (query.abcClass && query.abcClass !== 'ALL') {
+        items = items.filter(item => item.abcClass === query.abcClass)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.materialCode, item.materialName, item.warehouseName]))
+      }
+      items.sort((a, b) => Number(b.serviceLevel) - Number(a.serviceLevel) || String(a.materialCode).localeCompare(String(b.materialCode)))
+      const page = paginate(items.map(policyView), query)
+      const views = state.replenishPolicies.map(policyView)
+      return { ...page, summary: {
+        total: views.length,
+        critical: views.filter(item => item.risk === 'CRITICAL').length,
+        high: views.filter(item => item.risk === 'HIGH').length,
+        avgServiceLevel: views.length
+          ? round4(views.reduce((total, item) => total + Number(item.serviceLevel || 0), 0) / views.length)
+          : 0,
+        safetyStockValue: round2(views.reduce((total, item) => total + Number(item.safetyStock || 0), 0))
+      } }
+    }
+
+    const policyMatch = pathname.match(/^\/api\/scm\/replenishment\/policies\/([^/]+)$/)
+    if (policyMatch && verb === 'PUT') {
+      const policy = state.replenishPolicies.find(item => item.id === policyMatch[1])
+      if (!policy) {
+        throw fail(404, 'FL400404', '库存策略不存在')
+      }
+      const serviceLevel = Number(payload.serviceLevel ?? policy.serviceLevel)
+      if (!(serviceLevel > 0 && serviceLevel < 1)) {
+        throw fail(400, 'FL400400', '服务水平需在 0 与 1 之间')
+      }
+      Object.assign(policy, {
+        policy: payload.policy || policy.policy,
+        safetyStock: Number(payload.safetyStock ?? policy.safetyStock),
+        serviceLevel,
+        leadDays: Number(payload.leadDays ?? policy.leadDays),
+        maxStock: Number(payload.maxStock ?? policy.maxStock),
+        reviewCycleDays: Number(payload.reviewCycleDays ?? policy.reviewCycleDays),
+        updatedAt: nowText(),
+        updatedBy: operator
+      })
+      policy.reorderPoint = round2(Number(policy.avgDailyDemand || 0) * Number(policy.leadDays || 0) + Number(policy.safetyStock || 0))
+      return clone(policyView(policy))
+    }
+
+    // ---------- 需求计划与补货：补货与调拨建议 ----------
+    if (pathname === '/api/scm/replenishment/suggestions' && verb === 'GET') {
+      let items = state.replenishSuggestions.slice()
+      if (query.type && query.type !== 'ALL') {
+        items = items.filter(item => item.type === query.type)
+      }
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.materialCode, item.materialName, item.warehouseName, item.reason]))
+      }
+      items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      const page = paginate(items.map(suggestionView), query)
+      const views = state.replenishSuggestions.map(suggestionView)
+      return { ...page, summary: {
+        total: views.length,
+        pending: views.filter(item => item.status === 'PENDING').length,
+        approved: views.filter(item => item.status === 'APPROVED').length,
+        executed: views.filter(item => item.status === 'EXECUTED').length,
+        amount: round2(views.reduce((total, item) => total + Number(item.estimatedAmount || 0), 0))
+      } }
+    }
+
+    if (pathname === '/api/scm/replenishment/suggestions' && verb === 'POST') {
+      const material = state.materials.find(item => item.id === payload.materialId)
+      if (!material) {
+        throw fail(400, 'FL400400', '请选择有效物料')
+      }
+      const warehouse = state.warehouses.find(item => item.id === (payload.warehouseId || material.defaultWarehouseId))
+      const fromWarehouse = state.warehouses.find(item => item.id === payload.fromWarehouseId)
+      const stockRows = state.stock.filter(item => item.materialId === material.id
+        && (!warehouse || item.warehouseId === warehouse.id))
+      const available = round2(stockRows.reduce((total, row) => total
+        + Number(row.onHand || 0) - Number(row.reserved || 0), 0))
+      const type = payload.type || 'REPLENISH'
+      const suggestion = {
+        id: nextId('sg'),
+        no: `RP-2026-${String(state.replenishSuggestions.length + 82).padStart(4, '0')}`,
+        type,
+        materialId: material.id,
+        materialCode: material.code,
+        materialName: material.name,
+        unit: material.unit,
+        warehouseId: warehouse?.id || '',
+        warehouseName: warehouse?.name || '',
+        fromWarehouseId: fromWarehouse?.id || '',
+        fromWarehouseName: fromWarehouse?.name || '',
+        quantity: Number(payload.quantity || 0),
+        available,
+        safetyStock: Number(material.safetyStock || 0),
+        reorderPoint: Number(material.safetyStock || 0) * 2,
+        urgency: payload.urgency || 'MEDIUM',
+        status: 'PENDING',
+        requiredAt: payload.requiredAt || '',
+        estimatedAmount: round2(Number(payload.quantity || 0) * Number(material.standardCost || 0)),
+        reason: payload.reason || '由缺料与齐套预警生成',
+        sourceRef: payload.sourceRef || '',
+        createdAt: nowText()
+      }
+      if (!(suggestion.quantity > 0)) {
+        throw fail(400, 'FL400400', '建议数量必须大于 0')
+      }
+      state.replenishSuggestions.unshift(suggestion)
+      return clone(suggestionView(suggestion))
+    }
+
+    const suggestionMatch = pathname.match(/^\/api\/scm\/replenishment\/suggestions\/([^/]+)\/(approve|execute|dismiss)$/)
+    if (suggestionMatch && verb === 'POST') {
+      const suggestion = state.replenishSuggestions.find(item => item.id === suggestionMatch[1])
+      if (!suggestion) {
+        throw fail(404, 'FL400404', '补货建议不存在')
+      }
+      const action = suggestionMatch[2]
+      if (action === 'approve') {
+        if (suggestion.status !== 'PENDING') {
+          throw fail(409, 'FL400409', '仅待处理建议可审批')
+        }
+        suggestion.status = 'APPROVED'
+        suggestion.approvedBy = operator
+        suggestion.approvedAt = nowText()
+        return clone(suggestionView(suggestion))
+      }
+      if (action === 'execute') {
+        if (!['PENDING', 'APPROVED'].includes(suggestion.status)) {
+          throw fail(409, 'FL400409', '仅待处理或已批准建议可执行')
+        }
+        suggestion.status = 'EXECUTED'
+        suggestion.executedBy = operator
+        suggestion.executedAt = nowText()
+        return clone(suggestionView(suggestion))
+      }
+      if (suggestion.status !== 'PENDING') {
+        throw fail(409, 'FL400409', '仅待处理建议可忽略')
+      }
+      suggestion.status = 'DISMISSED'
+      suggestion.dismissedReason = payload.reason || '按计划调整暂不补货'
+      return clone(suggestionView(suggestion))
+    }
+
+    // ---------- 需求计划与补货：缺料与齐套 ----------
+    if (pathname === '/api/scm/replenishment/shortages' && verb === 'GET') {
+      let items = state.kittingOrders.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.keyword) {
+        items = items.filter(item => includesKeyword(query.keyword, [item.no, item.productCode, item.productName, item.warehouseName]))
+      }
+      items.sort((a, b) => String(a.planDate).localeCompare(String(b.planDate)))
+      const page = paginate(items.map(kittingView), query)
+      const views = state.kittingOrders.map(kittingView)
+      const alerts = []
+      views.forEach(order => order.shortageLines.forEach(line => {
+        const ratio = Number(line.requiredQty) ? Number(line.shortageQty) / Number(line.requiredQty) : 0
+        alerts.push({
+          orderNo: order.no,
+          planDate: order.planDate,
+          materialCode: line.materialCode,
+          materialName: line.materialName,
+          unit: line.unit,
+          requiredQty: line.requiredQty,
+          availableQty: line.availableQty,
+          shortageQty: line.shortageQty,
+          requiredAt: line.requiredAt,
+          substitute: line.substitute || '—',
+          level: ratio >= 0.15 ? 'CRITICAL' : ratio >= 0.05 ? 'HIGH' : 'MEDIUM'
+        })
+      }))
+      alerts.sort((a, b) => Number(b.shortageQty) - Number(a.shortageQty))
+      return { ...page, alerts, summary: {
+        total: views.length,
+        shortageOrders: views.filter(item => item.status !== 'READY').length,
+        readyOrders: views.filter(item => item.status === 'READY').length,
+        shortageLines: alerts.length,
+        criticalLines: alerts.filter(item => item.level === 'CRITICAL').length,
+        readiness: views.length
+          ? round4(views.reduce((total, item) => total + Number(item.readiness || 0), 0) / views.length)
+          : 0
       } }
     }
 

@@ -2463,3 +2463,96 @@
     padding: 10px;
   }
 }
+
+/* ---------- 需求预测曲线 ---------- */
+.scm-forecast-chart {
+  border-radius: 10px;
+  border: 1px solid var(--scm-line-soft);
+  background: linear-gradient(180deg, rgba(44, 124, 99, 0.04), transparent 70%);
+  padding: 8px 10px 4px;
+}
+
+.scm-forecast-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scm-chart-grid {
+  stroke: var(--scm-line);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.scm-chart-area {
+  fill: rgba(184, 122, 46, 0.14);
+  stroke: none;
+}
+
+.scm-chart-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.scm-chart-line.is-history {
+  stroke: var(--scm-leaf);
+}
+
+.scm-chart-line.is-forecast {
+  stroke: var(--scm-brass);
+  stroke-dasharray: 6 5;
+}
+
+.scm-chart-dot {
+  fill: var(--scm-leaf);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+.scm-chart-dot.is-forecast {
+  fill: var(--scm-brass);
+}
+
+.scm-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--scm-muted);
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.scm-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--scm-ink);
+}
+
+.scm-chart-key {
+  display: inline-block;
+  width: 16px;
+  height: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: var(--scm-leaf);
+}
+
+.scm-chart-key.is-forecast {
+  background: var(--scm-brass);
+}
+
+.scm-mini-table tbody tr {
+  cursor: pointer;
+}
+
+.scm-mini-table tbody tr.is-selected {
+  background: rgba(184, 122, 46, 0.08);
+}
