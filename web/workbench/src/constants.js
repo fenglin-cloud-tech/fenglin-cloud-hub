@@ -163,6 +163,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/crm?tab=account',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 项目域占位由前端接管为可启动的项目域微应用：立项与计划 / 执行与工时 / 成本与收入并列入口
+  'fl-prj': {
+    name: '丰麟云项目·立项与计划',
+    description: '项目台账与立项审批、项目章程、WBS 与任务树、里程碑与甘特、基线与资源预算',
+    entryPath: '/apps/pm?tab=project',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -211,6 +219,29 @@ export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
 
 export const CRM_LEAD_APP_ID = 'fl-crm-lead'
 export const CRM_QUOTE_APP_ID = 'fl-crm-quote'
+
+export const PM_EXECUTION_APP_ID = 'fl-pm-execution'
+export const PM_FINANCE_APP_ID = 'fl-pm-finance'
+
+const PM_EXECUTION_ENTRY = {
+  appId: PM_EXECUTION_APP_ID,
+  name: '丰麟云项目·执行与工时',
+  brand: '丰麟云项目',
+  domain: 'PRJ',
+  description: '任务看板与进度推进、工时填报与周视图审批、问题与风险台账、变更请求',
+  initial: '执',
+  entryPath: '/apps/pm?tab=execution'
+}
+
+const PM_FINANCE_ENTRY = {
+  appId: PM_FINANCE_APP_ID,
+  name: '丰麟云项目·成本与收入',
+  brand: '丰麟云项目',
+  domain: 'PRJ',
+  description: '人工 / 费用 / 采购成本归集、里程碑与完工百分比收入确认、开票计划、项目损益与毛利率',
+  initial: '成',
+  entryPath: '/apps/pm?tab=finance'
+}
 
 const CRM_LEAD_ENTRY = {
   appId: CRM_LEAD_APP_ID,
@@ -301,7 +332,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -360,6 +391,14 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(CRM_QUOTE_APP_ID)) {
         result.push({ ...app, ...CRM_QUOTE_ENTRY, lastUsedAt: '' })
+      }
+    }
+    if (app?.appId === 'fl-prj' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(PM_EXECUTION_APP_ID)) {
+        result.push({ ...app, ...PM_EXECUTION_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(PM_FINANCE_APP_ID)) {
+        result.push({ ...app, ...PM_FINANCE_ENTRY, lastUsedAt: '' })
       }
     }
   })

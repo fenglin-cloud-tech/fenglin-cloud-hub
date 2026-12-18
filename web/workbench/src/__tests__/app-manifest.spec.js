@@ -272,4 +272,50 @@ describe('工作台应用清单接管', () => {
     ])
     expect(closed.map(item => item.appId)).toEqual(['fl-crm'])
   })
+
+  it('项目域占位接管为可启动的立项与计划入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-prj',
+      name: '丰麟云项目',
+      brand: '丰麟云项目',
+      domain: 'PRJ',
+      description: '项目立项、计划、工时与交付管理',
+      subscription: 'SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云项目·立项与计划')
+    expect(app.entryPath).toBe('/apps/pm?tab=project')
+    expect(app.availability).toBe('READY')
+  })
+
+  it('立项与计划之后展开执行与工时、成本与收入入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-prj', name: '丰麟云项目·立项与计划', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-prj',
+      'fl-pm-execution',
+      'fl-pm-finance'
+    ])
+    expect(apps[1].name).toBe('丰麟云项目·执行与工时')
+    expect(apps[1].entryPath).toBe('/apps/pm?tab=execution')
+    expect(apps[2].name).toBe('丰麟云项目·成本与收入')
+    expect(apps[2].entryPath).toBe('/apps/pm?tab=finance')
+  })
+
+  it('项目域子入口不重复展开，未订阅时不展开', () => {
+    const expanded = expandAppEntries([
+      { appId: 'fl-prj', name: '丰麟云项目·立项与计划', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-pm-execution', name: '丰麟云项目·执行与工时', subscription: 'SUBSCRIBED' }
+    ])
+    expect(expanded.filter(item => item.appId === 'fl-pm-execution')).toHaveLength(1)
+    expect(expanded.filter(item => item.appId === 'fl-pm-finance')).toHaveLength(1)
+
+    const closed = expandAppEntries([
+      { appId: 'fl-prj', name: '丰麟云项目', subscription: 'NOT_SUBSCRIBED' }
+    ])
+    expect(closed.map(item => item.appId)).toEqual(['fl-prj'])
+  })
 })

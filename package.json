@@ -13,10 +13,11 @@
     "web/pay-app",
     "web/oac-app",
     "web/scm-app",
-    "web/crm-app"
+    "web/crm-app",
+    "web/pm-app"
   ],
   "scripts": {
-    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app && npm run build -w @fl/pay-app && npm run build -w @fl/oac-app && npm run build -w @fl/scm-app && npm run build -w @fl/crm-app",
+    "build": "npm run build -w @fl/workbench && npm run build -w @fl/admin && npm run build -w @fl/expense-app && npm run build -w @fl/hcm-app && npm run build -w @fl/fin-app && npm run build -w @fl/eam-app && npm run build -w @fl/grc-app && npm run build -w @fl/pay-app && npm run build -w @fl/oac-app && npm run build -w @fl/scm-app && npm run build -w @fl/crm-app && npm run build -w @fl/pm-app",
     "dev:workbench": "npm run dev -w @fl/workbench",
     "dev:admin": "npm run dev -w @fl/admin",
     "dev:expense": "npm run dev -w @fl/expense-app",
@@ -35,7 +36,9 @@
     "dev:scm": "npm run dev -w @fl/scm-app",
     "test:scm": "npm run test -w @fl/scm-app",
     "dev:crm": "npm run dev -w @fl/crm-app",
-    "test:crm": "npm run test -w @fl/crm-app"
+    "test:crm": "npm run test -w @fl/crm-app",
+    "dev:pm": "npm run dev -w @fl/pm-app",
+    "test:pm": "npm run test -w @fl/pm-app"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",
