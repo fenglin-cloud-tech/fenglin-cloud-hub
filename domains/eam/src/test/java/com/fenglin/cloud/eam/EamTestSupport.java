@@ -8,7 +8,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 final class EamTestSupport {
 
     static final String ALL_PERMISSIONS = "eam:read,eam:asset:write,eam:asset:dispose,"
-            + "eam:depreciation:run,eam:inventory:write";
+            + "eam:depreciation:run,eam:inventory:write,eam:facility:read,eam:facility:write,"
+            + "eam:facility:book,eam:visitor:read,eam:visitor:write";
 
     private EamTestSupport() {
     }
