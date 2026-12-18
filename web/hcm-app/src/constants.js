@@ -24,6 +24,7 @@ export const TABS = [
   { key: 'roster', label: '员工花名册' },
   { key: 'recruit', label: '招聘与人才', permission: 'hcm:recruit:read' },
   { key: 'performance', label: '绩效与目标', permission: 'hcm:perf:read' },
+  { key: 'training', label: '培训与学习', permission: 'hcm:training:read' },
   { key: 'attendance', label: '考勤与排班' },
   { key: 'directory', label: '通讯录' }
 ]
@@ -31,6 +32,7 @@ export const TABS = [
 export const SELF_TABS = [
   { key: 'me', label: '我的信息' },
   { key: 'performance', label: '绩效与目标', permission: 'hcm:perf:read' },
+  { key: 'training', label: '培训与学习', permission: 'hcm:training:read' },
   { key: 'attendance', label: '考勤与排班' },
   { key: 'org', label: '组织架构' },
   { key: 'directory', label: '通讯录' }
@@ -38,7 +40,8 @@ export const SELF_TABS = [
 
 export const TAB_PERMISSION_LABELS = {
   'hcm:recruit:read': '查看招聘与人才',
-  'hcm:perf:read': '查看绩效与目标'
+  'hcm:perf:read': '查看绩效与目标',
+  'hcm:training:read': '查看培训与学习'
 }
 
 export const MOVEMENT_LABELS = {
@@ -71,6 +74,10 @@ export const PERSONAS = [
       'hcm:perf:read',
       'hcm:perf:write',
       'hcm:perf:close',
+      'hcm:training:read',
+      'hcm:training:write',
+      'hcm:training:approve',
+      'hcm:training:manage',
       'att:read',
       'att:clock',
       'att:schedule:write',
@@ -88,6 +95,8 @@ export const PERSONAS = [
       'hcm:employee:write',
       'hcm:perf:read',
       'hcm:perf:write',
+      'hcm:training:read',
+      'hcm:training:approve',
       'att:read',
       'att:clock',
       'att:leave:approve'
@@ -98,7 +107,14 @@ export const PERSONAS = [
     key: 'self',
     label: '员工自助',
     roles: ['EMPLOYEE'],
-    permissions: ['hcm:read', 'hcm:perf:read', 'hcm:perf:write', 'att:read', 'att:clock'],
+    permissions: [
+      'hcm:read',
+      'hcm:perf:read',
+      'hcm:perf:write',
+      'hcm:training:read',
+      'att:read',
+      'att:clock'
+    ],
     scopeDepartmentId: 'd_rd_platform'
   }
 ]

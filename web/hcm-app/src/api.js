@@ -2,6 +2,35 @@ import { createMockTransport } from './mock/transport'
 import { createAttendanceMockTransport } from './attendance/mock'
 import { createRecruitMockTransport } from './recruit/mock'
 import { createPerformanceMockTransport } from './performance/mock'
+import { createTrainingMockTransport } from './training/mock'
+import {
+  toCertificateList as toTrainingCertificateList,
+  toCertificateView as toTrainingCertificateView,
+  toCheckinList as toTrainingCheckinList,
+  toCheckinView as toTrainingCheckinView,
+  toComplianceList as toTrainingComplianceList,
+  toComplianceView as toTrainingComplianceView,
+  toCoursePage as toTrainingCoursePage,
+  toCourseRequest as toTrainingCourseRequest,
+  toCourseView as toTrainingCourseView,
+  toEnrollmentList as toTrainingEnrollmentList,
+  toEnrollmentRequest as toTrainingEnrollmentRequest,
+  toEnrollmentView as toTrainingEnrollmentView,
+  toExamList as toTrainingExamList,
+  toInstructorList as toTrainingInstructorList,
+  toInstructorRequest as toTrainingInstructorRequest,
+  toInstructorView as toTrainingInstructorView,
+  toPlanList as toTrainingPlanList,
+  toPlanRequest as toTrainingPlanRequest,
+  toPlanView as toTrainingPlanView,
+  toQuestionList as toTrainingQuestionList,
+  toQuestionRequest as toTrainingQuestionRequest,
+  toQuestionView as toTrainingQuestionView,
+  toSessionList as toTrainingSessionList,
+  toSessionRequest as toTrainingSessionRequest,
+  toSessionView as toTrainingSessionView,
+  toTrainingRecordList
+} from './training/backend'
 import {
   toCandidateConvertRequest as toRecruitConvertRequest,
   toCandidateDetail as toRecruitCandidateDetail,
@@ -157,14 +186,19 @@ export function createApi({
   transport,
   attendanceTransport,
   recruitTransport,
-  performanceTransport
+  performanceTransport,
+  trainingTransport
 } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
   const attendanceMock = mock ? (attendanceTransport || createAttendanceMockTransport()) : null
   const recruitMock = mock ? (recruitTransport || createRecruitMockTransport()) : null
   const performanceMock = mock ? (performanceTransport || createPerformanceMockTransport()) : null
+  const trainingMock = mock ? (trainingTransport || createTrainingMockTransport()) : null
 
   async function request(path, { method = 'GET', body } = {}) {
+    if (trainingMock && trainingMock.handles(path)) {
+      return trainingMock.handle(path, { method, body })
+    }
     if (attendanceMock && attendanceMock.handles(path)) {
       return attendanceMock.handle(path, { method, body })
     }
@@ -886,6 +920,183 @@ export function createApi({
     }
   }
 
+  // 培训与学习：mock 与真实接口共用同一组 /api/hcm/training/** 路径
+  const training = {
+    trainingMeta: () => request('/api/hcm/training/meta'),
+    trainingCourses: (params = {}) => request(withQuery('/api/hcm/training/courses', params)),
+    trainingCourse: id => request(`/api/hcm/training/courses/${id}`),
+    createTrainingCourse: body =>
+      request('/api/hcm/training/courses', { method: 'POST', body }),
+    trainingInstructors: (params = {}) =>
+      request(withQuery('/api/hcm/training/instructors', params)),
+    createTrainingInstructor: body =>
+      request('/api/hcm/training/instructors', { method: 'POST', body }),
+    trainingPlans: (params = {}) => request(withQuery('/api/hcm/training/plans', params)),
+    createTrainingPlan: body => request('/api/hcm/training/plans', { method: 'POST', body }),
+    submitTrainingPlan: (id, body = {}) =>
+      request(`/api/hcm/training/plans/${id}/submit`, { method: 'POST', body }),
+    approveTrainingPlan: (id, body = {}) =>
+      request(`/api/hcm/training/plans/${id}/approve`, { method: 'POST', body }),
+    rejectTrainingPlan: (id, body = {}) =>
+      request(`/api/hcm/training/plans/${id}/reject`, { method: 'POST', body }),
+    trainingEnrollments: (params = {}) =>
+      request(withQuery('/api/hcm/training/enrollments', params)),
+    createTrainingEnrollment: body =>
+      request('/api/hcm/training/enrollments', { method: 'POST', body }),
+    approveTrainingEnrollment: (id, body = {}) =>
+      request(`/api/hcm/training/enrollments/${id}/approve`, { method: 'POST', body }),
+    rejectTrainingEnrollment: (id, body = {}) =>
+      request(`/api/hcm/training/enrollments/${id}/reject`, { method: 'POST', body }),
+    trainingSessions: (params = {}) => request(withQuery('/api/hcm/training/sessions', params)),
+    createTrainingSession: body =>
+      request('/api/hcm/training/sessions', { method: 'POST', body }),
+    trainingCheckins: (params = {}) => request(withQuery('/api/hcm/training/checkins', params)),
+    checkinTrainingRoster: (id, body = {}) =>
+      request(`/api/hcm/training/checkins/${id}/checkin`, { method: 'POST', body }),
+    trainingExams: (params = {}) => request(withQuery('/api/hcm/training/exams', params)),
+    trainingExamQuestions: id => request(`/api/hcm/training/exams/${id}/questions`),
+    createTrainingQuestion: (id, body) =>
+      request(`/api/hcm/training/exams/${id}/questions`, { method: 'POST', body }),
+    trainingCertificates: (params = {}) =>
+      request(withQuery('/api/hcm/training/certificates', params)),
+    renewTrainingCertificate: (id, body = {}) =>
+      request(`/api/hcm/training/certificates/${id}/renew`, { method: 'POST', body }),
+    remindTrainingCertificate: (id, body = {}) =>
+      request(`/api/hcm/training/certificates/${id}/remind`, { method: 'POST', body }),
+    trainingRecords: (params = {}) => request(withQuery('/api/hcm/training/records', params)),
+    trainingCompliance: (params = {}) =>
+      request(withQuery('/api/hcm/training/compliance', params)),
+    remindTrainingCompliance: (id, body = {}) =>
+      request(`/api/hcm/training/compliance/${id}/remind`, { method: 'POST', body })
+  }
+
+  const trainingReal = {
+    trainingMeta: () => request('/api/hcm/training/meta'),
+    trainingCourses: async (params = {}) => toTrainingCoursePage(
+      await request(withQuery('/api/hcm/training/courses', {
+        status: params.status || 'ALL',
+        category: params.category || 'ALL',
+        keyword: params.keyword
+      }))),
+    trainingCourse: async id =>
+      toTrainingCourseView(await request(`/api/hcm/training/courses/${id}`)),
+    createTrainingCourse: async body =>
+      toTrainingCourseView(await request('/api/hcm/training/courses', {
+        method: 'POST',
+        body: toTrainingCourseRequest(body)
+      })),
+    trainingInstructors: async (params = {}) => toTrainingInstructorList(
+      await request(withQuery('/api/hcm/training/instructors', {
+        type: params.type || 'ALL',
+        keyword: params.keyword
+      }))),
+    createTrainingInstructor: async body =>
+      toTrainingInstructorView(await request('/api/hcm/training/instructors', {
+        method: 'POST',
+        body: toTrainingInstructorRequest(body)
+      })),
+    trainingPlans: async (params = {}) => toTrainingPlanList(
+      await request(withQuery('/api/hcm/training/plans', {
+        status: params.status || 'ALL',
+        year: params.year || 'ALL'
+      }))),
+    createTrainingPlan: async body =>
+      toTrainingPlanView(await request('/api/hcm/training/plans', {
+        method: 'POST',
+        body: toTrainingPlanRequest(body)
+      })),
+    submitTrainingPlan: async (id, body = {}) =>
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/submit`, {
+        method: 'POST',
+        body: { comment: body.comment || null }
+      })),
+    approveTrainingPlan: async (id, body = {}) =>
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/approve`, {
+        method: 'POST',
+        body: { comment: body.comment || null }
+      })),
+    rejectTrainingPlan: async (id, body = {}) =>
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/reject`, {
+        method: 'POST',
+        body: { comment: body.comment || null }
+      })),
+    trainingEnrollments: async (params = {}) => toTrainingEnrollmentList(
+      await request(withQuery('/api/hcm/training/enrollments', {
+        status: params.status || 'ALL',
+        mine: params.mine || '',
+        courseId: params.courseId
+      }))),
+    createTrainingEnrollment: async body =>
+      toTrainingEnrollmentView(await request('/api/hcm/training/enrollments', {
+        method: 'POST',
+        body: toTrainingEnrollmentRequest(body)
+      })),
+    approveTrainingEnrollment: async (id, body = {}) =>
+      toTrainingEnrollmentView(await request(`/api/hcm/training/enrollments/${id}/approve`, {
+        method: 'POST',
+        body: { comment: body.comment || null }
+      })),
+    rejectTrainingEnrollment: async (id, body = {}) =>
+      toTrainingEnrollmentView(await request(`/api/hcm/training/enrollments/${id}/reject`, {
+        method: 'POST',
+        body: { comment: body.comment || null }
+      })),
+    trainingSessions: async (params = {}) => toTrainingSessionList(
+      await request(withQuery('/api/hcm/training/sessions', {
+        status: params.status || 'ALL',
+        courseId: params.courseId
+      }))),
+    createTrainingSession: async body =>
+      toTrainingSessionView(await request('/api/hcm/training/sessions', {
+        method: 'POST',
+        body: toTrainingSessionRequest(body)
+      })),
+    trainingCheckins: async (params = {}) => toTrainingCheckinList(
+      await request(withQuery('/api/hcm/training/checkins', {
+        status: params.status || 'ALL',
+        sessionId: params.sessionId
+      }))),
+    checkinTrainingRoster: async (id, body = {}) =>
+      toTrainingCheckinView(await request(`/api/hcm/training/checkins/${id}/checkin`, {
+        method: 'POST',
+        body: { method: body.method || null, hours: body.hours }
+      })),
+    trainingExams: async (params = {}) => toTrainingExamList(
+      await request(withQuery('/api/hcm/training/exams', { status: params.status || 'ALL' }))),
+    trainingExamQuestions: async id =>
+      toTrainingQuestionList(await request(`/api/hcm/training/exams/${id}/questions`)),
+    createTrainingQuestion: async (id, body) =>
+      toTrainingQuestionView(await request(`/api/hcm/training/exams/${id}/questions`, {
+        method: 'POST',
+        body: toTrainingQuestionRequest(body)
+      })),
+    trainingCertificates: async (params = {}) => toTrainingCertificateList(
+      await request(withQuery('/api/hcm/training/certificates', {
+        status: params.status || 'ALL',
+        keyword: params.keyword,
+        expiring: params.expiring || ''
+      }))),
+    renewTrainingCertificate: async (id, body = {}) =>
+      toTrainingCertificateView(await request(`/api/hcm/training/certificates/${id}/renew`, {
+        method: 'POST',
+        body
+      })),
+    remindTrainingCertificate: async (id, body = {}) =>
+      toTrainingCertificateView(await request(`/api/hcm/training/certificates/${id}/remind`, {
+        method: 'POST',
+        body
+      })),
+    trainingRecords: async (params = {}) => toTrainingRecordList(
+      await request(withQuery('/api/hcm/training/records', { keyword: params.keyword }))),
+    trainingCompliance: async (params = {}) => toTrainingComplianceList(
+      await request(withQuery('/api/hcm/training/compliance', { status: params.status || 'ALL' }))),
+    remindTrainingCompliance: async (id, body = {}) =>
+      toTrainingComplianceView(await request(`/api/hcm/training/compliance/${id}/remind`, {
+        method: 'POST',
+        body
+      }))
+  }
+
   // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段
   if (mockTransport) {
     return {
@@ -893,6 +1104,7 @@ export function createApi({
       ...attendance,
       ...recruit,
       ...performance,
+      ...training,
       orgTree: () => request('/api/hcm/org/tree'),
       departments: (params = {}) => request(withQuery('/api/hcm/departments', params)),
       createDepartment: body => request('/api/hcm/departments', { method: 'POST', body }),
@@ -917,6 +1129,7 @@ export function createApi({
     ...attendanceReal,
     ...recruitReal,
     ...performanceReal,
+    ...trainingReal,
     orgTree: async () => {
       const [tree, headcounts] = await Promise.all([
         request('/api/hcm/org/tree'),

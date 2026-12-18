@@ -12,7 +12,11 @@ mount('#app', {
     'hcm:read',
     'hcm:employee:write',
     'hcm:org:write',
-    'hcm:employee:offboard'
+    'hcm:employee:offboard',
+    'hcm:training:read',
+    'hcm:training:write',
+    'hcm:training:approve',
+    'hcm:training:manage'
   ],
   roles: ['HR_ADMIN'],
   mock: true

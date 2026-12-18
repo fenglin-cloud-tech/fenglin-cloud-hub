@@ -13,7 +13,11 @@ export const HCM_PERMISSIONS = {
   RECRUIT_APPROVE: 'hcm:recruit:approve',
   PERF_READ: 'hcm:perf:read',
   PERF_WRITE: 'hcm:perf:write',
-  PERF_CLOSE: 'hcm:perf:close'
+  PERF_CLOSE: 'hcm:perf:close',
+  TRAINING_READ: 'hcm:training:read',
+  TRAINING_WRITE: 'hcm:training:write',
+  TRAINING_APPROVE: 'hcm:training:approve',
+  TRAINING_MANAGE: 'hcm:training:manage'
 }
 
 export function createPermissionSet(permissions = []) {

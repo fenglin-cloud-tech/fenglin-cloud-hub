@@ -10,6 +10,7 @@ import StatusState from './components/StatusState.vue'
 import AttendanceView from './attendance/AttendanceView.vue'
 import RecruitView from './recruit/RecruitView.vue'
 import PerformanceView from './performance/PerformanceView.vue'
+import TrainingView from './training/TrainingView.vue'
 import { toCandidateConvertRequest } from './recruit/backend'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
@@ -47,7 +48,19 @@ function readParam(key) {
   }
 }
 
-const mockEnabled = ref(props.mock ? true : isMockEnabled(Boolean(props.token)))
+function readMockFlag() {
+  const flag = readParam('hcmMock') || readParam('mock')
+  if (flag === '0' || flag === 'false') {
+    return false
+  }
+  if (flag === '1' || flag === 'true') {
+    return true
+  }
+  return null
+}
+
+// URL 显式 mock 开关优先（便于独立预览真实接口），其次由工作台注入的 mock 属性决定
+const mockEnabled = ref(readMockFlag() ?? (props.mock ? true : isMockEnabled(Boolean(props.token))))
 
 const personaKey = ref(
   basePermissions.value.some(item => item.startsWith('hcm:'))
@@ -83,6 +96,7 @@ const activeTab = ref(resolveInitialTab())
 const attendanceSection = readParam('att')
 const recruitSection = readParam('rsec')
 const performanceSection = readParam('psec')
+const trainingSection = readParam('tsection')
 const recruitCandidateId = readParam('candidate')
 const performanceCycleId = readParam('cycle')
 const tabs = computed(() => {
@@ -124,9 +138,11 @@ const viewLabel = computed(() => {
 const showAttendance = computed(() => activeTab.value === 'attendance')
 const showRecruit = computed(() => activeTab.value === 'recruit')
 const showPerformance = computed(() => activeTab.value === 'performance')
+const showTraining = computed(() => activeTab.value === 'training')
 const headerTitle = computed(() => {
   if (showRecruit.value) return '招聘与人才'
   if (showPerformance.value) return '绩效与目标'
+  if (showTraining.value) return '培训与学习'
   return showAttendance.value ? '考勤与排班' : '组织人事'
 })
 const headerSubtitle = computed(() => {
@@ -135,6 +151,9 @@ const headerSubtitle = computed(() => {
   }
   if (showPerformance.value) {
     return '绩效周期 · 目标与 OKR · 自评互评 · 校准与结果'
+  }
+  if (showTraining.value) {
+    return '课程课件 · 讲师 · 计划预算 · 报名审批 · 排课签到 · 考试证书 · 合规完成率'
   }
   return showAttendance.value
     ? '今日打卡 · 我的考勤 · 请假加班 · 异常申诉 · 团队与月结'
@@ -170,6 +189,7 @@ const directory = reactive({ items: [], loading: false, error: '' })
 const form = reactive({ open: false, mode: 'onboard', employee: null, prefill: null, key: 0 })
 const recruitKey = ref(0)
 const performanceKey = ref(0)
+const trainingKey = ref(0)
 const pendingConversion = ref(null)
 const toast = ref('')
 let toastTimer = null
@@ -550,7 +570,7 @@ function changePersona(key) {
   }
   selectedEmployeeId.value = ''
   detail.value = null
-  if (['attendance', 'recruit', 'performance'].includes(activeTab.value)) {
+  if (['attendance', 'recruit', 'performance', 'training'].includes(activeTab.value)) {
     const current = [...TABS, ...SELF_TABS].find(item => item.key === activeTab.value)
     if (current?.permission && !persona.permissions.includes(current.permission)) {
       activeTab.value = key === 'self' ? 'me' : 'org'
@@ -561,6 +581,8 @@ function changePersona(key) {
       attendanceKey.value += 1
     } else if (activeTab.value === 'recruit') {
       recruitKey.value += 1
+    } else if (activeTab.value === 'training') {
+      trainingKey.value += 1
     } else {
       performanceKey.value += 1
     }
@@ -596,6 +618,7 @@ function resetData() {
   attendanceKey.value += 1
   recruitKey.value += 1
   performanceKey.value += 1
+  trainingKey.value += 1
 }
 
 function toggleMock() {
@@ -637,6 +660,9 @@ function refreshAll() {
   }
   if (activeTab.value === 'performance') {
     performanceKey.value += 1
+  }
+  if (activeTab.value === 'training') {
+    trainingKey.value += 1
   }
 }
 
@@ -791,6 +817,14 @@ onBeforeUnmount(() => {
           :permissions="effectivePermissions"
           :initial-section="performanceSection"
           :initial-cycle-id="performanceCycleId"
+        />
+
+        <TrainingView
+          v-else-if="activeTab === 'training'"
+          :key="`training-${trainingKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="trainingSection"
         />
 
         <AttendanceView
