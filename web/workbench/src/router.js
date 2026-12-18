@@ -14,6 +14,7 @@ import GrcAppView from './views/GrcAppView.vue'
 import PayAppView from './views/PayAppView.vue'
 import OacAppView from './views/OacAppView.vue'
 import ScmAppView from './views/ScmAppView.vue'
+import CrmAppView from './views/CrmAppView.vue'
 
 const routes = [
   { path: '/', redirect: '/workbench' },
@@ -30,7 +31,8 @@ const routes = [
   { path: '/apps/grc', name: 'grc', component: GrcAppView, meta: { requiresTenant: true } },
   { path: '/apps/pay', name: 'pay', component: PayAppView, meta: { requiresTenant: true } },
   { path: '/apps/oac', name: 'oac', component: OacAppView, meta: { requiresTenant: true } },
-  { path: '/apps/scm', name: 'scm', component: ScmAppView, meta: { requiresTenant: true } }
+  { path: '/apps/scm', name: 'scm', component: ScmAppView, meta: { requiresTenant: true } },
+  { path: '/apps/crm', name: 'crm', component: CrmAppView, meta: { requiresTenant: true } }
 ]
 
 export const router = createRouter({

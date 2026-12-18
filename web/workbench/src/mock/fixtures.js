@@ -383,10 +383,10 @@ export function createSeed() {
         name: '丰麟云客户',
         brand: '丰麟云客户',
         domain: 'CRM',
-        description: '线索、商机、客户与服务工单',
+        description: '客户 360、线索与商机、报价与销售合同',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
+        availability: 'READY',
+        entryPath: '/apps/crm?tab=account',
         lastUsedAt: null
       },
       {
