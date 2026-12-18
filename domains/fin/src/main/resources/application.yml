@@ -27,6 +27,13 @@ management:
 fl:
   audit:
     base-url: ${FL_AUDIT_URI:http://localhost:8084}
+  fin:
+    budget:
+      check-enabled: ${FL_FIN_BUDGET_CHECK_ENABLED:false}
+      alert-threshold: ${FL_FIN_BUDGET_ALERT_THRESHOLD:0.9}
+    tax:
+      surtax-rate: ${FL_FIN_TAX_SURTAX_RATE:0.12}
+      cit-rate: ${FL_FIN_TAX_CIT_RATE:0.25}
   events:
     transport: ${FL_EVENTS_TRANSPORT:logging}
     relay:

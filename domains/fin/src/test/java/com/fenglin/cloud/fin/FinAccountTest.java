@@ -39,7 +39,7 @@ class FinAccountTest {
     void accountTreeAndMetaOptions() throws Exception {
         mockMvc.perform(as(get("/api/fin/accounts/tree"), "tnt_demo", ACCOUNTANT, ALL_PERMISSIONS))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accountCount").value(38))
+                .andExpect(jsonPath("$.data.accountCount").value(39))
                 .andExpect(jsonPath("$.data.maxLevel").value(2))
                 .andExpect(jsonPath("$.data.items[0].code").value("1001"));
 

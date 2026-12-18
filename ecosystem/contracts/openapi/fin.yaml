@@ -9,6 +9,14 @@ info:
     P1 应收应付接口：往来单位主数据、销售/采购发票、收入确认、收款/付款、核销、
     账龄、信用额度与催收提醒。
 
+    P1 全面预算接口：年度/季度/月度预算模型、法人/部门/成本中心/项目/科目维度、
+    版本状态机（草稿 → 提交 → 批准 → 锁定）、按期间预算项、执行数（占用/实际）、
+    差异分析与预警，以及供费用/应付调用的预算检查接口（`fl.fin.budget.check-enabled`
+    控制强控开关，默认只提示不拦截）。
+
+    P1 税务与发票接口：税率/税码、销项/进项发票池、发票查验登记、增值税汇总（销项-进项）、
+    附加税、企业所得税预缴、税款缴纳与税务台账；申报与缴款自动生成总账凭证。
+
     统一约定：
     - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
       域内按 `@RequirePermission` 二次校验（纵深防御）。
@@ -20,7 +28,8 @@ info:
       并在凭证 `crossPeriod=true` 与 `memo` 中标记。
     - 权限点：`fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、
       `fin:voucher:post`、`fin:period:close`、`fin:report:read`；
-      `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`。
+      `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`、
+      `fin:budget:read/write/approve`、`fin:tax:read/write/file`。
     - 往来单位当前为 P1 财务侧主数据（`sourceSystem=FIN`），后续由 CRM/SCM 主数据接管，
       可按 `code` 迁移；财务单据保留编码与名称快照，历史单据不随主数据变更。
 servers:
@@ -36,6 +45,8 @@ tags:
   - name: 往来单位
   - name: 应收
   - name: 应付
+  - name: 预算
+  - name: 税务
 
 paths:
   /api/fin/accounts/tree:
@@ -1691,6 +1702,732 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/AgingReport' }
 
+  # ---------------------------------------------------------------- 全面预算
+
+  /api/fin/budget/budgets:
+    get:
+      tags: [预算]
+      summary: 预算列表
+      description: 按预算年度、模型、状态与关键字分页查询预算版本。
+      operationId: listBudgets
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:read
+      parameters:
+        - name: fiscalYear
+          in: query
+          schema: { type: integer, example: 2026 }
+        - name: periodType
+          in: query
+          schema: { $ref: '#/components/schemas/BudgetPeriodType' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/BudgetStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 预算分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BudgetPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [预算]
+      summary: 新建预算版本
+      description: |
+        新建草稿预算版本。不传 `budgetNo` 时按 `BG-年度-序号` 自动编号；
+        传入已有 `budgetNo` 时新增同编号的下一版本。预算项按期间金额分解，
+        维度必须在租户核算维度中已存在。
+      operationId: createBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBudgetRequest' }
+      responses:
+        '200':
+          description: 新建后的预算
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/budget/budgets/{budgetId}:
+    get:
+      tags: [预算]
+      summary: 预算详情
+      operationId: getBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:read
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      responses:
+        '200':
+          description: 预算详情（含预算项与执行汇总）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [预算]
+      summary: 修改草稿预算
+      description: 仅 DRAFT 状态可修改；传入 items 时整体替换预算项并重算合计。
+      operationId: updateBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:write
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBudgetRequest' }
+      responses:
+        '200':
+          description: 修改后的预算
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/budget/budgets/{budgetId}/submit:
+    post:
+      tags: [预算]
+      summary: 提交预算
+      description: DRAFT → SUBMITTED；没有预算项时返回 422。
+      operationId: submitBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:write
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      responses:
+        '200':
+          description: 提交后的预算
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/budget/budgets/{budgetId}/approve:
+    post:
+      tags: [预算]
+      summary: 批准预算
+      description: SUBMITTED → APPROVED，发布 `fl.fin.budget.approved.v1`。
+      operationId: approveBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:approve
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 批准后的预算
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/budget/budgets/{budgetId}/lock:
+    post:
+      tags: [预算]
+      summary: 锁定预算
+      description: APPROVED → LOCKED，锁定后预算项不可再修改，仍可登记执行数。
+      operationId: lockBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:approve
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 锁定后的预算
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/budget/budgets/{budgetId}/executions:
+    post:
+      tags: [预算]
+      summary: 登记预算执行数
+      description: |
+        APPROVED/LOCKED 预算按预算项登记 COMMITTED（占用）或 ACTUAL（实际）执行数。
+        相同 `businessType + businessId` 重复登记返回已有执行记录；累计执行达到阈值时
+        生成预算预警并发布 `fl.fin.budget.alert.v1`。
+      operationId: recordBudgetExecution
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:write
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetExecutionRequest' }
+      responses:
+        '200':
+          description: 执行记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BudgetExecution' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/budget/budgets/{budgetId}/variance:
+    get:
+      tags: [预算]
+      summary: 预算差异分析
+      description: 按预算项返回预算金额、占用、实际、可用余额、差异与使用率。
+      operationId: getBudgetVariance
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:read
+      parameters:
+        - $ref: '#/components/parameters/BudgetId'
+      responses:
+        '200':
+          description: 差异分析
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BudgetVarianceReport' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/budget/alerts:
+    get:
+      tags: [预算]
+      summary: 预算预警列表
+      operationId: listBudgetAlerts
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:read
+      parameters:
+        - name: budgetId
+          in: query
+          schema: { type: string }
+        - name: level
+          in: query
+          schema: { type: string, enum: [WARNING, EXCEEDED] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, ACKNOWLEDGED] }
+      responses:
+        '200':
+          description: 预警列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BudgetAlertPage' }
+
+  /api/fin/budget/check:
+    post:
+      tags: [预算]
+      summary: 预算检查（供费用/应付调用）
+      description: |
+        按科目 + 法人/部门/成本中心/项目 + 期间匹配已批准或已锁定预算项，返回可用余额。
+        默认 `enforced=false` 只提示；开启 `fl.fin.budget.check-enabled=true` 后预算不足返回 422。
+        未找到匹配预算时按无预算控制放行。
+      operationId: checkBudget
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:budget:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetCheckRequest' }
+      responses:
+        '200':
+          description: 预算检查结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BudgetCheckResult' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  # ---------------------------------------------------------------- 税务与发票
+
+  /api/fin/tax/rates:
+    get:
+      tags: [税务]
+      summary: 税率税码列表
+      operationId: listTaxRates
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      responses:
+        '200':
+          description: 税率税码列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/TaxRate' }
+    post:
+      tags: [税务]
+      summary: 新增税率税码
+      operationId: createTaxRate
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTaxRateRequest' }
+      responses:
+        '200':
+          description: 新增后的税率
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxRate' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/tax/invoices:
+    get:
+      tags: [税务]
+      summary: 发票池
+      description: 按方向、期间、状态与关键字查询销项/进项发票，并返回筛选口径税额合计。
+      operationId: listTaxInvoices
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: direction
+          in: query
+          schema: { type: string, enum: [OUTPUT, INPUT] }
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [REGISTERED, VOID] }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 发票分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxInvoicePage' }
+    post:
+      tags: [税务]
+      summary: 登记发票
+      description: 指定 taxCode 时按税码取税率；同一租户同一方向发票号码唯一。
+      operationId: createTaxInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTaxInvoiceRequest' }
+      responses:
+        '200':
+          description: 登记后的发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/tax/invoices/{invoiceId}:
+    get:
+      tags: [税务]
+      summary: 发票详情
+      operationId: getTaxInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 发票详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxInvoice' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/tax/invoices/{invoiceId}/verify:
+    post:
+      tags: [税务]
+      summary: 发票查验登记
+      description: 记录查验结果（PASS/FAIL），同一发票只允许查验一次，重复查验返回 409。
+      operationId: verifyTaxInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:file
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyTaxInvoiceRequest' }
+      responses:
+        '200':
+          description: 查验记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxVerification' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/tax/summaries:
+    get:
+      tags: [税务]
+      summary: 纳税汇总列表
+      operationId: listTaxSummaries
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TaxSummaryStatus' }
+      responses:
+        '200':
+          description: 纳税汇总列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxSummaryPage' }
+    post:
+      tags: [税务]
+      summary: 生成增值税汇总
+      description: |
+        汇总期间内销项与进项税额，计算应纳增值税（销项-进项）、附加税与企业所得税预缴。
+        同一期间已申报或已缴款时不允许重新生成。
+      operationId: generateTaxSummary
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GenerateTaxSummaryRequest' }
+      responses:
+        '200':
+          description: 汇总结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxSummary' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/tax/summaries/{summaryId}:
+    get:
+      tags: [税务]
+      summary: 纳税汇总详情
+      operationId: getTaxSummary
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - $ref: '#/components/parameters/TaxSummaryId'
+      responses:
+        '200':
+          description: 汇总详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxSummary' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/tax/summaries/{summaryId}/file:
+    post:
+      tags: [税务]
+      summary: 纳税申报
+      description: |
+        CALCULATED → FILED，生成附加税与企业所得税计提凭证（借 6403/6801、贷 2221），
+        登记税务台账并发布 `fl.fin.tax.filed.v1`；重复申报返回 409。
+      operationId: fileTaxSummary
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:file
+      parameters:
+        - $ref: '#/components/parameters/TaxSummaryId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 申报后的汇总
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxSummary' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/tax/payments:
+    get:
+      tags: [税务]
+      summary: 税款缴纳列表
+      operationId: listTaxPayments
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: summaryId
+          in: query
+          schema: { type: string }
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [DRAFT, CONFIRMED] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200':
+          description: 缴款分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxPaymentPage' }
+    post:
+      tags: [税务]
+      summary: 登记税款缴纳
+      description: 已申报汇总可按税种（VAT/SURTAX/CIT）登记缴款，金额不得超过该税种未缴余额。
+      operationId: createTaxPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTaxPaymentRequest' }
+      responses:
+        '200':
+          description: 缴款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxPayment' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/tax/payments/{paymentId}:
+    get:
+      tags: [税务]
+      summary: 缴款单详情
+      operationId: getTaxPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 缴款单详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxPayment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/tax/payments/{paymentId}/confirm:
+    post:
+      tags: [税务]
+      summary: 税款缴纳确认
+      description: DRAFT → CONFIRMED，生成“借应交税费、贷银行存款”凭证并登记台账借方。
+      operationId: confirmTaxPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:file
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 确认后的缴款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxPayment' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/tax/ledger:
+    get:
+      tags: [税务]
+      summary: 税务台账
+      description: 按期间与税种返回计提（CREDIT）/缴纳（DEBIT）流水、余额与各税种当前余额。
+      operationId: getTaxLedger
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:tax:read
+      parameters:
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-12' }
+        - name: taxType
+          in: query
+          schema: { type: string, enum: [VAT, SURTAX, CIT] }
+      responses:
+        '200':
+          description: 税务台账
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaxLedgerReport' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1734,6 +2471,16 @@ components:
       in: path
       required: true
       schema: { type: string }
+    BudgetId:
+      name: budgetId
+      in: path
+      required: true
+      schema: { type: string, example: bud_demo_2026 }
+    TaxSummaryId:
+      name: summaryId
+      in: path
+      required: true
+      schema: { type: string, example: tax_sum_demo_202612 }
 
   responses:
     Unauthorized:
@@ -2762,6 +3509,500 @@ components:
         allocatedUserName: { type: string, nullable: true }
         allocatedAt: { type: string, format: date-time }
 
+    # ---------------------------------------------------------------- 全面预算
+    BudgetPeriodType:
+      type: string
+      enum: [ANNUAL, QUARTERLY, MONTHLY]
+      description: 预算模型：年度 / 季度 / 月度
+    BudgetStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, LOCKED]
+      description: 版本状态机：草稿 → 提交 → 批准 → 锁定
+    BudgetExecutionType:
+      type: string
+      enum: [COMMITTED, ACTUAL]
+      description: COMMITTED 为占用，ACTUAL 为实际
+    BudgetAlertLevel:
+      type: string
+      enum: [WARNING, EXCEEDED]
+
+    BudgetItem:
+      type: object
+      properties:
+        id: { type: string }
+        lineNo: { type: integer }
+        accountCode: { type: string, example: '660204' }
+        accountName: { type: string, example: 办公费 }
+        legalEntity: { type: string, nullable: true, example: le_demo }
+        department: { type: string, nullable: true, example: dept_demo_rd }
+        costCenter: { type: string, nullable: true, example: CC-RD-001 }
+        project: { type: string, nullable: true, example: PRJ-2026-001 }
+        periodNo: { type: string, example: '2026-01' }
+        amount: { type: number, description: 期间预算金额，DECIMAL(20,4) }
+
+    BudgetSummary:
+      type: object
+      properties:
+        budgetAmount: { type: number }
+        committedAmount: { type: number }
+        actualAmount: { type: number }
+        usedAmount: { type: number, description: 占用 + 实际 }
+        availableAmount: { type: number }
+        usageRate: { type: number }
+        itemCount: { type: integer }
+
+    Budget:
+      type: object
+      properties:
+        id: { type: string }
+        budgetNo: { type: string, example: BG-2026-0001 }
+        name: { type: string }
+        fiscalYear: { type: integer }
+        periodType: { $ref: '#/components/schemas/BudgetPeriodType' }
+        periodNo: { type: string, example: '2026' }
+        versionNo: { type: integer }
+        status: { $ref: '#/components/schemas/BudgetStatus' }
+        currency: { type: string, default: CNY }
+        totalAmount: { type: number }
+        description: { type: string, nullable: true }
+        createdBy: { type: string }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        submittedBy: { type: string, nullable: true }
+        submittedByName: { type: string, nullable: true }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        approvedBy: { type: string, nullable: true }
+        approvedByName: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        lockedBy: { type: string, nullable: true }
+        lockedByName: { type: string, nullable: true }
+        lockedAt: { type: string, format: date-time, nullable: true }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetItem' }
+        summary: { $ref: '#/components/schemas/BudgetSummary' }
+
+    BudgetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Budget' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    BudgetItemRequest:
+      type: object
+      required: [accountCode, periodNo, amount]
+      properties:
+        accountCode: { type: string, description: 末级会计科目编码 }
+        legalEntity: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        costCenter: { type: string, nullable: true }
+        project: { type: string, nullable: true }
+        periodNo:
+          type: string
+          description: 年度模型按 YYYY-MM，季度模型按 YYYY-Qn，月度模型按 YYYY-MM
+        amount: { type: number, description: 必须大于 0 }
+
+    CreateBudgetRequest:
+      type: object
+      required: [name, items]
+      properties:
+        budgetNo: { type: string, nullable: true, description: 传入已有编号时新增下一版本 }
+        name: { type: string }
+        fiscalYear: { type: integer, example: 2026 }
+        periodType: { $ref: '#/components/schemas/BudgetPeriodType' }
+        periodNo: { type: string, nullable: true, description: '年度缺省为年度；季度/月度必填' }
+        currency: { type: string, default: CNY }
+        description: { type: string, maxLength: 500 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetItemRequest' }
+
+    UpdateBudgetRequest:
+      type: object
+      properties:
+        name: { type: string }
+        currency: { type: string }
+        description: { type: string, maxLength: 500 }
+        items:
+          type: array
+          description: 传入时整体替换预算项
+          items: { $ref: '#/components/schemas/BudgetItemRequest' }
+
+    BudgetExecutionRequest:
+      type: object
+      required: [itemId, executionType, amount]
+      properties:
+        itemId: { type: string }
+        executionType: { $ref: '#/components/schemas/BudgetExecutionType' }
+        amount: { type: number, description: 必须大于 0 }
+        periodNo: { type: string, nullable: true, description: 缺省取预算项期间 }
+        businessType: { type: string, nullable: true, description: 业务类型，用于幂等，如 EXPENSE }
+        businessId: { type: string, nullable: true, description: 业务单据 ID，用于幂等 }
+        businessNo: { type: string, nullable: true, description: 业务单号 }
+        occurredAt: { type: string, format: date, nullable: true }
+        description: { type: string, maxLength: 500 }
+
+    BudgetExecution:
+      type: object
+      properties:
+        id: { type: string }
+        budgetId: { type: string }
+        itemId: { type: string }
+        executionType: { $ref: '#/components/schemas/BudgetExecutionType' }
+        periodNo: { type: string }
+        amount: { type: number }
+        businessType: { type: string, nullable: true }
+        businessId: { type: string, nullable: true }
+        businessNo: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    BudgetVarianceItem:
+      type: object
+      properties:
+        itemId: { type: string }
+        lineNo: { type: integer }
+        accountCode: { type: string }
+        accountName: { type: string }
+        legalEntity: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        costCenter: { type: string, nullable: true }
+        project: { type: string, nullable: true }
+        periodNo: { type: string }
+        budgetAmount: { type: number }
+        committedAmount: { type: number }
+        actualAmount: { type: number }
+        usedAmount: { type: number }
+        availableAmount: { type: number }
+        varianceAmount: { type: number, description: 预算金额 - 已用金额，负数表示超支 }
+        usageRate: { type: number }
+        alertLevel: { $ref: '#/components/schemas/BudgetAlertLevel' }
+
+    BudgetVarianceReport:
+      type: object
+      properties:
+        budgetId: { type: string }
+        budgetNo: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/BudgetStatus' }
+        periodType: { $ref: '#/components/schemas/BudgetPeriodType' }
+        periodNo: { type: string }
+        budgetAmount: { type: number }
+        committedAmount: { type: number }
+        actualAmount: { type: number }
+        usedAmount: { type: number }
+        availableAmount: { type: number }
+        usageRate: { type: number }
+        itemCount: { type: integer }
+        alertCount: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetVarianceItem' }
+
+    BudgetAlert:
+      type: object
+      properties:
+        id: { type: string }
+        budgetId: { type: string }
+        budgetNo: { type: string }
+        itemId: { type: string }
+        accountCode: { type: string }
+        periodNo: { type: string }
+        level: { $ref: '#/components/schemas/BudgetAlertLevel' }
+        budgetAmount: { type: number }
+        usedAmount: { type: number }
+        usageRate: { type: number }
+        message: { type: string }
+        status: { type: string, enum: [OPEN, ACKNOWLEDGED] }
+        createdAt: { type: string, format: date-time }
+
+    BudgetAlertPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetAlert' }
+        total: { type: integer }
+        levelCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    BudgetCheckRequest:
+      type: object
+      required: [accountCode, periodNo]
+      properties:
+        accountCode: { type: string }
+        legalEntity: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        costCenter: { type: string, nullable: true }
+        project: { type: string, nullable: true }
+        periodNo: { type: string, example: '2026-01' }
+        amount: { type: number, description: 本次申请金额，缺省按 0 检查可用余额 }
+
+    BudgetCheckResult:
+      type: object
+      properties:
+        enforced: { type: boolean, description: 是否开启强控（fl.fin.budget.check-enabled） }
+        budgetFound: { type: boolean }
+        sufficient: { type: boolean }
+        budgetId: { type: string, nullable: true }
+        budgetNo: { type: string, nullable: true }
+        itemId: { type: string, nullable: true }
+        accountCode: { type: string }
+        periodNo: { type: string }
+        budgetAmount: { type: number }
+        usedAmount: { type: number }
+        availableAmount: { type: number }
+        requestAmount: { type: number }
+        remainingAfter: { type: number, description: 可用余额 - 申请金额 }
+        message: { type: string }
+
+    # ---------------------------------------------------------------- 税务与发票
+    TaxDirection:
+      type: string
+      enum: [OUTPUT, INPUT]
+      description: OUTPUT 销项，INPUT 进项
+    TaxType:
+      type: string
+      enum: [VAT, SURTAX, CIT]
+    TaxSummaryStatus:
+      type: string
+      enum: [DRAFT, CALCULATED, FILED, PARTIALLY_PAID, PAID]
+    TaxPaymentStatus:
+      type: string
+      enum: [DRAFT, CONFIRMED]
+
+    TaxRate:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: VAT13 }
+        name: { type: string, example: 增值税 13% }
+        taxType: { $ref: '#/components/schemas/TaxType' }
+        rate: { type: number, description: 税率 0-1，保留 6 位小数 }
+        scope: { type: string, enum: [OUTPUT, INPUT, BOTH] }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        effectiveFrom: { type: string, format: date, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    CreateTaxRateRequest:
+      type: object
+      required: [code, name, taxType, rate]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 64 }
+        taxType: { $ref: '#/components/schemas/TaxType' }
+        rate: { type: number }
+        scope: { type: string, enum: [OUTPUT, INPUT, BOTH], default: BOTH }
+        status: { type: string, enum: [ACTIVE, DISABLED], default: ACTIVE }
+        effectiveFrom: { type: string, format: date }
+        remark: { type: string, maxLength: 500 }
+
+    TaxInvoice:
+      type: object
+      properties:
+        id: { type: string }
+        direction: { $ref: '#/components/schemas/TaxDirection' }
+        invoiceNo: { type: string, example: SX-202612-0001 }
+        invoiceCode: { type: string, nullable: true }
+        invoiceType: { type: string, enum: [SPECIAL, GENERAL, ELECTRONIC] }
+        invoiceDate: { type: string, format: date }
+        periodNo: { type: string, example: '2026-12' }
+        partnerName: { type: string }
+        partnerTaxNo: { type: string, nullable: true }
+        taxCode: { type: string, nullable: true }
+        currency: { type: string, default: CNY }
+        amountNet: { type: number }
+        taxRate: { type: number }
+        taxAmount: { type: number }
+        totalAmount: { type: number }
+        status: { type: string, enum: [REGISTERED, VOID] }
+        verificationStatus: { type: string, enum: [PENDING, VERIFIED, FAILED] }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        source: { type: string, enum: [MANUAL, AR, AP] }
+        sourceRef: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TaxInvoicePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TaxInvoice' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+        outputTax: { type: number }
+        inputTax: { type: number }
+        netAmount: { type: number }
+
+    CreateTaxInvoiceRequest:
+      type: object
+      required: [direction, invoiceNo, invoiceDate, partnerName, amountNet]
+      properties:
+        direction: { $ref: '#/components/schemas/TaxDirection' }
+        invoiceNo: { type: string, maxLength: 40 }
+        invoiceCode: { type: string, maxLength: 20 }
+        invoiceType: { type: string, enum: [SPECIAL, GENERAL, ELECTRONIC], default: SPECIAL }
+        invoiceDate: { type: string, format: date }
+        partnerName: { type: string, maxLength: 128 }
+        partnerTaxNo: { type: string, maxLength: 40 }
+        taxCode: { type: string, description: 指定时按税码取税率，忽略 taxRate }
+        currency: { type: string, default: CNY }
+        amountNet: { type: number, description: 必须大于 0 }
+        taxRate: { type: number, description: 未指定 taxCode 时使用 }
+        taxAmount: { type: number, description: 缺省按 不含税金额 × 税率 计算 }
+        source: { type: string, enum: [MANUAL, AR, AP], default: MANUAL }
+        sourceRef: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+
+    VerifyTaxInvoiceRequest:
+      type: object
+      properties:
+        result: { type: string, enum: [PASS, FAIL], default: PASS }
+        message: { type: string, maxLength: 500 }
+
+    TaxVerification:
+      type: object
+      properties:
+        id: { type: string }
+        invoiceId: { type: string }
+        invoiceNo: { type: string }
+        result: { type: string, enum: [PASS, FAIL] }
+        message: { type: string, nullable: true }
+        verifiedBy: { type: string }
+        verifiedByName: { type: string, nullable: true }
+        verifiedAt: { type: string, format: date-time }
+
+    TaxSummary:
+      type: object
+      properties:
+        id: { type: string }
+        periodNo: { type: string, example: '2026-12' }
+        outputTax: { type: number }
+        inputTax: { type: number }
+        vatPayable: { type: number, description: 应纳增值税（销项-进项，负数按 0） }
+        creditCarryForward: { type: number, description: 进项大于销项时的留抵税额 }
+        surtaxRate: { type: number }
+        surtaxAmount: { type: number }
+        citRate: { type: number }
+        citBase: { type: number }
+        citAmount: { type: number }
+        totalPayable: { type: number }
+        paidAmount: { type: number }
+        status: { $ref: '#/components/schemas/TaxSummaryStatus' }
+        voucherId: { type: string, nullable: true }
+        voucherNo: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        filedBy: { type: string, nullable: true }
+        filedByName: { type: string, nullable: true }
+        filedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TaxSummaryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TaxSummary' }
+        total: { type: integer }
+
+    GenerateTaxSummaryRequest:
+      type: object
+      required: [periodNo]
+      properties:
+        periodNo: { type: string, example: '2026-12' }
+        citBase: { type: number, description: 企业所得税预缴基数，缺省 0 }
+        surtaxRate: { type: number, description: 缺省取 fl.fin.tax.surtax-rate（0.12） }
+        citRate: { type: number, description: 缺省取 fl.fin.tax.cit-rate（0.25） }
+        remark: { type: string, maxLength: 500 }
+
+    TaxPayment:
+      type: object
+      properties:
+        id: { type: string }
+        paymentNo: { type: string, example: TAX-202612-0001 }
+        summaryId: { type: string }
+        periodNo: { type: string }
+        taxType: { $ref: '#/components/schemas/TaxType' }
+        amount: { type: number }
+        paymentDate: { type: string, format: date }
+        method: { type: string, enum: [BANK, CASH, OTHER] }
+        referenceNo: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/TaxPaymentStatus' }
+        voucherId: { type: string, nullable: true }
+        voucherNo: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TaxPaymentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TaxPayment' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    CreateTaxPaymentRequest:
+      type: object
+      required: [summaryId, taxType, amount]
+      properties:
+        summaryId: { type: string }
+        taxType: { $ref: '#/components/schemas/TaxType' }
+        amount: { type: number, description: 不得超过该税种未缴余额 }
+        paymentDate: { type: string, format: date }
+        method: { type: string, enum: [BANK, CASH, OTHER], default: BANK }
+        referenceNo: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+
+    TaxLedgerItem:
+      type: object
+      properties:
+        id: { type: string }
+        periodNo: { type: string }
+        taxType: { $ref: '#/components/schemas/TaxType' }
+        direction: { type: string, enum: [DEBIT, CREDIT] }
+        amount: { type: number }
+        balanceAmount: { type: number }
+        sourceType: { type: string, enum: [TAX_SUMMARY, TAX_PAYMENT] }
+        sourceRef: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+
+    TaxLedgerReport:
+      type: object
+      properties:
+        periodNo: { type: string, nullable: true }
+        itemCount: { type: integer }
+        balances:
+          type: object
+          additionalProperties: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TaxLedgerItem' }
+
   x-events:
     consumed:
       - topic: fl.expense.report.approved
@@ -2780,3 +4021,9 @@ components:
         description: 采购发票登记（含发票凭证）
       - topic: fl.fin.ap.payment.completed.v1
         description: 应付付款完成（含付款/预付款凭证）
+      - topic: fl.fin.budget.approved.v1
+        description: 预算版本批准；Outbox 事务性投递，重复批准返回 409 不重复投递
+      - topic: fl.fin.budget.alert.v1
+        description: 预算执行预警（WARNING 达阈值 / EXCEEDED 超支）；同一预算项同一期间同一等级只投递一次
+      - topic: fl.fin.tax.filed.v1
+        description: 税务申报完成（含附加税与企业所得税预缴计提凭证）；重复申报返回 409 不重复投递

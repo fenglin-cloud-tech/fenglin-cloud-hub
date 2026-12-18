@@ -173,10 +173,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 16 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 16
+    check('应用清单 18 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 18
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 18,
+          and len(apps.get('items', [])) == 20,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -196,6 +196,16 @@ def main():
           ap_app.get('name') == '应付与结算' and ap_app.get('availability') == 'READY'
           and ap_app.get('entryPath') == '/apps/fin?tab=ap',
           str(ap_app))
+    budget_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-fin-budget'), {})
+    check('全面预算应用已上线并返回 /apps/fin?tab=budget',
+          budget_app.get('name') == '全面预算' and budget_app.get('availability') == 'READY'
+          and budget_app.get('entryPath') == '/apps/fin?tab=budget',
+          str(budget_app))
+    tax_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-fin-tax'), {})
+    check('税务与发票应用已上线并返回 /apps/fin?tab=tax',
+          tax_app.get('name') == '税务与发票' and tax_app.get('availability') == 'READY'
+          and tax_app.get('entryPath') == '/apps/fin?tab=tax',
+          str(tax_app))
     asset_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-asset'), {})
     check('固定资产应用已上线并返回 /apps/eam',
           asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'
