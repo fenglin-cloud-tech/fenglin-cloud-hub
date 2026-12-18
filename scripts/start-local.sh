@@ -167,6 +167,7 @@ start_web fl-eam-app "$ROOT/web/eam-app/dist" 5178 ""
 start_web fl-grc-app "$ROOT/web/grc-app/dist" 5179 ""
 start_web fl-pay-app "$ROOT/web/pay-app/dist" 5180 ""
 start_web fl-oac-app "$ROOT/web/oac-app/dist" 5181 ""
+start_web fl-scm-app "$ROOT/web/scm-app/dist" 5182 ""
 sleep 1
 
 cat <<EOF
@@ -181,6 +182,7 @@ cat <<EOF
   合同全生命周期微应用 http://localhost:5179
   薪酬与个税微应用   http://localhost:5180
   协同办公微应用     http://localhost:5181
+  供应链微应用       http://localhost:5182
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086

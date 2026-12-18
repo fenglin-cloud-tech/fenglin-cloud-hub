@@ -4,37 +4,33 @@
 export const SCM_PERMISSIONS = {
   SUPPLIER_READ: 'scm:supplier:read',
   SUPPLIER_WRITE: 'scm:supplier:write',
-  SUPPLIER_REVIEW: 'scm:supplier:review',
-  SUPPLIER_EVALUATE: 'scm:supplier:evaluate',
-  SUPPLIER_BLOCK: 'scm:supplier:block',
+  // 准入审核、冻结/黑名单共用后端 scm:supplier:approve
+  SUPPLIER_REVIEW: 'scm:supplier:approve',
+  SUPPLIER_EVALUATE: 'scm:supplier:write',
+  SUPPLIER_BLOCK: 'scm:supplier:approve',
   PURCHASE_READ: 'scm:purchase:read',
   PURCHASE_WRITE: 'scm:purchase:write',
   PURCHASE_APPROVE: 'scm:purchase:approve',
-  PURCHASE_RECEIVE: 'scm:purchase:receive',
-  PURCHASE_PRICE: 'scm:purchase:price',
+  // 收货/退货建单走 purchase:write，确认入库走 purchase:approve
+  PURCHASE_RECEIVE: 'scm:purchase:write',
+  PURCHASE_PRICE: 'scm:purchase:read',
   INVENTORY_READ: 'scm:inventory:read',
   INVENTORY_WRITE: 'scm:inventory:write',
-  INVENTORY_TRANSFER: 'scm:inventory:transfer',
-  INVENTORY_COUNT: 'scm:inventory:count',
-  INVENTORY_RESERVE: 'scm:inventory:reserve'
+  INVENTORY_TRANSFER: 'scm:inventory:write',
+  INVENTORY_COUNT: 'scm:inventory:adjust',
+  INVENTORY_RESERVE: 'scm:inventory:write'
 }
 
 export const PERMISSION_LABELS = {
   'scm:supplier:read': '查看供应商',
   'scm:supplier:write': '维护供应商档案',
-  'scm:supplier:review': '供应商准入审核',
-  'scm:supplier:evaluate': '供应商绩效评估',
-  'scm:supplier:block': '供应商冻结与黑名单',
+  'scm:supplier:approve': '供应商准入审核与冻结/黑名单',
   'scm:purchase:read': '查看采购业务',
   'scm:purchase:write': '维护请购与采购订单',
   'scm:purchase:approve': '采购审批',
-  'scm:purchase:receive': '采购收货与退货',
-  'scm:purchase:price': '查看价格库与历史价',
   'scm:inventory:read': '查看库存仓储',
-  'scm:inventory:write': '出入库与物料维护',
-  'scm:inventory:transfer': '库存调拨',
-  'scm:inventory:count': '库存盘点',
-  'scm:inventory:reserve': '库存预留'
+  'scm:inventory:write': '出入库、调拨与物料维护',
+  'scm:inventory:adjust': '库存盘点差异调整'
 }
 
 // 顶层页签即需求中的三个工作台入口，子页签承载具体业务场景
@@ -100,10 +96,18 @@ export const SUPPLIER_CATEGORIES = [
 ]
 
 export const SUPPLIER_GRADES = [
+  { value: 'A_PLUS', label: 'A+ 优秀', tone: 'ok' },
   { value: 'A', label: 'A 级 · 战略', tone: 'ok' },
   { value: 'B', label: 'B 级 · 优选', tone: 'info' },
   { value: 'C', label: 'C 级 · 合格', tone: 'warn' },
   { value: 'D', label: 'D 级 · 观察', tone: 'danger' }
+]
+
+export const SUPPLIER_LEVELS = [
+  { value: 'STRATEGIC', label: '战略供应商' },
+  { value: 'KEY', label: '重点供应商' },
+  { value: 'GENERAL', label: '一般供应商' },
+  { value: 'TEMPORARY', label: '临时供应商' }
 ]
 
 export const SUPPLIER_STATUSES = [
@@ -116,6 +120,7 @@ export const SUPPLIER_STATUSES = [
 ]
 
 export const EVALUATION_LEVELS = [
+  { value: 'A_PLUS', label: 'A+ 级 · 优秀', tone: 'ok' },
   { value: 'A', label: 'A 级 · 优秀', tone: 'ok' },
   { value: 'B', label: 'B 级 · 良好', tone: 'info' },
   { value: 'C', label: 'C 级 · 合格', tone: 'warn' },
@@ -123,10 +128,10 @@ export const EVALUATION_LEVELS = [
 ]
 
 export const EVALUATION_DIMENSIONS = [
-  { key: 'quality', label: '质量', weight: 0.35 },
   { key: 'delivery', label: '交付', weight: 0.3 },
+  { key: 'quality', label: '质量', weight: 0.3 },
   { key: 'price', label: '价格', weight: 0.2 },
-  { key: 'service', label: '服务', weight: 0.15 }
+  { key: 'service', label: '服务', weight: 0.2 }
 ]
 
 export const REQUISITION_STATUSES = [

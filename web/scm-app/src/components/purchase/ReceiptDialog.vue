@@ -4,6 +4,7 @@ import { currency, quantity, today } from '../../format'
 
 const props = defineProps({
   order: { type: Object, required: true },
+  warehouses: { type: Array, default: () => [] },
   mode: { type: String, default: 'receipt' },
   submitHandler: { type: Function, required: true }
 })
@@ -27,7 +28,11 @@ const lines = reactive((props.order.lines || []).map(line => ({
   quantity: 0
 })))
 
-const form = reactive({ date: today(), remark: '' })
+const form = reactive({
+  date: today(),
+  warehouseId: props.order.warehouseId || props.warehouses[0]?.id || '',
+  remark: ''
+})
 const error = ref('')
 const saving = ref(false)
 
@@ -36,6 +41,10 @@ const total = computed(() => lines.reduce((sum, line) =>
 
 async function submit() {
   error.value = ''
+  if (!form.warehouseId) {
+    error.value = '请选择收货仓库'
+    return
+  }
   const payloadLines = lines
     .filter(line => Number(line.quantity) > 0)
     .map(line => ({ lineId: line.lineId, materialId: line.materialId, quantity: Number(line.quantity) }))
@@ -52,6 +61,7 @@ async function submit() {
   try {
     const saved = await props.submitHandler({
       date: form.date,
+      warehouseId: form.warehouseId,
       remark: form.remark || (isReturn.value ? '采购退货' : '采购收货'),
       lines: payloadLines
     })
@@ -91,7 +101,12 @@ function fillAll() {
         <div class="scm-dialog-summary">
           <div><span>采购订单</span><strong class="scm-num">{{ order.no }}</strong></div>
           <div><span>供应商</span><strong>{{ order.supplierName }}</strong></div>
-          <div><span>收货仓库</span><strong>{{ order.warehouseName }}</strong></div>
+          <label class="scm-field" style="display: inline-flex; gap: 6px; align-items: center;">
+            <span>收货仓库</span>
+            <select v-model="form.warehouseId" class="scm-select" aria-label="收货仓库">
+              <option v-for="item in warehouses" :key="item.id" :value="item.id">{{ item.name }}</option>
+            </select>
+          </label>
         </div>
 
         <div class="scm-form-grid" style="margin-bottom: 14px;">

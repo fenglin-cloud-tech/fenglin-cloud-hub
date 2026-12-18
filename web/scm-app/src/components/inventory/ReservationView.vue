@@ -33,7 +33,7 @@ const form = reactive({
   requester: ''
 })
 
-const canReserve = computed(() => props.permissionSet?.has('scm:inventory:reserve'))
+const canReserve = computed(() => props.permissionSet?.has('scm:inventory:write'))
 
 function search() {
   emit('search', { ...filters })
@@ -127,7 +127,7 @@ defineExpose({ submitCreate })
           class="scm-btn primary"
           type="button"
           :disabled="!canReserve"
-          :title="canReserve ? '' : '缺少权限 scm:inventory:reserve'"
+          :title="canReserve ? '' : '缺少权限 scm:inventory:write'"
           @click="openCreate"
         >
           新建预留
@@ -180,7 +180,7 @@ defineExpose({ submitCreate })
                   class="scm-btn small"
                   type="button"
                   :disabled="!canReserve || item.status !== 'ACTIVE'"
-                  :title="!canReserve ? '缺少权限 scm:inventory:reserve' : item.status !== 'ACTIVE' ? '仅占用中的预留可释放' : ''"
+                  :title="!canReserve ? '缺少权限 scm:inventory:write' : item.status !== 'ACTIVE' ? '仅占用中的预留可释放' : ''"
                   @click="emit('release', item)"
                 >
                   释放

@@ -574,7 +574,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
             throw fail(400, 'FL400400', '评分维度需在 0-100 之间')
           }
         })
-        const score = round2(quality * 0.35 + delivery * 0.3 + price * 0.2 + service * 0.15)
+        const score = round2(quality * 0.3 + delivery * 0.3 + price * 0.2 + service * 0.2)
         const level = evaluationLevel(score)
         const evaluation = {
           id: nextId('ev'),

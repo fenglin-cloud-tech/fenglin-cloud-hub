@@ -93,7 +93,7 @@ export function supplierActionStates(supplier, { can, permissionSet } = {}) {
     can: has,
     permission: SCM_PERMISSIONS.SUPPLIER_REVIEW,
     allowed: status === 'PENDING_REVIEW',
-    missingReason: '缺少准入审核权限 scm:supplier:review',
+    missingReason: '缺少准入审核权限 scm:supplier:approve',
     denyReason: '仅待准入审核的供应商可办理审核'
   })
 
@@ -101,7 +101,7 @@ export function supplierActionStates(supplier, { can, permissionSet } = {}) {
     can: has,
     permission: SCM_PERMISSIONS.SUPPLIER_BLOCK,
     allowed: status === 'ACTIVE',
-    missingReason: '缺少冻结/黑名单权限 scm:supplier:block',
+    missingReason: '缺少冻结/黑名单权限 scm:supplier:approve',
     denyReason: '仅合格在册的供应商可冻结'
   })
 
@@ -109,7 +109,7 @@ export function supplierActionStates(supplier, { can, permissionSet } = {}) {
     can: has,
     permission: SCM_PERMISSIONS.SUPPLIER_BLOCK,
     allowed: status === 'FROZEN',
-    missingReason: '缺少冻结/黑名单权限 scm:supplier:block',
+    missingReason: '缺少冻结/黑名单权限 scm:supplier:approve',
     denyReason: '仅已冻结的供应商可解冻'
   })
 
@@ -117,7 +117,7 @@ export function supplierActionStates(supplier, { can, permissionSet } = {}) {
     can: has,
     permission: SCM_PERMISSIONS.SUPPLIER_BLOCK,
     allowed: ['ACTIVE', 'FROZEN'].includes(status),
-    missingReason: '缺少冻结/黑名单权限 scm:supplier:block',
+    missingReason: '缺少冻结/黑名单权限 scm:supplier:approve',
     denyReason: status === 'BLACKLIST' ? '该供应商已在黑名单中' : '仅合格在册或已冻结的供应商可加入黑名单'
   })
 
@@ -125,7 +125,7 @@ export function supplierActionStates(supplier, { can, permissionSet } = {}) {
     can: has,
     permission: SCM_PERMISSIONS.SUPPLIER_EVALUATE,
     allowed: status === 'ACTIVE',
-    missingReason: '缺少绩效评估权限 scm:supplier:evaluate',
+    missingReason: '缺少绩效评估权限 scm:supplier:write',
     denyReason: '仅合格在册的供应商可发起绩效评估'
   })
 
@@ -156,19 +156,19 @@ export function purchaseActionStates(record, { permissionSet, kind = 'order' } =
   })
 
   const receive = actionState({
-    can: has,
-    permission: SCM_PERMISSIONS.PURCHASE_RECEIVE,
+    can: () => has(writePermission) && has(approvePermission),
+    permission: `${writePermission} + ${approvePermission}`,
     allowed: kind === 'order' && ['APPROVED', 'PARTIAL_RECEIVED'].includes(status),
-    missingReason: '缺少收货权限 scm:purchase:receive',
+    missingReason: '办理收货需同时具备 scm:purchase:write 与 scm:purchase:approve（建单 + 确认入库）',
     denyReason: '仅已批准或部分收货的采购订单可办理收货'
   })
 
   const returnGoods = actionState({
-    can: has,
-    permission: SCM_PERMISSIONS.PURCHASE_RECEIVE,
+    can: () => has(writePermission) && has(approvePermission),
+    permission: `${writePermission} + ${approvePermission}`,
     allowed: kind === 'order' && ['PARTIAL_RECEIVED', 'RECEIVED', 'CLOSED'].includes(status)
       && Number(record?.receivedQuantity || record?.receivedQty || 0) > 0,
-    missingReason: '缺少收货权限 scm:purchase:receive',
+    missingReason: '办理退货需同时具备 scm:purchase:write 与 scm:purchase:approve（建单 + 确认出库）',
     denyReason: '需存在已收货数量才可办理退货'
   })
 
@@ -192,17 +192,17 @@ export function inventoryActionStates({ permissionSet } = {}) {
     transfer: actionState({
       can: has,
       permission: SCM_PERMISSIONS.INVENTORY_TRANSFER,
-      missingReason: '缺少调拨权限 scm:inventory:transfer'
+      missingReason: '缺少调拨权限 scm:inventory:write'
     }),
     count: actionState({
       can: has,
       permission: SCM_PERMISSIONS.INVENTORY_COUNT,
-      missingReason: '缺少盘点权限 scm:inventory:count'
+      missingReason: '缺少盘点差异调整权限 scm:inventory:adjust'
     }),
     reserve: actionState({
       can: has,
       permission: SCM_PERMISSIONS.INVENTORY_RESERVE,
-      missingReason: '缺少预留权限 scm:inventory:reserve'
+      missingReason: '缺少预留权限 scm:inventory:write'
     })
   }
 }
@@ -218,15 +218,9 @@ export function missingPermissionNotes(permissionSet, permissions = []) {
 
 const PERMISSION_LABEL_FALLBACK = {
   'scm:supplier:write': '维护供应商档案',
-  'scm:supplier:review': '供应商准入审核',
-  'scm:supplier:evaluate': '供应商绩效评估',
-  'scm:supplier:block': '冻结与黑名单',
-  'scm:purchase:write': '维护采购单据',
+  'scm:supplier:approve': '供应商准入审核与冻结/黑名单',
+  'scm:purchase:write': '维护采购单据与收货',
   'scm:purchase:approve': '采购审批',
-  'scm:purchase:receive': '采购收货与退货',
-  'scm:purchase:price': '查看价格库',
-  'scm:inventory:write': '出入库与物料维护',
-  'scm:inventory:transfer': '库存调拨',
-  'scm:inventory:count': '库存盘点',
-  'scm:inventory:reserve': '库存预留'
+  'scm:inventory:write': '出入库、调拨与物料维护',
+  'scm:inventory:adjust': '库存盘点差异调整'
 }

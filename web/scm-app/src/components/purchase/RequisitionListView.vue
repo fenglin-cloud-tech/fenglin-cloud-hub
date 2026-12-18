@@ -146,7 +146,7 @@ const PRIORITY_META = {
                   <div class="scm-cell-main">
                     <strong class="scm-cell-no">{{ item.no }}</strong>
                     <span class="scm-cell-sub">{{ item.purpose || '—' }}</span>
-                    <span class="scm-cell-sub">{{ (item.lines || []).length }} 行明细</span>
+                    <span class="scm-cell-sub">{{ item.lines?.length ? `${item.lines.length} 行明细` : '明细见详情' }}</span>
                   </div>
                 </td>
                 <td>

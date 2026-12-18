@@ -64,6 +64,7 @@ const lookups = reactive({
   materials: [],
   suppliers: [],
   warehouses: [],
+  requisitions: [],
   loaded: false
 })
 
@@ -91,14 +92,16 @@ async function loadLookups() {
     return
   }
   try {
-    const [materials, suppliers, warehouses] = await Promise.all([
+    const [materials, suppliers, warehouses, requisitions] = await Promise.all([
       client.value.materials({ page: 1, size: 100 }),
       client.value.suppliers({ page: 1, size: 100 }),
-      client.value.warehouses()
+      client.value.warehouses(),
+      client.value.requisitions({ status: 'APPROVED', page: 1, size: 50 })
     ])
     lookups.materials = materials.items || []
     lookups.suppliers = suppliers.items || []
     lookups.warehouses = warehouses || []
+    lookups.requisitions = requisitions.items || []
     lookups.loaded = true
   } catch (e) {
     ctx.showToast(e.message || '采购基础数据加载失败')
@@ -357,12 +360,22 @@ async function submitApproval(body) {
   return client.value.approvePurchaseOrder(record.id, body)
 }
 
+async function loadApprovedRequisitions() {
+  try {
+    const result = await client.value.requisitions({ status: 'APPROVED', page: 1, size: 50 })
+    lookups.requisitions = result.items || []
+  } catch {
+    lookups.requisitions = []
+  }
+}
+
 async function onApproved() {
   const kind = dialogs.approval.kind
   dialogs.approval.open = false
   ctx.showToast(kind === 'requisition' ? '请购审批结果已保存' : '采购订单审批结果已保存')
   if (kind === 'requisition') {
     await loadRequisitions(requisitions.page)
+    await loadApprovedRequisitions()
   } else {
     await loadOrders(orders.page)
     if (orderDetail.id) {
@@ -585,6 +598,7 @@ defineExpose({ loadRequisitions, loadOrders })
       :selected-loading="rfqs.selectedLoading"
       :selected-error="rfqs.selectedError"
       :suppliers="lookups.suppliers"
+      :requisitions="lookups.requisitions"
       :permission-set="permissionSet"
       :permission-notes="permissionNotes"
       :busy="rfqs.busy"
@@ -696,6 +710,7 @@ defineExpose({ loadRequisitions, loadOrders })
     <ReceiptDialog
       v-if="dialogs.receipt.open && dialogs.receipt.order"
       :order="dialogs.receipt.order"
+      :warehouses="lookups.warehouses"
       :mode="dialogs.receipt.mode"
       :submit-handler="submitReceipt"
       @close="dialogs.receipt.open = false"

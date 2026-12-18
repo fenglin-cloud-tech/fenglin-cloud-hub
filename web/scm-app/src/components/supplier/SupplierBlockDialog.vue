@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import StatusBadge from '../StatusBadge.vue'
 
 const props = defineProps({
   supplier: { type: Object, required: true },
@@ -52,7 +53,7 @@ async function submit() {
         <p v-if="error" class="scm-dialog-error" role="alert">{{ error }}</p>
         <div class="scm-confirm-box">
           供应商：<strong>{{ supplier.name }}</strong>（{{ supplier.code }}）<br />
-          当前状态：<strong>{{ supplier.status }}</strong><br />
+          当前状态：<StatusBadge kind="supplier" :value="supplier.status" /><br />
           年度采购额：<strong>¥ {{ Number(supplier.metrics?.amountYtd || 0).toLocaleString('zh-CN') }}</strong>
         </div>
         <label class="scm-field" style="margin-top: 14px;">

@@ -14,7 +14,8 @@ const props = defineProps({
   warehouses: { type: Array, default: () => [] },
   materials: { type: Array, default: () => [] },
   permissionSet: { type: Object, default: null },
-  permissionNotes: { type: Array, default: () => [] }
+  permissionNotes: { type: Array, default: () => [] },
+  realMode: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['search-stock', 'search-movement', 'stock-page', 'movement-page', 'create-movement', 'retry'])
@@ -41,7 +42,7 @@ const stockSummary = computed(() => props.stock.summary || {})
 
 const availableTypes = computed(() => {
   const list = []
-  if (states.value.inbound.allowed) {
+  if (states.value.inbound.allowed && !props.realMode) {
     list.push({ value: 'INBOUND', label: '入库' })
   }
   if (states.value.outbound.allowed) {
@@ -166,11 +167,11 @@ defineExpose({ submitMovement })
       </div>
       <div class="scm-toolbar-right">
         <button
-          v-if="states.inbound.visible"
+          v-if="states.inbound.visible && !realMode"
           class="scm-btn"
           type="button"
           :disabled="!states.inbound.allowed"
-          :title="states.inbound.reason"
+          :title="states.inbound.allowed ? '真实模式入库请通过采购收货办理' : states.inbound.reason"
           @click="openMovement('INBOUND')"
         >
           入库

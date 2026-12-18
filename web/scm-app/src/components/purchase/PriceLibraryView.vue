@@ -48,7 +48,7 @@ function search() {
         <h2>采购价格库与历史价</h2>
         <p class="scm-muted">按物料与供应商沉淀协议价、询价定标价与历史成交价，下单时可追溯价格来源。</p>
       </div>
-      <span class="scm-muted" style="font-size: 11px;">价格库读取需 scm:purchase:price</span>
+      <span class="scm-muted" style="font-size: 11px;">价格库读取需 scm:purchase:read</span>
     </div>
 
     <div class="scm-toolbar">

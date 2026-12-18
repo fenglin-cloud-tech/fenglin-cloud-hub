@@ -45,12 +45,12 @@ describe('供应链 mock 传输层 /api/scm/**', () => {
       service: 94,
       comment: '表现稳定'
     })
-    expect(evaluation.score).toBe(92.9)
-    expect(evaluation.level).toBe('A')
+    expect(evaluation.score).toBe(92.8)
+    expect(evaluation.level).toBe('A_PLUS')
     const detail = await call('/api/scm/suppliers/sup_001')
     expect(detail.performance.period).toBe('2027-Q1')
-    expect(detail.performance.score).toBe(92.9)
-    expect(detail.grade).toBe('A')
+    expect(detail.performance.score).toBe(92.8)
+    expect(detail.grade).toBe('A_PLUS')
     expect(detail.evaluations[0].comment).toBe('表现稳定')
   })
 

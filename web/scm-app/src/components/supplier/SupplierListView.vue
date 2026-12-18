@@ -4,7 +4,7 @@ import StatusBadge from '../StatusBadge.vue'
 import StatusState from '../StatusState.vue'
 import Pager from '../Pager.vue'
 import PermissionNote from '../PermissionNote.vue'
-import { SUPPLIER_CATEGORIES, SUPPLIER_GRADES, SUPPLIER_STATUSES } from '../../constants'
+import { SUPPLIER_LEVELS, SUPPLIER_STATUSES } from '../../constants'
 import { amount, compactCurrency, currency, percent } from '../../format'
 import { supplierActionStates } from '../../permissions'
 
@@ -36,8 +36,7 @@ const emit = defineEmits([
 const form = reactive({
   keyword: props.filters.keyword || '',
   status: props.filters.status || 'ALL',
-  category: props.filters.category || 'ALL',
-  grade: props.filters.grade || 'ALL'
+  level: props.filters.level || 'ALL'
 })
 
 function search() {
@@ -47,8 +46,7 @@ function search() {
 function reset() {
   form.keyword = ''
   form.status = 'ALL'
-  form.category = 'ALL'
-  form.grade = 'ALL'
+  form.level = 'ALL'
   emit('reset')
 }
 
@@ -56,7 +54,7 @@ function actionOf(item) {
   return supplierActionStates(item, { permissionSet: props.permissionSet })
 }
 
-const gradeACount = computed(() => props.items.filter(item => item.grade === 'A').length)
+const gradeACount = computed(() => props.items.filter(item => item.grade === 'A' || item.grade === 'A_PLUS').length)
 const averageScore = computed(() => {
   const scored = props.items.filter(item => Number(item.performanceScore) > 0)
   if (!scored.length) {
@@ -125,17 +123,10 @@ const averageScore = computed(() => {
           </select>
         </label>
         <label class="scm-field">
-          <span class="scm-field-label">分类</span>
-          <select v-model="form.category" class="scm-select" aria-label="供应商分类">
-            <option value="ALL">全部分类</option>
-            <option v-for="item in SUPPLIER_CATEGORIES" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-        </label>
-        <label class="scm-field">
-          <span class="scm-field-label">等级</span>
-          <select v-model="form.grade" class="scm-select" aria-label="供应商等级">
+          <span class="scm-field-label">供应商等级</span>
+          <select v-model="form.level" class="scm-select" aria-label="供应商等级">
             <option value="ALL">全部等级</option>
-            <option v-for="item in SUPPLIER_GRADES" :key="item.value" :value="item.value">{{ item.label }}</option>
+            <option v-for="item in SUPPLIER_LEVELS" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
         </label>
         <div class="scm-filter-actions">
@@ -219,7 +210,7 @@ const averageScore = computed(() => {
               <td>{{ item.buyer || '—' }}</td>
               <td class="scm-cell-amount">
                 <strong class="scm-num">{{ Number(item.performanceScore) > 0 ? Number(item.performanceScore).toFixed(1) : '—' }}</strong>
-                <span v-if="item.performanceLevel" class="scm-cell-sub">{{ item.performanceLevel }} 级</span>
+                <span v-if="item.performanceLevel" class="scm-cell-sub"><StatusBadge kind="level" :value="item.performanceLevel" /></span>
               </td>
               <td class="scm-cell-amount scm-num">{{ currency(item.amountYtd) }}</td>
               <td class="scm-cell-date">{{ item.updatedAt ? item.updatedAt.slice(0, 10) : '—' }}</td>
@@ -258,7 +249,7 @@ const averageScore = computed(() => {
         @size-change="size => emit('size-change', size)"
       />
       <p class="scm-list-foot scm-muted">
-        供应商档案按租户隔离；绩效评分口径：质量 35% · 交付 30% · 价格 20% · 服务 15%，≥90 为 A 级。
+        供应商档案按租户隔离；绩效评分口径：交付 30% · 质量 30% · 价格 20% · 服务 20%，≥90 为 A+ 级。
         年度采购额 {{ amount(summary?.amountYtd) }} CNY。
       </p>
     </template>

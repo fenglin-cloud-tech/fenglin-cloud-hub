@@ -599,8 +599,11 @@ public class ScmInventoryService {
                     + ScmSupport.stocktakeStatusLabel(take.status()));
         }
         StocktakeLineRow line = requireStocktakeLine(tenantId, stocktakeId, lineId);
-        BigDecimal counted = requireQuantity(parseQuantity(request == null ? null
-                : request.countedQuantity(), line.bookQuantity()), "实盘数量");
+        BigDecimal counted = parseQuantity(request == null ? null
+                : request.countedQuantity(), line.bookQuantity());
+        if (counted.signum() < 0) {
+            throw ApiException.badRequest("实盘数量不能为负数");
+        }
         BigDecimal difference = counted.subtract(line.bookQuantity());
         BigDecimal differenceAmount = ScmSupport.amount(difference, line.unitCost());
         Timestamp now = Timestamp.from(Instant.now());

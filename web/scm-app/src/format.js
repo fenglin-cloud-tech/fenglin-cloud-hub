@@ -100,12 +100,15 @@ export function evaluationLevel(score) {
     return 'D'
   }
   if (number >= 90) {
-    return 'A'
+    return 'A_PLUS'
   }
   if (number >= 80) {
-    return 'B'
+    return 'A'
   }
   if (number >= 70) {
+    return 'B'
+  }
+  if (number >= 60) {
     return 'C'
   }
   return 'D'

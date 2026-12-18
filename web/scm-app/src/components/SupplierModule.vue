@@ -28,8 +28,7 @@ const permissionSet = computed(() => ctx.permissionSet.value)
 const filters = reactive({
   keyword: '',
   status: 'ALL',
-  category: 'ALL',
-  grade: 'ALL'
+  level: 'ALL'
 })
 
 const list = reactive({
@@ -165,8 +164,7 @@ function search(nextFilters) {
 function resetFilters() {
   filters.keyword = ''
   filters.status = 'ALL'
-  filters.category = 'ALL'
-  filters.grade = 'ALL'
+  filters.level = 'ALL'
   loadList(1)
 }
 
@@ -401,7 +399,7 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
       </div>
 
       <PermissionNote
-        :notes="permissionSet.has('scm:supplier:review') ? [] : [{ permission: 'scm:supplier:review', label: '供应商准入审核' }]"
+        :notes="permissionSet.has('scm:supplier:approve') ? [] : [{ permission: 'scm:supplier:approve', label: '供应商准入审核' }]"
         title="无准入审核权限"
         description="审核按钮已禁用，请联系租户管理员授予："
       />
@@ -461,8 +459,8 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
                   <button
                     class="scm-btn small primary"
                     type="button"
-                    :disabled="!permissionSet.has('scm:supplier:review')"
-                    :title="permissionSet.has('scm:supplier:review') ? '' : '缺少权限 scm:supplier:review'"
+                    :disabled="!permissionSet.has('scm:supplier:approve')"
+                    :title="permissionSet.has('scm:supplier:approve') ? '' : '缺少权限 scm:supplier:approve'"
                     @click="openReview(item)"
                   >
                     办理审核
@@ -498,8 +496,8 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
           <button
             class="scm-btn primary"
             type="button"
-            :disabled="!permissionSet.has('scm:supplier:evaluate')"
-            :title="permissionSet.has('scm:supplier:evaluate') ? '' : '缺少权限 scm:supplier:evaluate'"
+            :disabled="!permissionSet.has('scm:supplier:write')"
+            :title="permissionSet.has('scm:supplier:write') ? '' : '缺少权限 scm:supplier:write'"
             @click="evaluateSelected"
           >
             发起绩效评估
@@ -508,7 +506,7 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
       </div>
 
       <PermissionNote
-        :notes="permissionSet.has('scm:supplier:evaluate') ? [] : [{ permission: 'scm:supplier:evaluate', label: '供应商绩效评估' }]"
+        :notes="permissionSet.has('scm:supplier:write') ? [] : [{ permission: 'scm:supplier:write', label: '供应商绩效评估' }]"
         title="无绩效评估权限"
         description="评分入口已禁用，请联系租户管理员授予："
       />
@@ -531,7 +529,7 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
           </label>
           <button class="scm-btn" type="button" @click="loadPerformance(1)">查询</button>
         </div>
-        <span class="scm-muted" style="font-size: 11px;">权重：质量 35% · 交付 30% · 价格 20% · 服务 15%</span>
+        <span class="scm-muted" style="font-size: 11px;">权重：交付 30% · 质量 30% · 价格 20% · 服务 20%</span>
       </div>
 
       <StatusState v-if="performance.loading" state="loading" title="正在加载绩效评估…" />
@@ -581,8 +579,8 @@ defineExpose({ loadList, loadReviewQueue, loadPerformance })
                   <button
                     class="scm-btn small"
                     type="button"
-                    :disabled="!permissionSet.has('scm:supplier:evaluate')"
-                    :title="permissionSet.has('scm:supplier:evaluate') ? '' : '缺少权限 scm:supplier:evaluate'"
+                    :disabled="!permissionSet.has('scm:supplier:write')"
+                    :title="permissionSet.has('scm:supplier:write') ? '' : '缺少权限 scm:supplier:write'"
                     @click="openFromEvaluation(item)"
                   >
                     再次评估

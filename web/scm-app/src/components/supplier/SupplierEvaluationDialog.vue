@@ -27,7 +27,7 @@ const error = ref('')
 const saving = ref(false)
 
 const score = computed(() =>
-  Math.round((form.quality * 0.35 + form.delivery * 0.3 + form.price * 0.2 + form.service * 0.15) * 10) / 10)
+  Math.round((form.delivery * 0.3 + form.quality * 0.3 + form.price * 0.2 + form.service * 0.2) * 10) / 10)
 const level = computed(() => evaluationLevel(score.value))
 
 async function submit() {
@@ -63,7 +63,7 @@ async function submit() {
       <header class="scm-dialog-head">
         <div>
           <h2>供应商绩效评估</h2>
-          <p>按质量 35% · 交付 30% · 价格 20% · 服务 15% 加权评分，自动生成评级并回写供应商等级。</p>
+          <p>按交付 30% · 质量 30% · 价格 20% · 服务 20% 加权评分，自动生成评级并回写供应商等级。</p>
         </div>
         <button class="scm-dialog-close" type="button" aria-label="关闭" @click="emit('close')">×</button>
       </header>
@@ -91,7 +91,7 @@ async function submit() {
             <span>综合评级</span>
             <strong><StatusBadge kind="level" :value="level" /></strong>
           </div>
-          <p>评级口径：≥90 A 级、≥80 B 级、≥70 C 级，其余 D 级；评级将同步更新供应商分类等级。</p>
+          <p>评级口径：≥90 A+ 级、≥80 A 级、≥70 B 级、≥60 C 级，其余 D 级；评级将同步更新供应商等级。</p>
         </div>
 
         <div class="scm-dimension-inputs">

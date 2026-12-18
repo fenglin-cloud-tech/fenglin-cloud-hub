@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -16,6 +16,7 @@
 > P17 在 `domains/hcm` + `web/hcm-app` 补齐「丰麟云人力·招聘与人才」（FL-HCM-03）与「丰麟云人力·绩效与目标」（FL-HCM-04）：招聘需求 → 候选人管道 → 面试与反馈 → Offer 审批/接受 → 转员工（同时开通 IAM 账号并回写花名册）；绩效周期 → 目标与 OKR → 自评/上级评/互评 → 校准 → 关闭并生成结果。应用中心新增 `fl-hcm-recruit`「招聘与人才」`/apps/hcm?tab=recruit` 与 `fl-hcm-perf`「绩效与目标」`/apps/hcm?tab=performance`，丰麟云人力自此组织人事、考勤与排班、招聘与人才、绩效与目标、薪酬与个税五个单元齐备；契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 recruit/performance 部分。
 > P21 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·应收与收入」（FL-FIN-01）与「丰麟云财务·应付与结算」（FL-FIN-02）：往来单位主数据、销售发票与收入确认、收款登记与核销、应收账龄与信用额度、催收提醒；采购发票登记、付款与核销、预付款、应付账龄；自动凭证复用 P7 总账（1122/1123/2202/6001/2221/1002），发布 `fl.fin.ar.invoice.issued`、`fl.fin.ar.receipt.registered`、`fl.fin.ap.invoice.registered`、`fl.fin.ap.payment.completed` 四类事件；应用中心新增 `fl-fin-ar`「应收与收入」`/apps/fin?tab=ar`、`fl-fin-ap`「应付与结算」`/apps/fin?tab=ap`，P1 财务往来闭环（费用 → 总账 → 应收应付）打通，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 partners/ar/ap 部分。
 > P23 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·全面预算」（FL-FIN-04）与「丰麟云财务·税务与发票」（FL-FIN-05）：预算模型与版本（年度/季度/月度，法人/部门/成本中心/项目/科目维度，`DRAFT→SUBMITTED→APPROVED→LOCKED` 状态机）、按期间预算项编制、占用（COMMITTED）/实际（ACTUAL）执行数、差异分析、阈值预警与预算检查（可配置强控）；税率税码、销项/进项发票池、发票查验、增值税汇总（销项−进项 + 留抵）、附加税、企业所得税预缴、纳税申报、税款缴纳与税务台账；申报与缴款自动生成总账凭证（6403/6801/2221/1002），发布 `fl.fin.budget.approved.v1`、`fl.fin.budget.alert.v1`、`fl.fin.tax.filed.v1`；应用中心新增 `fl-fin-budget`「全面预算」`/apps/fin?tab=budget`、`fl-fin-tax`「税务与发票」`/apps/fin?tab=tax`，**P1 财务域五个单元（总账、应收、应付、预算、税务）自此齐备**，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 budget/tax 部分。
+> P25 在 `domains/scm` + `web/scm-app` 交付「丰麟云供应链」三单元：供应商管理（档案、分类/等级、准入审核、资质元数据、冻结/黑名单、季度绩效评分与 A+/A/B/C/D 评级）、采购管理（请购单→审批→询价比价→定标生成采购订单→订单审批→收货→退货）、库存管理（多仓/库位/批次、收货入库、出库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）；统一入口 `/apps/scm?tab=supplier|purchase|inventory`，真实接口 `/api/scm/**`，契约见 `ecosystem/contracts/openapi/scm.yaml`，发布 `fl.scm.supplier.approved.v1`、`fl.scm.purchase.order.approved.v1`、`fl.scm.inventory.stock.changed.v1` 等事件。
 
 ---
 
@@ -76,7 +77,12 @@
 | 税务与发票（P23 / FL-FIN-05） | 独立入口 `/apps/fin?tab=tax`：发票池（销项/进项、查验登记、待查验/已查验/异常/作废）、增值税汇总（分税率归集、留抵、应纳额）、附加税、企业所得税预缴、纳税申报（生成计提凭证）、税款缴纳（登记缴款单 → 确认缴纳生成凭证）与税务台账（含凭证追溯） |
 | 预算税务服务与契约（P23） | `domains/fin` 新增 `FinBudgetController/FinBudgetService/FinTaxController/FinTaxService` 与 Flyway `V7__budget_tax.sql`/`V8__budget_tax_seed.sql` + PostgreSQL `V102__rls_budget_tax.sql`；预算状态机与预警、申报/缴款凭证按来源幂等；契约 `fin.yaml` 新增 14 个路径、30+ schema 与 3 个事件 schema |
 | 预算税务权限点（P23） | `fin:budget:read/write/approve`、`fin:tax:read/write/file`（IAM `V19__fin_budget_tax_permissions.sql`）：财务会计师可编制与登记查验，财务主管负责审批/锁定与申报，平台管理员与租户管理员全量 |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax` 与 P17 两个入口同为中心已订阅项（订阅 18 / 总数 20），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| 供应商管理（P25 / FL-SCM-01） | 独立入口 `/apps/scm?tab=supplier`：供应商档案（分类/等级/联系人/银行/付款条件）、准入提交与审核（通过/驳回）、资质元数据、冻结/解冻/黑名单、季度绩效评估（交付 30% + 质量 30% + 价格 20% + 服务 20%，A+/A/B/C/D 评级）、供应商列表与绩效台账 |
+| 采购管理（P25 / FL-SCM-02） | 独立入口 `/apps/scm?tab=purchase`：请购单（草稿→提交→审批/驳回，关联已审批请购单关闭）、询价比价（报价、总分对比、定标理由、定标自动生成采购订单）、采购订单（提交→审批→部分收货→已完成）、收货与退货（建单→确认入库/出库，回写订单收货数量） |
+| 库存管理（P25 / FL-SCM-03） | 独立入口 `/apps/scm?tab=inventory`：多仓库/库位、物料与安全库存、实时库存与移动加权平均成本、收货入库、出库、调拨、预留/释放、盘点计划（录入→完成→差异调整）、安全库存预警与库存估值 |
+| 供应链服务与契约（P25） | `domains/scm` 独立服务（8094）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__scm_rls.sql`）；状态机 `DRAFT/PENDING/APPROVED/REJECTED/CLOSED` 等，非法跳转 409；契约 `scm.yaml` 覆盖供应商/采购/库存 52 个路径与 60+ schema |
+| 供应链权限点（P25） | `scm:supplier:read/write/approve`、`scm:purchase:read/write/approve`、`scm:inventory:read/write/adjust`（IAM `V20__scm_permissions.sql`，平台管理员/租户管理员/采购经理/采购员/仓管员/财务按职责授予） |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）与 P17 两个入口同为中心已订阅项（订阅 21 / 总数 23），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -142,6 +148,8 @@ scripts/stop-local.sh
 | 薪酬与个税服务 | http://localhost:8092 | `/api/pay/**`（端口被占用时用 `FL_PAY_PORT=18092` 覆盖，脚本会同步设置网关 `FL_PAY_URI`） |
 | 协同办公微应用（独立） | http://localhost:5181 | 独立构建的 ESM 模块，由工作台 `/apps/oac` 动态装载 |
 | 协同办公服务 | http://localhost:8093 | `/api/oac/**`（端口被占用时用 `FL_OAC_PORT=18093` 覆盖，脚本会同步设置网关 `FL_OAC_URI`） |
+| 供应链微应用（独立） | http://localhost:5182 | 独立构建的 ESM 模块，由工作台 `/apps/scm` 动态装载，`tab=supplier` / `purchase` / `inventory` |
+| 供应链服务 | http://localhost:8094 | `/api/scm/**`（端口被占用时用 `FL_SCM_PORT=18094` 覆盖，脚本会同步设置网关 `FL_SCM_URI`） |
 
 ### 2.3 演示账号
 
@@ -246,6 +254,9 @@ npm test -w @fl/pay-app
 # 协同办公微应用组件、适配层与 mock 接口测试
 npm test -w @fl/oac-app
 
+# 供应链微应用组件、适配层与 mock 接口测试
+npm test -w @fl/scm-app
+
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
 
@@ -327,6 +338,11 @@ SPRING_PROFILES_ACTIVE=postgres scripts/start-local.sh --no-build
 | `permissions.spec.js`（pay-app） | 权限点驱动视图收缩：员工自助仅工资条、无权限空态 |
 | `PayrollWizardView/PayrollTableView/PayslipView/DashboardView.spec.js` | 算薪向导步骤与主操作、工资表合计、工资条详情、看板指标与待办 |
 | `transport.spec.js`（pay-app） | 演示数据层：看板与工资表同口径、档案编辑重算、审批锁定后工资条与代发可用 |
+| `ScmSupplierFlowTest` / `ScmPurchaseFlowTest` / `ScmInventoryFlowTest` | 供应商准入→评分→冻结/黑名单；请购→询比价→订单审批→收货→退货；收货入库→出库→调拨→盘点差异调整→安全库存预警 |
+| `ScmPermissionTest` / `ScmTenantIsolationTest` / `ScmRlsPolicyMigrationTest` | `scm:*` 权限点、跨租户供应商/订单/库存隔离、PostgreSQL RLS 迁移契约 |
+| `ScmEventIdempotencyTest` / `ScmSmokeTest` | 供应链领域事件重复投递幂等、三单元全链路冒烟 |
+| `SupplierListView/PurchaseOrderDetail/StockMovementView.spec.js` | 供应商筛选与状态统计、采购订单金额与收货明细、库存流水类型与数量口径 |
+| `transport.spec.js`（scm-app） | 演示数据层：供应商筛选与准入、请购转订单、收货入库与盘点差异、库存成本联动 |
 
 ### 3.1 数据库迁移说明
 
@@ -809,6 +825,54 @@ python3 scripts/smoke-test.py
 
 > 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。PostgreSQL 16 本地实例把 `max_connections` 提升到 600（11 个服务连接池叠加），预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac` 十一个库。
 
+## 3.11 P25 供应链三单元集成（2026-12-18）
+
+供应链后端 `47f289f`（`scm-backend`）与前端 `59af82e`（`scm-frontend`）分别并入 P23 基线 `e7454fc`，集成分支 `scm-integration`，最终提交打 `scm-complete` 分支。两次 `git merge` 均无冲突：后端改动集中在 `domains/scm`、契约、IAM 权限与工作台应用种子，前端改动集中在 `web/scm-app` 与工作台装载入口，根 `README.md` 两边均未改动，本章为集成后统一补齐。
+
+契约核对与最小修正（前端原假设 → 契约/后端 → 修正）：
+
+| # | 能力 | 前端原假设 | 后端契约（scm.yaml / domains/scm） | 最小修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 接口前缀 | `/api/scm/purchase/**`、`/api/scm/inventory/**` | 资源扁平：`/api/scm/requisitions|rfqs|orders|receipts|prices`、`/warehouses|materials|stocks|stock-movements|stocktakes|reservations|alerts` | `api.js` 真实模式统一改走契约路径；mock 保留原路径，避免演示数据回归 |
+| 2 | 详情包装 | 供应商、询价详情平铺 | `GET /suppliers/{id}` 返回 `{supplier, qualifications, evaluations}`；`GET /rfqs/{id}` 返回 `{rfq, quotes}` | `backend.js` 统一解包并映射嵌套字段 |
+| 3 | 状态枚举 | `ACTIVE/PENDING_REVIEW/BLACKLIST/PARTIAL_RECEIVED` 等界面字典 | `APPROVED/PENDING/BLACKLISTED/PARTIALLY_RECEIVED`、请购/订单 `PENDING`、询价 `QUOTING/EVALUATED`、盘点 `COUNTING/COMPLETED/ADJUSTED` | 适配层双向映射；列表筛选、按钮状态与详情展示继续使用界面字典，不改后端状态机 |
+| 4 | 供应商档案 | 分类编码 `RAW/...`、`grade/buyer/shortName/website/注册资本` 等字段 | `SupplierRequest` 仅 `code/name/categoryId/level/taxNo/联系人/地址/bankName/bankAccount/paymentTerms/remark` | 表单收敛为契约字段；分类筛选改为契约 `level`（战略/重点/一般/临时）；联系人银行字段对齐 |
+| 5 | 准入审核 | `POST /suppliers/{id}/review` 携带 grade/category | `POST /approve` 或 `/reject`，仅 comment/reason | 按 decision 路由到 approve/reject；移除审核弹窗中不会生效的等级/分类选择 |
+| 6 | 绩效评分 | 质量 35% + 交付 30% + 价格 20% + 服务 15%，≥90 为 A | 交付 30% + 质量 30% + 价格 20% + 服务 20%，≥90 `A_PLUS`、≥80 `A`、≥70 `B`、≥60 `C` | 评分公式、文案、mock 与评级枚举同步为 30/30/20/20 与 `A_PLUS` |
+| 7 | 请购单 | 字段 `no/department/requester/priority/needByDate/budget/purpose/comment` | `requisitionNo/departmentName/applicant/requiredDate/totalAmount/title/remark`；无 priority | 适配层字段映射；创建入参 `title/departmentName/applicant/requiredDate/remark`，行金额取 `estimatedUnitPrice` |
+| 8 | 询价比价 | 可独立建询价、报价仅 `unitPrice`，定标返回询价单 | 询价必须 `requisitionId`；报价必须带 `lines[]`；定标返回生成的采购订单 | 询价弹窗新增「关联已审批请购单」（审批后自动刷新候选）；适配层按请购行合成报价行；定标后回读询价详情 |
+| 9 | 采购订单 | `totalAmount` 为含税、`taxRate/paymentTerm/warehouseId` 可写 | `amountNet` 未税、`taxAmount`、`totalAmount` 含税；`paymentTerms`；订单无 `warehouseId` | 适配层区分未税/税额/含税；订单表单不再依赖仓库；收货弹窗新增仓库选择 |
+| 10 | 收货/退货 | 一次 POST 即完成入库/出库 | `POST /orders/{id}/receipts` 建 DRAFT（type=RECEIPT/RETURN）→ `POST /receipts/{id}/confirm` 才过账 | 适配层编排「建单 + 确认」两次真实调用；退货复用同一端点并传 `type=RETURN` |
+| 11 | 库存字段 | `onHand/reserved/available/avgCost` | `quantity/reservedQuantity/availableQuantity/avgCost` | 适配层映射；库存汇总按物料/仓库聚合；移动加权成本直接取后端 `avgCost` |
+| 12 | 库存流水 | `type/date/no/sourceNo` | `movementType/occurredAt/sourceRef`，类型 `RECEIPT/RETURN/ISSUE/TRANSFER_IN/OUT/STOCKTAKE_GAIN/LOSS` | 映射为界面入库/出库/调拨/调整，金额与变动后余额直接使用后端字段 |
+| 13 | 盘点流程 | 一次 `POST /stocktakes/{id}/count` 批量提交，关闭即调整 | 状态机 `DRAFT→COUNTING→COMPLETED→ADJUSTED`：`start` → 逐行 `lines/{lineId}/count` → `complete` → `adjust` | 适配层编排四步；实盘数量允许 0（后端只拒绝负数），关闭按钮执行 complete+adjust |
+| 14 | 安全库存预警 | 预警行自带缺口金额与等级 | `StockAlert` 仅物料/仓库/`quantity`/`safetyStock`/状态 | 适配层关联 `/stocks` 补移动加权成本，派生缺口、等级与缺口金额 |
+| 15 | 全局端点 | `/meta`、`/suppliers/evaluations`、`/inventory/valuation`、手工入库 | 均为前端聚合诉求，契约未提供 | `/meta` 真实模式返回标准选项；绩效台账按在册供应商逐个拉取后聚合；估值由库存聚合；真实模式隐藏手工入库并提示走采购收货 |
+| 16 | 权限点 | `scm:supplier:review/evaluate/block`、`purchase:receive/price`、`inventory:transfer/count/reserve` | IAM 仅九个：`supplier:read/write/approve`、`purchase:read/write/approve`、`inventory:read/write/adjust` | 前端权限常量与硬编码提示全部改为九个契约权限；收货/退货要求 write+approve，调拨复用 inventory:write，盘点调整使用 inventory:adjust |
+
+业务口径与联调结论：
+
+- 收货确认后订单行 `receivedQuantity` 与库存数量同步增加，库存成本按移动加权平均重算；退货确认反向扣减库存并回写净收货数；盘点 `adjust` 按差异数量与单位成本写库存流水；出库、调拨、退货均保留 `balanceAfter`，账面数量与成本可逐笔追溯。
+- 供应商准入 `DRAFT→PENDING→APPROVED/REJECTED`，冻结/解冻、黑名单为独立动作；季度评估写 `latestScore/latestGrade`，评级 A+/A/B/C/D。
+- 询价必须来自已审批请购单；定标自动生成 DRAFT 采购订单，订单仍需 submit→approve；收货/退货每次确认都生成库存流水，重复确认返回 409。
+- 种子数据、契约与真实接口一致；前端真实模式不读取 mock 数据，mock 仅用于独立预览与单元测试。
+
+集成验证结果（本机真实运行，2026-12-18）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 18 个模块（16 个含测试）288 个用例，0 失败 / 0 错误 / 0 跳过；新增 SCM 14 个用例覆盖供应商/采购/库存/权限/租户隔离/RLS/事件幂等/种子 |
+| 前端依赖与构建 | `npm install`、`npm run build` | 10 个前端产物全部构建通过（新增 `scm-app`） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个文件 / 29 个用例通过 |
+| 供应链微应用测试 | `npm test -w @fl/scm-app` | 5 个文件 / 28 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 245 项断言全部通过（新增供应链三单元 39 项，含库存数量/成本一致性） |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 245 项断言全部通过；非超级用户 `fenglin` + `FORCE ROW LEVEL SECURITY`，`fl_scm` 23 张表 RLS 生效 |
+| 供应商真实联调 | 浏览器 `/apps/scm?tab=supplier` | 新建 → 提交准入 → 审核通过 → 评分 92.8/A+ → 冻结 → 解冻 → 黑名单，全部命中 `/api/scm/**` |
+| 采购真实联调 | 浏览器 `/apps/scm?tab=purchase` | 请购 PR-202612-0005 → 审批 → 询价 → 报价 6,400 → 定标 PO-202612-0005 → 审批 → 收货 5 → 退货 2，收货数回写 3/5 |
+| 库存真实联调 | 浏览器 `/apps/scm?tab=inventory` | 收货入库 → 出库 1 → 调拨 1（目标仓 +1）→ 盘点差异 -1 → 实盘 3、账面 3，移动加权成本与库存金额一致；预警显示工业交换机 4/10、缺口 6 |
+
+> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL`；供应链服务保持 8094、前端 5182。PostgreSQL 预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac/fl_scm` 十二个库，服务连接池叠加需将 `max_connections` 提升到 600 以上。
+
 ## 4. 目录结构
 
 
@@ -816,7 +880,7 @@ python3 scripts/smoke-test.py
 ```
 fenglin-cloud-hub/
 ├── pom.xml                          # Maven 父工程（Java 21 / Spring Boot 3.3.5）
-├── package.json                     # npm workspaces（六个前端应用）
+├── package.json                     # npm workspaces（十个前端应用）
 ├── platform/
 │   ├── common/                      # 租户上下文、JWT、权限拦截、审计事件模型、统一响应
 │   ├── rls/                         # PostgreSQL RLS 会话变量注入（fl-rls）
@@ -831,6 +895,7 @@ fenglin-cloud-hub/
 │   ├── workbench/                   # 工作台聚合服务（待办/消息/应用清单）
 │   └── hcm/                         # 人力业务域：组织人事 + 考勤与排班（班次/排班/打卡/请假加班/异常/月结）
 │   └── eam/                         # 资产域：固定资产台账、折旧计提、盘点（FL-EAM-01）
+│   └── scm/                         # 供应链域：供应商准入与绩效、请购/询价/订单/收货退货、库存/盘点/预警（P25）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
@@ -838,7 +903,10 @@ fenglin-cloud-hub/
 │   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班 + 招聘与人才 + 绩效与目标，经 /apps/hcm?tab= 装载）
 │   ├── eam-app/                     # 固定资产微应用（独立 ESM 产物，经 /apps/eam 装载）
 │   ├── grc-app/                     # 合同微应用（独立 ESM 产物，经 /apps/grc 装载）
-│   └── pay-app/                     # 薪酬与个税微应用（独立 ESM 产物，经 /apps/pay 装载）
+│   ├── pay-app/                     # 薪酬与个税微应用（独立 ESM 产物，经 /apps/pay 装载）
+│   ├── fin-app/                     # 财务微应用（总账/应收/应付/预算/税务）
+│   ├── oac-app/                     # 协同办公微应用
+│   └── scm-app/                     # 供应链微应用（供应商/采购/库存，经 /apps/scm?tab= 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -1011,8 +1079,11 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 全面预算 | `fl-fin-budget` / `/apps/fin?tab=budget` | `FinBudgetController/FinBudgetService` | `web/fin-app/src/budget` | **本次并入，真实接口联调通过（P23）** |
 | 税务与发票 | `fl-fin-tax` / `/apps/fin?tab=tax` | `FinTaxController/FinTaxService` | `web/fin-app/src/tax` | **本次并入，真实接口联调通过（P23）** |
 | 财务会计（总账） | `fl-fin` / `/apps/fin` | `domains/fin` | `web/fin-app` | 已交付（P7），P21/P23 复用其科目/期间/凭证服务 |
+| 供应链·供应商管理 | `fl-scm` / `/apps/scm?tab=supplier` | `domains/scm`（`ScmSupplierService`） | `web/scm-app`（档案/准入/绩效） | **本次并入，真实接口联调通过（P25）** |
+| 供应链·采购管理 | `fl-scm` / `/apps/scm?tab=purchase` | `domains/scm`（`ScmPurchaseService`） | `web/scm-app`（请购/询价/订单/收货/退货） | **本次并入，真实接口联调通过（P25）** |
+| 供应链·库存管理 | `fl-scm` / `/apps/scm?tab=inventory` | `domains/scm`（`ScmInventoryService`） | `web/scm-app`（库存/调拨/盘点/预警） | **本次并入，真实接口联调通过（P25）** |
 
-P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，无 mock 开关；工作台应用中心订阅数由 14 → 18，应用总数由 16 → 20，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax` 四个入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯。
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 21，应用总数由 16 → 23，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水。
 
 ### 9.2 架构缺口与待办（按优先级）
 

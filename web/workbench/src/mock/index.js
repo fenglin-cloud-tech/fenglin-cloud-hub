@@ -188,19 +188,13 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'pay:tax:read',
           'scm:supplier:read',
           'scm:supplier:write',
-          'scm:supplier:review',
-          'scm:supplier:evaluate',
-          'scm:supplier:block',
+          'scm:supplier:approve',
           'scm:purchase:read',
           'scm:purchase:write',
           'scm:purchase:approve',
-          'scm:purchase:receive',
-          'scm:purchase:price',
           'scm:inventory:read',
           'scm:inventory:write',
-          'scm:inventory:transfer',
-          'scm:inventory:count',
-          'scm:inventory:reserve'
+          'scm:inventory:adjust'
         ]
       }
     }

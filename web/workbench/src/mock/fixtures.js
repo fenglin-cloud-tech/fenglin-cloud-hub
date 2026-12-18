@@ -369,10 +369,10 @@ export function createSeed() {
       },
       {
         appId: 'fl-scm',
-        name: '丰麟云供应链·供应商管理',
+        name: '丰麟云供应链',
         brand: '丰麟云供应链',
         domain: 'SCM',
-        description: '供应商档案、准入审核、分类等级、联系人银行、资质附件元数据、冻结黑名单与绩效评估',
+        description: '供应商准入与绩效、请购/询比价/采购订单/收货退货、库存调拨盘点与安全库存预警',
         subscription: 'SUBSCRIBED',
         availability: 'READY',
         entryPath: '/apps/scm?tab=supplier',

@@ -20,6 +20,60 @@ function text(value, fallback = '') {
   return value === undefined || value === null ? fallback : String(value)
 }
 
+// 后端契约枚举 → 界面既有状态字典（界面只做展示与按钮控制，不改后端状态机）
+const SUPPLIER_STATUS = {
+  PENDING: 'PENDING_REVIEW',
+  APPROVED: 'ACTIVE',
+  BLACKLISTED: 'BLACKLIST'
+}
+const REQUISITION_STATUS = { PENDING: 'PENDING_APPROVAL' }
+const ORDER_STATUS = {
+  PENDING: 'PENDING_APPROVAL',
+  PARTIALLY_RECEIVED: 'PARTIAL_RECEIVED',
+  REJECTED: 'CANCELLED'
+}
+const RFQ_STATUS = {
+  QUOTING: 'OPEN',
+  EVALUATED: 'AWARDED'
+}
+const STOCKTAKE_STATUS = {
+  COUNTING: 'COUNTING',
+  COMPLETED: 'DIFFERENCE',
+  ADJUSTED: 'CLOSED'
+}
+
+function mapped(value, table, fallback = '') {
+  return table[value] || text(value, fallback)
+}
+
+export function toRealStatus(kind, value) {
+  if (!value || value === 'ALL') {
+    return undefined
+  }
+  if (kind === 'supplier') {
+    return { PENDING_REVIEW: 'PENDING', ACTIVE: 'APPROVED', BLACKLIST: 'BLACKLISTED' }[value] || value
+  }
+  if (kind === 'requisition') {
+    return value === 'PENDING_APPROVAL' ? 'PENDING' : value === 'CONVERTED' ? 'CLOSED' : value
+  }
+  if (kind === 'order') {
+    return value === 'PENDING_APPROVAL' ? 'PENDING'
+      : value === 'PARTIAL_RECEIVED' ? 'PARTIALLY_RECEIVED' : value
+  }
+  if (kind === 'rfq') {
+    return value === 'OPEN' ? 'QUOTING' : value === 'COMPARING' ? 'QUOTING'
+      : value === 'AWARDED' ? 'EVALUATED' : value
+  }
+  if (kind === 'stocktake') {
+    return value === 'DIFFERENCE' ? 'COMPLETED' : value === 'CLOSED' ? 'ADJUSTED' : value
+  }
+  return value
+}
+
+function gradeOf(value) {
+  return text(value)
+}
+
 function asArray(payload, keys = ['items', 'records', 'list', 'rows', 'content']) {
   if (Array.isArray(payload)) {
     return payload
@@ -55,7 +109,7 @@ function toLines(lines = []) {
     receivedQty: num(pick(line, 'receivedQty', 'receivedQuantity', 'inboundQty')),
     returnedQty: num(pick(line, 'returnedQty', 'returnedQuantity', 'returnQty')),
     unitPrice: num(pick(line, 'unitPrice', 'price'), 0),
-    estimatedPrice: num(pick(line, 'estimatedPrice', 'referencePrice', 'unitPrice'), 0),
+    estimatedPrice: num(pick(line, 'estimatedPrice', 'estimatedUnitPrice', 'referencePrice', 'unitPrice'), 0),
     amount: num(pick(line, 'amount', 'lineAmount', 'totalAmount'), 0),
     priceSource: text(pick(line, 'priceSource', 'source')),
     taxRate: num(pick(line, 'taxRate'), 0)
@@ -76,22 +130,28 @@ export function toSupplierSummary(item = {}) {
   const contact = item.contact || {}
   const performance = item.performance || {}
   const metrics = item.metrics || {}
+  const grade = gradeOf(pick(item, 'latestGrade', 'grade'))
   return {
     id: text(item.id),
     code: text(pick(item, 'code', 'supplierCode', 'no')),
     name: text(pick(item, 'name', 'supplierName')),
     shortName: text(pick(item, 'shortName', 'abbr')),
-    category: text(pick(item, 'category', 'categoryCode'), 'RAW'),
-    grade: text(pick(item, 'grade', 'level'), 'C'),
-    status: text(item.status, 'DRAFT'),
-    buyer: text(pick(item, 'buyer', 'owner', 'buyerName')),
+    category: text(pick(item, 'categoryName', 'category', 'categoryCode')),
+    categoryId: text(item.categoryId),
+    categoryCode: text(item.categoryCode),
+    level: text(item.level),
+    levelLabel: text(item.levelLabel),
+    grade,
+    status: mapped(item.status, SUPPLIER_STATUS, 'DRAFT'),
+    buyer: text(pick(item, 'buyer', 'owner', 'buyerName', 'createdBy')),
     paymentTerm: text(pick(item, 'paymentTerm', 'paymentTerms'), 'NET_30'),
     contactName: text(pick(item, 'contactName', contact.name)),
     contactPhone: text(pick(item, 'contactPhone', contact.phone)),
     taxNo: text(pick(item, 'taxNo', 'taxNumber', 'creditCode')),
-    performanceScore: num(pick(item, 'performanceScore', performance.score)),
-    performanceLevel: text(pick(item, 'performanceLevel', performance.level)),
+    performanceScore: num(pick(item, 'latestScore', 'performanceScore', performance.score)),
+    performanceLevel: gradeOf(pick(item, 'latestGrade', 'performanceLevel', performance.level)),
     performancePeriod: text(pick(item, 'performancePeriod', performance.period)),
+    gradeLabel: text(pick(item, 'latestGradeLabel', 'gradeLabel')),
     onTimeRate: num(pick(item, 'onTimeRate', metrics.onTimeRate)),
     orderCount: num(pick(item, 'orderCount', metrics.orderCount)),
     amountYtd: num(pick(item, 'amountYtd', metrics.amountYtd)),
@@ -104,14 +164,15 @@ export function toSupplierSummary(item = {}) {
 export function toSupplierPage(payload) {
   const page = pageOf(payload, toSupplierSummary)
   const summary = payload?.summary || {}
+  const counts = payload?.statusCounts || {}
   return {
     ...page,
     summary: {
       total: num(summary.total, page.total),
-      active: num(summary.active),
-      pendingReview: num(summary.pendingReview),
-      frozen: num(summary.frozen),
-      blacklist: num(summary.blacklist),
+      active: num(pick(summary, 'active'), counts.APPROVED),
+      pendingReview: num(pick(summary, 'pendingReview'), counts.PENDING),
+      frozen: num(pick(summary, 'frozen'), counts.FROZEN),
+      blacklist: num(pick(summary, 'blacklist'), counts.BLACKLISTED),
       amountYtd: num(summary.amountYtd)
     }
   }
@@ -122,13 +183,13 @@ export function toEvaluation(item = {}) {
     id: text(item.id),
     supplierId: text(pick(item, 'supplierId')),
     supplierName: text(pick(item, 'supplierName')),
-    period: text(pick(item, 'period', 'evaluationPeriod')),
-    quality: num(item.quality),
-    delivery: num(item.delivery),
-    price: num(item.price),
-    service: num(item.service),
+    period: text(pick(item, 'period', 'periodNo', 'evaluationPeriod')),
+    quality: num(pick(item, 'quality', 'qualityScore')),
+    delivery: num(pick(item, 'delivery', 'deliveryScore')),
+    price: num(pick(item, 'price', 'priceScore')),
+    service: num(pick(item, 'service', 'serviceScore')),
     score: num(pick(item, 'score', 'totalScore')),
-    level: text(pick(item, 'level', 'grade')),
+    level: gradeOf(pick(item, 'level', 'grade')),
     evaluator: text(pick(item, 'evaluator', 'operator')),
     evaluatedAt: text(pick(item, 'evaluatedAt', 'createdAt')),
     comment: text(pick(item, 'comment', 'remark'))
@@ -139,12 +200,15 @@ export function toEvaluationPage(payload) {
   return pageOf(payload, toEvaluation)
 }
 
-export function toSupplier(item = {}) {
+export function toSupplier(payload = {}) {
+  const item = payload.supplier || payload
   const contact = item.contact || {}
   const bank = item.bank || {}
   const admission = item.admission || {}
   const performance = item.performance || {}
   const metrics = item.metrics || {}
+  const qualifications = payload.qualifications || item.qualifications || []
+  const evaluations = payload.evaluations || item.evaluations || []
   return {
     ...toSupplierSummary(item),
     address: text(item.address),
@@ -159,16 +223,17 @@ export function toSupplier(item = {}) {
       email: text(pick(item, 'contactEmail', contact.email))
     },
     bank: {
-      accountName: text(pick(item, 'bankAccountName', bank.accountName)),
+      accountName: text(pick(item, 'bankAccountName', bank.accountName, item.name)),
       bankName: text(pick(item, 'bankName', bank.bankName)),
-      accountNo: text(pick(item, 'bankAccountNo', bank.accountNo))
+      accountNo: text(pick(item, 'bankAccount', 'bankAccountNo', bank.accountNo))
     },
-    qualifications: asArray(item.qualifications).map((qualification, index) => ({
+    qualifications: asArray(qualifications).map((qualification, index) => ({
       id: text(pick(qualification, 'id'), `q_${index}`),
       name: text(pick(qualification, 'name', 'fileName')),
-      type: text(qualification.type, 'LICENSE'),
+      type: text(qualification.type, 'OTHER'),
       issuedAt: text(pick(qualification, 'issuedAt', 'issueDate')),
-      expireAt: text(pick(qualification, 'expireAt', 'expiryDate')),
+      expireAt: text(pick(qualification, 'expireAt', 'expiresAt', 'expiryDate')),
+      fileRef: text(qualification.fileRef),
       fileName: text(pick(qualification, 'fileName', 'name')),
       fileSize: text(qualification.fileSize),
       fileType: text(qualification.fileType, 'pdf'),
@@ -177,16 +242,17 @@ export function toSupplier(item = {}) {
       uploadedBy: text(pick(qualification, 'uploadedBy', 'operator'))
     })),
     admission: {
-      submittedAt: text(admission.submittedAt),
-      reviewer: text(admission.reviewer),
-      reviewedAt: text(admission.reviewedAt),
-      comment: text(admission.comment),
+      submittedAt: text(pick(admission, 'submittedAt', item.submittedAt)),
+      submittedBy: text(pick(admission, 'submittedBy', item.submittedBy)),
+      reviewer: text(pick(admission, 'reviewer', item.approvedBy)),
+      reviewedAt: text(pick(admission, 'reviewedAt', item.approvedAt)),
+      comment: text(pick(admission, 'comment', item.rejectReason)),
       round: num(admission.round, 1)
     },
     performance: {
       period: text(performance.period, '—'),
-      score: num(performance.score),
-      level: text(performance.level),
+      score: num(pick(performance, 'score', item.latestScore)),
+      level: gradeOf(pick(performance, 'level', item.latestGrade)),
       dimensions: {
         quality: num(performance.dimensions?.quality),
         delivery: num(performance.dimensions?.delivery),
@@ -205,9 +271,9 @@ export function toSupplier(item = {}) {
       avgLeadTimeDays: num(metrics.avgLeadTimeDays),
       lastOrderAt: text(metrics.lastOrderAt)
     },
-    evaluations: asArray(item.evaluations).map(toEvaluation),
-    frozen: item.frozen || null,
-    blacklist: item.blacklist || null,
+    evaluations: asArray(evaluations).map(toEvaluation),
+    frozen: item.freezeReason ? { reason: text(item.freezeReason) } : (item.frozen || null),
+    blacklist: item.blacklistReason ? { reason: text(item.blacklistReason) } : (item.blacklist || null),
     remark: text(item.remark),
     createdAt: text(item.createdAt),
     updatedAt: text(item.updatedAt),
@@ -217,25 +283,18 @@ export function toSupplier(item = {}) {
 
 export function toSupplierRequest(body = {}) {
   return {
+    code: body.code,
     name: body.name,
-    shortName: body.shortName,
-    category: body.category,
-    grade: body.grade,
-    buyer: body.buyer,
-    paymentTerm: body.paymentTerm,
+    categoryId: body.categoryId,
+    level: body.level,
     taxNo: body.taxNo,
-    address: body.address,
-    website: body.website,
-    establishedAt: body.establishedAt,
-    registeredCapital: body.registeredCapital,
     contactName: body.contactName,
-    contactTitle: body.contactTitle,
     contactPhone: body.contactPhone,
     contactEmail: body.contactEmail,
-    bankAccountName: body.bankAccountName,
+    address: body.address,
     bankName: body.bankName,
-    bankAccountNo: body.bankAccountNo,
-    qualifications: (body.qualifications || []).map(item => ({ ...item })),
+    bankAccount: body.bankAccount || body.bankAccountNo,
+    paymentTerms: body.paymentTerm || body.paymentTerms,
     remark: body.remark
   }
 }
@@ -245,19 +304,21 @@ export function toRequisition(item = {}) {
   return {
     id: text(item.id),
     no: text(pick(item, 'no', 'requisitionNo', 'code')),
-    department: text(item.department),
+    title: text(item.title),
+    department: text(pick(item, 'department', 'departmentName')),
+    departmentId: text(item.departmentId),
     requester: text(pick(item, 'requester', 'applicant')),
     priority: text(item.priority, 'MEDIUM'),
-    status: text(item.status, 'DRAFT'),
+    status: mapped(item.status, REQUISITION_STATUS, 'DRAFT'),
     needByDate: text(pick(item, 'needByDate', 'requiredDate')),
     createdAt: text(pick(item, 'createdAt', 'submittedAt')),
     submittedAt: text(item.submittedAt),
-    purpose: text(pick(item, 'purpose', 'reason')),
-    budget: num(pick(item, 'budget', 'estimatedAmount'), lines.reduce((total, line) => total + line.amount, 0)),
+    purpose: text(pick(item, 'purpose', 'title')),
+    budget: num(pick(item, 'budget', 'totalAmount', 'estimatedAmount'), lines.reduce((total, line) => total + line.amount, 0)),
     currency: text(item.currency, 'CNY'),
-    approver: text(item.approver),
+    approver: text(pick(item, 'approver', 'approvedBy')),
     approvedAt: text(item.approvedAt),
-    comment: text(item.comment),
+    comment: text(pick(item, 'comment', 'remark')),
     lines
   }
 }
@@ -265,50 +326,68 @@ export function toRequisition(item = {}) {
 export function toRequisitionPage(payload) {
   const page = pageOf(payload, toRequisition)
   const summary = payload?.summary || {}
+  const counts = payload?.statusCounts || {}
   return {
     ...page,
     summary: {
       total: num(summary.total, page.total),
-      pending: num(summary.pending),
-      approved: num(summary.approved),
-      draft: num(summary.draft),
-      amount: num(summary.amount)
+      pending: num(pick(summary, 'pending'), counts.PENDING),
+      approved: num(pick(summary, 'approved'), counts.APPROVED),
+      draft: num(pick(summary, 'draft'), counts.DRAFT),
+      amount: num(summary.amount, page.items.reduce((total, item) => total + num(item.budget), 0))
     }
   }
 }
 
-export function toRfq(item = {}) {
-  const quotes = asArray(item.quotes).map((quote, index) => ({
-    id: text(pick(quote, 'id'), `q_${index}`),
-    supplierId: text(quote.supplierId),
-    supplierName: text(quote.supplierName),
-    unitPrice: num(quote.unitPrice),
-    totalPrice: num(quote.totalPrice),
-    leadTimeDays: num(quote.leadTimeDays),
-    paymentTerm: text(quote.paymentTerm),
-    taxRate: num(quote.taxRate),
-    validUntil: text(quote.validUntil),
-    score: num(quote.score),
-    remark: text(quote.remark),
-    selected: Boolean(quote.selected)
-  }))
+export function toRfq(payload = {}) {
+  const item = payload.rfq || payload
+  const quoteSource = payload.quotes || item.quotes || []
+  const quotes = asArray(quoteSource).map((quote, index) => {
+    const lines = toLines(quote.lines)
+    const lineTotal = lines.reduce((total, line) => total + line.amount, 0)
+    const totalPrice = num(pick(quote, 'totalPrice', 'totalAmount'), lineTotal)
+    return {
+      id: text(pick(quote, 'id'), `q_${index}`),
+      supplierId: text(quote.supplierId),
+      supplierName: text(quote.supplierName),
+      unitPrice: num(pick(quote, 'unitPrice'), lines[0]?.unitPrice),
+      totalPrice,
+      leadTimeDays: num(pick(quote, 'leadTimeDays', 'leadDays')),
+      paymentTerm: text(quote.paymentTerm),
+      taxRate: num(quote.taxRate),
+      validUntil: text(quote.validUntil),
+      score: num(quote.score),
+      remark: text(quote.remark),
+      selected: Boolean(quote.selected),
+      status: text(quote.status)
+    }
+  })
+  const lowest = [...quotes].sort((a, b) => a.totalPrice - b.totalPrice)[0]
+  quotes.forEach(quote => {
+    if (!quote.score && lowest?.totalPrice > 0) {
+      quote.score = Math.round((lowest.totalPrice / quote.totalPrice) * 10000) / 100
+    }
+  })
   const bestQuote = item.bestQuote
     ? quotes.find(quote => quote.id === item.bestQuote.id) || quotes[0]
     : [...quotes].sort((a, b) => b.score - a.score)[0] || null
   return {
     id: text(item.id),
     no: text(pick(item, 'no', 'rfqNo', 'code')),
+    requisitionId: text(item.requisitionId),
+    requisitionNo: text(item.requisitionNo),
     title: text(item.title),
-    materialSummary: text(pick(item, 'materialSummary', 'summary')),
+    materialSummary: text(pick(item, 'materialSummary', 'summary'), item.title),
     buyer: text(item.buyer),
-    status: text(item.status, 'DRAFT'),
+    status: mapped(item.status, RFQ_STATUS, 'DRAFT'),
     deadline: text(item.deadline),
     createdAt: text(item.createdAt),
     remark: text(item.remark),
-    awardSupplierId: text(item.awardSupplierId),
-    awardReason: text(item.awardReason),
+    awardSupplierId: text(pick(item, 'awardSupplierId', 'awardedSupplierId')),
+    awardSupplierName: text(pick(item, 'awardSupplierName', 'awardedSupplierName')),
+    awardReason: text(pick(item, 'awardReason', 'remark')),
     quotes,
-    quoteCount: quotes.length,
+    quoteCount: num(pick(item, 'quoteCount'), quotes.length),
     bestQuote
   }
 }
@@ -323,7 +402,7 @@ export function toPurchaseOrder(item = {}) {
     id: text(pick(receipt, 'id'), `rc_${index}`),
     no: text(pick(receipt, 'no', 'receiptNo')),
     type: text(receipt.type, 'RECEIPT'),
-    date: text(receipt.date),
+    date: text(pick(receipt, 'date', 'receiptDate')),
     warehouseName: text(receipt.warehouseName),
     operator: text(receipt.operator),
     remark: text(receipt.remark),
@@ -336,25 +415,27 @@ export function toPurchaseOrder(item = {}) {
   }))
   const received = lines.reduce((total, line) => total + line.receivedQty, 0)
   const ordered = lines.reduce((total, line) => total + line.quantity, 0)
+  const amountNet = num(pick(item, 'amountNet'), lines.reduce((total, line) => total + line.amount, 0))
+  const taxAmount = num(item.taxAmount, amountNet * 0.13)
   return {
     id: text(item.id),
     no: text(pick(item, 'no', 'orderNo', 'poNo', 'code')),
     supplierId: text(item.supplierId),
     supplierName: text(pick(item, 'supplierName', 'supplier.name')),
-    status: text(item.status, 'DRAFT'),
+    status: mapped(item.status, ORDER_STATUS, 'DRAFT'),
     orderDate: text(pick(item, 'orderDate', 'createdAt')),
     expectedDate: text(pick(item, 'expectedDate', 'deliveryDate')),
-    buyer: text(item.buyer),
+    buyer: text(pick(item, 'buyer', 'submittedBy')),
     department: text(item.department),
     warehouseId: text(item.warehouseId),
     warehouseName: text(item.warehouseName),
     currency: text(item.currency, 'CNY'),
-    taxRate: num(item.taxRate, 0.13),
-    paymentTerm: text(item.paymentTerm),
-    sourceRequisitionNo: text(pick(item, 'sourceRequisitionNo', 'requisitionNo')),
-    totalAmount: num(pick(item, 'totalAmount'), lines.reduce((total, line) => total + line.amount, 0)),
-    taxAmount: num(item.taxAmount),
-    amountWithTax: num(pick(item, 'amountWithTax', 'grandTotal')),
+    taxRate: num(item.taxRate, amountNet ? taxAmount / amountNet : 0.13),
+    paymentTerm: text(pick(item, 'paymentTerm', 'paymentTerms')),
+    sourceRequisitionNo: text(pick(item, 'sourceRequisitionNo', 'requisitionNo', 'requisitionId')),
+    totalAmount: amountNet,
+    taxAmount,
+    amountWithTax: num(pick(item, 'amountWithTax', 'grandTotal'), amountNet + taxAmount),
     receivedQuantity: num(pick(item, 'receivedQuantity'), received),
     orderedQuantity: num(pick(item, 'orderedQuantity'), ordered),
     receivedRate: ordered ? num(pick(item, 'receivedQuantity'), received) / ordered : 0,
@@ -363,13 +444,18 @@ export function toPurchaseOrder(item = {}) {
     remark: text(item.remark),
     createdAt: text(item.createdAt),
     lines,
-    approvals: asArray(item.approvals).map((approval, index) => ({
-      node: text(pick(approval, 'node', 'name'), `审批节点 ${index + 1}`),
-      approver: text(approval.approver),
-      status: text(approval.status, 'WAITING'),
-      at: text(approval.at),
-      comment: text(approval.comment)
-    })),
+    approvals: asArray(item.approvals).length
+      ? asArray(item.approvals).map((approval, index) => ({
+        node: text(pick(approval, 'node', 'name'), `审批节点 ${index + 1}`),
+        approver: text(approval.approver),
+        status: text(approval.status, 'WAITING'),
+        at: text(approval.at),
+        comment: text(approval.comment)
+      }))
+      : [
+        { node: '提交', approver: text(item.submittedBy), status: item.submittedAt ? 'APPROVED' : 'WAITING', at: text(item.submittedAt), comment: '' },
+        { node: '采购审批', approver: text(item.approvedBy), status: item.approvedAt ? 'APPROVED' : 'WAITING', at: text(item.approvedAt), comment: '' }
+      ],
     receipts
   }
 }
@@ -377,14 +463,15 @@ export function toPurchaseOrder(item = {}) {
 export function toPurchaseOrderPage(payload) {
   const page = pageOf(payload, toPurchaseOrder)
   const summary = payload?.summary || {}
+  const counts = payload?.statusCounts || {}
   return {
     ...page,
     summary: {
       total: num(summary.total, page.total),
-      pendingApproval: num(summary.pendingApproval),
-      approved: num(summary.approved),
-      inReceipt: num(summary.inReceipt),
-      amount: num(summary.amount)
+      pendingApproval: num(pick(summary, 'pendingApproval'), counts.PENDING),
+      approved: num(pick(summary, 'approved'), counts.APPROVED),
+      inReceipt: num(pick(summary, 'inReceipt'), num(counts.APPROVED) + num(counts.PARTIALLY_RECEIVED)),
+      amount: num(summary.amount, page.items.reduce((total, item) => total + num(item.totalAmount), 0))
     }
   }
 }
@@ -397,11 +484,12 @@ export function toReceiptPage(payload) {
     orderNo: text(pick(item, 'orderNo', 'poNo')),
     supplierName: text(item.supplierName),
     type: text(item.type, 'RECEIPT'),
-    date: text(item.date),
+    date: text(pick(item, 'date', 'receiptDate')),
     warehouseName: text(item.warehouseName),
     operator: text(item.operator),
     remark: text(item.remark),
     status: text(item.status, 'CONFIRMED'),
+    totalAmount: num(item.totalAmount),
     lines: asArray(item.lines).map(line => ({
       materialCode: text(line.materialCode),
       materialName: text(line.materialName),
@@ -410,11 +498,12 @@ export function toReceiptPage(payload) {
     }))
   }))
   const summary = payload?.summary || {}
+  const items = page.items
   return {
     ...page,
     summary: {
-      receiptCount: num(summary.receiptCount),
-      returnCount: num(summary.returnCount),
+      receiptCount: num(summary.receiptCount, items.filter(item => item.type === 'RECEIPT').length),
+      returnCount: num(summary.returnCount, items.filter(item => item.type === 'RETURN').length),
       pendingOrders: num(summary.pendingOrders)
     }
   }
@@ -434,7 +523,7 @@ export function toPricePage(payload) {
     currency: text(item.currency, 'CNY'),
     taxRate: num(item.taxRate),
     source: text(item.source),
-    effectiveFrom: text(item.effectiveFrom),
+    effectiveFrom: text(pick(item, 'effectiveFrom', 'createdAt')),
     effectiveTo: text(item.effectiveTo),
     updatedAt: text(pick(item, 'updatedAt', 'createdAt'))
   }), 20)
@@ -444,7 +533,7 @@ export function toPriceHistory(payload, materialId = '') {
   return {
     materialId: text(payload?.materialId, materialId),
     items: asArray(payload).map(item => ({
-      date: text(item.date),
+      date: text(pick(item, 'date', 'createdAt')),
       price: num(item.price),
       supplierName: text(item.supplierName),
       source: text(item.source)
@@ -465,7 +554,7 @@ export function toWarehouseList(payload) {
     capacity: num(item.capacity),
     used: num(item.used),
     remark: text(item.remark),
-    materialKinds: num(item.materialKinds),
+    materialKinds: num(pick(item, 'materialKinds', 'locationCount')),
     stockQty: num(item.stockQty),
     stockValue: num(item.stockValue),
     usageRate: num(item.usageRate, item.capacity ? num(item.used) / num(item.capacity) : 0),
@@ -483,31 +572,34 @@ export function toWarehouseList(payload) {
 }
 
 export function toMaterial(item = {}) {
+  const onHand = num(pick(item, 'onHand', 'quantity'))
+  const cost = num(pick(item, 'movingAvgCost', 'avgCost', 'averageCost'))
   return {
     id: text(item.id),
-    code: text(pick(item, 'code', 'materialCode', 'itemCode')),
+    code: text(pick(item, 'code', 'sku', 'materialCode', 'itemCode')),
     name: text(pick(item, 'name', 'materialName', 'itemName')),
     spec: text(pick(item, 'spec', 'specification')),
     category: text(item.category, 'RAW'),
     unit: text(item.unit, '个'),
     abcClass: text(pick(item, 'abcClass', 'abc'), 'C'),
+    batchManaged: Boolean(item.batchManaged),
     safetyStock: num(item.safetyStock),
     minOrderQty: num(item.minOrderQty),
     leadTimeDays: num(item.leadTimeDays),
-    standardCost: num(item.standardCost),
-    movingAvgCost: num(pick(item, 'movingAvgCost', 'averageCost')),
-    lastInCost: num(item.lastInCost),
+    standardCost: num(pick(item, 'standardCost', 'avgCost')),
+    movingAvgCost: cost,
+    lastInCost: num(pick(item, 'lastInCost', 'avgCost')),
     status: text(item.status, 'ACTIVE'),
     defaultWarehouseId: text(item.defaultWarehouseId),
     warehouseName: text(item.warehouseName),
     supplierId: text(item.supplierId),
     supplierName: text(item.supplierName),
     barcode: text(item.barcode),
-    onHand: num(item.onHand),
-    reserved: num(item.reserved),
-    available: num(item.available),
-    stockValue: num(item.stockValue),
-    belowSafety: Boolean(item.belowSafety)
+    onHand,
+    reserved: num(pick(item, 'reserved', 'reservedQuantity')),
+    available: num(pick(item, 'available', 'availableQuantity'), onHand),
+    stockValue: num(item.stockValue, onHand * cost),
+    belowSafety: Boolean(pick(item, 'belowSafety', 'lowStock'))
   }
 }
 
@@ -516,49 +608,70 @@ export function toMaterialPage(payload) {
 }
 
 export function toStockPage(payload) {
-  const page = pageOf(payload, item => ({
-    id: text(item.id),
-    materialId: text(item.materialId),
-    materialCode: text(item.materialCode),
-    materialName: text(item.materialName),
-    spec: text(item.spec),
-    unit: text(item.unit),
-    category: text(item.category),
-    abcClass: text(item.abcClass),
-    warehouseId: text(item.warehouseId),
-    warehouseName: text(item.warehouseName),
-    locationId: text(item.locationId),
-    locationCode: text(item.locationCode),
-    onHand: num(item.onHand),
-    reserved: num(item.reserved),
-    inTransit: num(item.inTransit),
-    available: num(item.available),
-    safetyStock: num(item.safetyStock),
-    movingAvgCost: num(item.movingAvgCost),
-    lastInCost: num(item.lastInCost),
-    stockValue: num(item.stockValue),
-    stockStatus: text(item.stockStatus, 'NORMAL'),
-    updatedAt: text(item.updatedAt)
-  }), 20)
+  const page = pageOf(payload, item => {
+    const onHand = num(pick(item, 'onHand', 'quantity'))
+    const reserved = num(pick(item, 'reserved', 'reservedQuantity'))
+    const available = num(pick(item, 'available', 'availableQuantity'), onHand - reserved)
+    const safetyStock = num(item.safetyStock)
+    const cost = num(pick(item, 'movingAvgCost', 'avgCost'))
+    return {
+      id: text(item.id),
+      materialId: text(item.materialId),
+      materialCode: text(item.materialCode),
+      materialName: text(item.materialName),
+      spec: text(item.spec),
+      unit: text(item.unit),
+      category: text(item.category),
+      abcClass: text(item.abcClass),
+      warehouseId: text(item.warehouseId),
+      warehouseName: text(item.warehouseName),
+      locationId: text(item.locationId),
+      locationCode: text(pick(item, 'locationCode', 'locationName')),
+      locationName: text(item.locationName),
+      batchNo: text(item.batchNo),
+      onHand,
+      reserved,
+      inTransit: num(item.inTransit),
+      available,
+      safetyStock,
+      movingAvgCost: cost,
+      lastInCost: num(pick(item, 'lastInCost', 'avgCost')),
+      stockValue: num(item.stockValue, onHand * cost),
+      stockStatus: text(item.stockStatus, available <= 0 ? 'OUT_OF_STOCK' : available < safetyStock ? 'BELOW_SAFETY' : 'NORMAL'),
+      updatedAt: text(item.updatedAt)
+    }
+  }, 20)
   const summary = payload?.summary || {}
+  const rows = page.items
   return {
     ...page,
     summary: {
-      materialKinds: num(summary.materialKinds),
-      onHand: num(summary.onHand),
-      reserved: num(summary.reserved),
-      stockValue: num(summary.stockValue),
-      belowSafety: num(summary.belowSafety)
+      materialKinds: num(summary.materialKinds, new Set(rows.map(item => item.materialId)).size),
+      onHand: num(summary.onHand, rows.reduce((total, item) => total + item.onHand, 0)),
+      reserved: num(summary.reserved, rows.reduce((total, item) => total + item.reserved, 0)),
+      stockValue: num(summary.stockValue, rows.reduce((total, item) => total + item.stockValue, 0)),
+      belowSafety: num(summary.belowSafety, rows.filter(item => item.stockStatus !== 'NORMAL').length)
     }
   }
+}
+
+const MOVEMENT_TYPE = {
+  RECEIPT: 'INBOUND',
+  STOCKTAKE_GAIN: 'ADJUST',
+  STOCKTAKE_LOSS: 'ADJUST',
+  ISSUE: 'OUTBOUND',
+  RETURN: 'OUTBOUND',
+  TRANSFER_IN: 'TRANSFER',
+  TRANSFER_OUT: 'TRANSFER'
 }
 
 export function toMovementPage(payload) {
   return pageOf(payload, item => ({
     id: text(item.id),
-    no: text(pick(item, 'no', 'movementNo')),
-    type: text(item.type, 'INBOUND'),
-    date: text(item.date),
+    no: text(pick(item, 'no', 'movementNo'), item.id),
+    type: mapped(item.movementType, MOVEMENT_TYPE, 'INBOUND'),
+    movementType: text(item.movementType),
+    date: text(pick(item, 'date', 'occurredAt')),
     warehouseId: text(item.warehouseId),
     warehouseName: text(item.warehouseName),
     targetWarehouseId: text(item.targetWarehouseId),
@@ -571,8 +684,9 @@ export function toMovementPage(payload) {
     unit: text(item.unit),
     unitCost: num(item.unitCost),
     amount: num(item.amount),
+    balanceAfter: num(item.balanceAfter),
     operator: text(item.operator),
-    sourceNo: text(item.sourceNo),
+    sourceNo: text(pick(item, 'sourceNo', 'sourceRef')),
     remark: text(item.remark),
     status: text(item.status, 'DONE')
   }), 20)
@@ -585,21 +699,27 @@ export function toStocktake(item = {}) {
     materialCode: text(line.materialCode),
     materialName: text(line.materialName),
     unit: text(line.unit),
-    bookQty: num(line.bookQty),
-    countedQty: num(line.countedQty),
-    diffQty: num(line.diffQty, num(line.countedQty) - num(line.bookQty)),
-    cost: num(line.cost),
-    diffAmount: num(line.diffAmount, (num(line.countedQty) - num(line.bookQty)) * num(line.cost))
+    locationId: text(line.locationId),
+    locationName: text(line.locationName),
+    batchNo: text(line.batchNo),
+    bookQty: num(pick(line, 'bookQty', 'bookQuantity')),
+    countedQty: num(pick(line, 'countedQty', 'countedQuantity')),
+    diffQty: num(pick(line, 'diffQty', 'differenceQuantity'), num(pick(line, 'countedQty', 'countedQuantity')) - num(pick(line, 'bookQty', 'bookQuantity'))),
+    cost: num(pick(line, 'cost', 'unitCost')),
+    diffAmount: num(pick(line, 'diffAmount', 'differenceAmount'), (num(pick(line, 'countedQty', 'countedQuantity')) - num(pick(line, 'bookQty', 'bookQuantity'))) * num(pick(line, 'cost', 'unitCost'))),
+    adjusted: Boolean(line.adjusted)
   }))
   return {
     id: text(item.id),
     no: text(pick(item, 'no', 'stocktakeNo')),
     warehouseId: text(item.warehouseId),
     warehouseName: text(item.warehouseName),
-    status: text(item.status, 'DRAFT'),
-    plannedAt: text(item.plannedAt),
-    countedAt: text(item.countedAt),
-    owner: text(item.owner),
+    name: text(item.name),
+    status: mapped(item.status, STOCKTAKE_STATUS, 'DRAFT'),
+    plannedAt: text(pick(item, 'plannedAt', 'plannedDate')),
+    countedAt: text(pick(item, 'countedAt', 'completedAt')),
+    adjustedAt: text(item.adjustedAt),
+    owner: text(pick(item, 'owner', 'operator')),
     remark: text(item.remark),
     lines,
     lineCount: lines.length,
@@ -610,13 +730,15 @@ export function toStocktake(item = {}) {
 }
 
 export function toStocktakePage(payload) {
-  return pageOf(payload, toStocktake)
+  const page = pageOf(payload, toStocktake)
+  const counts = payload?.statusCounts || {}
+  return { ...page, statusCounts: counts }
 }
 
 export function toReservation(item = {}) {
   return {
     id: text(item.id),
-    no: text(pick(item, 'no', 'reservationNo')),
+    no: text(pick(item, 'no', 'reservationNo'), item.id),
     materialId: text(item.materialId),
     materialCode: text(item.materialCode),
     materialName: text(item.materialName),
@@ -624,11 +746,11 @@ export function toReservation(item = {}) {
     warehouseName: text(item.warehouseName),
     quantity: num(item.quantity),
     sourceType: text(item.sourceType),
-    sourceNo: text(item.sourceNo),
+    sourceNo: text(pick(item, 'sourceNo', 'sourceRef')),
     status: text(item.status, 'ACTIVE'),
-    requester: text(item.requester),
+    requester: text(pick(item, 'requester', 'operator')),
     createdAt: text(item.createdAt),
-    requiredAt: text(item.requiredAt)
+    requiredAt: text(pick(item, 'requiredAt', 'createdAt'))
   }
 }
 
@@ -637,19 +759,27 @@ export function toReservationPage(payload) {
 }
 
 export function toAlerts(payload) {
-  const items = asArray(payload).map(item => ({
-    ...toStockPage({ items: [item] }).items[0],
-    shortage: num(item.shortage),
-    level: text(item.level, 'MEDIUM')
-  }))
+  const items = asArray(payload).map(item => {
+    const available = num(pick(item, 'available', 'quantity'))
+    const safetyStock = num(item.safetyStock)
+    const shortage = num(item.shortage, Math.max(0, safetyStock - available))
+    const level = text(item.level, available <= 0 ? 'CRITICAL' : available < safetyStock * 0.5 ? 'HIGH' : 'MEDIUM')
+    return {
+      ...toStockPage({ items: [{ ...item, available, quantity: available }] }).items[0],
+      available,
+      safetyStock,
+      shortage,
+      level
+    }
+  })
   const summary = payload?.summary || {}
   return {
     items,
     summary: {
       total: num(summary.total, items.length),
-      critical: num(summary.critical),
-      high: num(summary.high),
-      shortageValue: num(summary.shortageValue)
+      critical: num(summary.critical, items.filter(item => item.level === 'CRITICAL').length),
+      high: num(summary.high, items.filter(item => item.level === 'HIGH').length),
+      shortageValue: num(summary.shortageValue, items.reduce((total, item) => total + item.shortage * item.movingAvgCost, 0))
     }
   }
 }
@@ -661,19 +791,30 @@ export function toValuation(payload) {
     materialName: text(item.materialName),
     spec: text(item.spec),
     unit: text(item.unit),
-    quantity: num(item.quantity),
-    stockValue: num(item.stockValue),
-    movingAvgCost: num(item.movingAvgCost),
-    lastInCost: num(item.lastInCost),
-    standardCost: num(item.standardCost),
+    quantity: num(pick(item, 'quantity', 'onHand')),
+    stockValue: num(pick(item, 'stockValue'), num(pick(item, 'quantity', 'onHand')) * num(pick(item, 'movingAvgCost', 'avgCost'))),
+    movingAvgCost: num(pick(item, 'movingAvgCost', 'avgCost')),
+    lastInCost: num(pick(item, 'lastInCost', 'avgCost')),
+    standardCost: num(pick(item, 'standardCost', 'avgCost')),
     varianceRate: num(item.varianceRate)
+  }))
+  const materials = new Map()
+  items.forEach(item => {
+    const current = materials.get(item.materialId) || { ...item, quantity: 0, stockValue: 0 }
+    current.quantity += item.quantity
+    current.stockValue += item.stockValue
+    materials.set(item.materialId, current)
+  })
+  const rows = [...materials.values()].map(item => ({
+    ...item,
+    movingAvgCost: item.quantity ? Math.round((item.stockValue / item.quantity) * 10000) / 10000 : item.movingAvgCost
   }))
   const summary = payload?.summary || {}
   return {
-    items,
+    items: rows,
     summary: {
-      totalValue: num(summary.totalValue, items.reduce((total, row) => total + row.stockValue, 0)),
-      materialCount: num(summary.materialCount, items.length),
+      totalValue: num(summary.totalValue, rows.reduce((total, row) => total + row.stockValue, 0)),
+      materialCount: num(summary.materialCount, rows.length),
       aboveStandard: num(summary.aboveStandard)
     }
   }
@@ -681,12 +822,13 @@ export function toValuation(payload) {
 
 export function toRequisitionRequest(body = {}) {
   return {
-    department: body.department,
-    requester: body.requester,
-    priority: body.priority,
-    needByDate: body.needByDate,
-    purpose: body.purpose,
-    comment: body.comment,
+    title: body.purpose || body.title || '采购请购',
+    departmentId: body.departmentId,
+    departmentName: body.department || body.departmentName,
+    applicant: body.requester || body.applicant,
+    requiredDate: body.needByDate || body.requiredDate,
+    currency: body.currency || 'CNY',
+    remark: body.comment || body.remark,
     lines: (body.lines || []).map(line => ({
       materialId: line.materialId,
       materialCode: line.materialCode,
@@ -694,7 +836,7 @@ export function toRequisitionRequest(body = {}) {
       spec: line.spec,
       unit: line.unit,
       quantity: line.quantity,
-      estimatedPrice: line.estimatedPrice
+      estimatedUnitPrice: line.estimatedPrice ?? line.estimatedUnitPrice
     }))
   }
 }
@@ -702,14 +844,11 @@ export function toRequisitionRequest(body = {}) {
 export function toPurchaseOrderRequest(body = {}) {
   return {
     supplierId: body.supplierId,
+    contractId: body.contractId,
     orderDate: body.orderDate,
     expectedDate: body.expectedDate,
-    buyer: body.buyer,
-    department: body.department,
-    warehouseId: body.warehouseId,
-    taxRate: body.taxRate,
-    paymentTerm: body.paymentTerm,
-    sourceRequisitionNo: body.sourceRequisitionNo,
+    currency: body.currency || 'CNY',
+    paymentTerms: body.paymentTerm || body.paymentTerms,
     remark: body.remark,
     lines: (body.lines || []).map(line => ({
       materialId: line.materialId,
@@ -718,21 +857,23 @@ export function toPurchaseOrderRequest(body = {}) {
       spec: line.spec,
       unit: line.unit,
       quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      priceSource: line.priceSource
+      unitPrice: line.unitPrice
     }))
   }
 }
 
 export function toReceiptRequest(body = {}) {
   return {
-    date: body.date,
-    locationId: body.locationId,
+    type: body.type || 'RECEIPT',
+    warehouseId: body.warehouseId,
+    receiptDate: body.date || body.receiptDate,
     remark: body.remark,
     lines: (body.lines || []).map(line => ({
-      lineId: line.lineId,
-      materialId: line.materialId,
-      quantity: line.quantity
+      orderLineId: line.lineId || line.orderLineId,
+      quantity: line.quantity,
+      batchNo: line.batchNo,
+      locationId: line.locationId,
+      remark: line.remark
     }))
   }
 }
@@ -758,9 +899,8 @@ export function toReservationRequest(body = {}) {
     warehouseId: body.warehouseId,
     quantity: body.quantity,
     sourceType: body.sourceType,
-    sourceNo: body.sourceNo,
-    requester: body.requester,
-    requiredAt: body.requiredAt
+    sourceRef: body.sourceNo || body.sourceRef,
+    remark: body.remark
   }
 }
 
@@ -768,6 +908,7 @@ export function toReviewRequest(body = {}) {
   return {
     decision: body.decision,
     comment: body.comment,
+    reason: body.comment,
     grade: body.grade,
     category: body.category
   }
@@ -775,11 +916,11 @@ export function toReviewRequest(body = {}) {
 
 export function toEvaluationRequest(body = {}) {
   return {
-    period: body.period,
-    quality: body.quality,
-    delivery: body.delivery,
-    price: body.price,
-    service: body.service,
-    comment: body.comment
+    periodNo: body.period || body.periodNo,
+    qualityScore: body.quality ?? body.qualityScore,
+    deliveryScore: body.delivery ?? body.deliveryScore,
+    priceScore: body.price ?? body.priceScore,
+    serviceScore: body.service ?? body.serviceScore,
+    remark: body.comment || body.remark
   }
 }

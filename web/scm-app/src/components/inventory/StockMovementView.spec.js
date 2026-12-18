@@ -87,7 +87,7 @@ function renderView(permissionSet) {
       warehouses,
       materials,
       permissionSet,
-      permissionNotes: [{ permission: 'scm:inventory:transfer', label: '库存调拨' }]
+      permissionNotes: [{ permission: 'scm:inventory:write', label: '库存调拨' }]
     }
   })
 }
@@ -110,13 +110,13 @@ describe('StockMovementView 库存与流水', () => {
     expect(screen.getByText('库存调拨')).toBeInTheDocument()
   })
 
-  it('拥有出库权限但缺少调拨权限时仅显示入库与出库', () => {
+  it('具备库存写权限时开放入库、出库与调拨（后端统一使用 scm:inventory:write）', () => {
     renderView(createPermissionSet([
       SCM_PERMISSIONS.INVENTORY_READ,
       SCM_PERMISSIONS.INVENTORY_WRITE
     ]))
     expect(screen.getByRole('button', { name: '入库' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '出库' })).toBeEnabled()
-    expect(screen.queryByRole('button', { name: '库存调拨' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '库存调拨' })).toBeEnabled()
   })
 })

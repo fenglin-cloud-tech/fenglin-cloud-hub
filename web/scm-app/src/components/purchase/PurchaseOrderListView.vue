@@ -127,7 +127,7 @@ function actionsOf(item) {
               <td>
                 <div class="scm-cell-main">
                   <strong class="scm-cell-no">{{ item.no }}</strong>
-                  <span class="scm-cell-sub">{{ item.lineCount }} 行 · {{ item.sourceRequisitionNo || '直接下单' }}</span>
+                  <span class="scm-cell-sub">{{ item.lines?.length ? `${item.lines.length} 行` : '明细见详情' }} · {{ item.sourceRequisitionNo || '直接下单' }}</span>
                 </div>
               </td>
               <td><strong>{{ item.supplierName }}</strong><span class="scm-cell-sub">{{ item.paymentTerm }}</span></td>

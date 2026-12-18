@@ -35,7 +35,7 @@ const busy = ref(false)
 const createForm = reactive({ warehouseId: props.warehouses[0]?.id || '', plannedAt: '', owner: '', remark: '' })
 const countLines = reactive([])
 
-const canCount = computed(() => props.permissionSet?.has('scm:inventory:count'))
+const canCount = computed(() => props.permissionSet?.has('scm:inventory:adjust'))
 
 function search() {
   emit('search', { ...filters })
@@ -137,7 +137,7 @@ defineExpose({ submitCreate, submitCount })
             class="scm-btn primary"
             type="button"
             :disabled="!canCount || selected.status === 'CLOSED'"
-            :title="!canCount ? '缺少权限 scm:inventory:count' : selected.status === 'CLOSED' ? '盘点单已关闭' : ''"
+            :title="!canCount ? '缺少权限 scm:inventory:adjust' : selected.status === 'CLOSED' ? '盘点单已关闭' : ''"
             @click="openCount"
           >
             录入盘点数量
@@ -219,7 +219,7 @@ defineExpose({ submitCreate, submitCount })
             class="scm-btn primary"
             type="button"
             :disabled="!canCount"
-            :title="canCount ? '' : '缺少权限 scm:inventory:count'"
+            :title="canCount ? '' : '缺少权限 scm:inventory:adjust'"
             @click="openCreate"
           >
             新建盘点
@@ -251,7 +251,7 @@ defineExpose({ submitCreate, submitCount })
                 <td>
                   <div class="scm-cell-main">
                     <strong class="scm-cell-no">{{ item.no }}</strong>
-                    <span class="scm-cell-sub">{{ item.lineCount }} 行 · {{ item.remark }}</span>
+                    <span class="scm-cell-sub">{{ item.lines?.length ? `${item.lines.length} 行` : '明细见详情' }} · {{ item.remark }}</span>
                   </div>
                 </td>
                 <td>{{ item.warehouseName }}</td>

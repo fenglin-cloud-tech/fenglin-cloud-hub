@@ -18,6 +18,7 @@ const props = defineProps({
   selectedLoading: { type: Boolean, default: false },
   selectedError: { type: String, default: '' },
   suppliers: { type: Array, default: () => [] },
+  requisitions: { type: Array, default: () => [] },
   permissionSet: { type: Object, default: null },
   permissionNotes: { type: Array, default: () => [] },
   busy: { type: Boolean, default: false }
@@ -34,7 +35,7 @@ const awardOpen = ref(false)
 const awardQuoteId = ref('')
 const error = ref('')
 
-const createForm = reactive({ title: '', materialSummary: '', deadline: '', remark: '' })
+const createForm = reactive({ requisitionId: '', title: '', materialSummary: '', deadline: '', remark: '' })
 const quoteForm = reactive({
   supplierId: '',
   unitPrice: 0,
@@ -66,6 +67,7 @@ function reset() {
 
 function openCreate() {
   error.value = ''
+  createForm.requisitionId = props.requisitions[0]?.id || ''
   createForm.title = ''
   createForm.materialSummary = ''
   createForm.deadline = ''
@@ -75,6 +77,10 @@ function openCreate() {
 
 function submitCreate() {
   error.value = ''
+  if (!createForm.requisitionId) {
+    error.value = '请选择已审批请购单'
+    return
+  }
   if (!createForm.title.trim()) {
     error.value = '请填写询价主题'
     return
@@ -315,6 +321,15 @@ defineExpose({ submitCreate, submitQuote, submitAward })
         </header>
         <div class="scm-dialog-body">
           <p v-if="error" class="scm-dialog-error" role="alert">{{ error }}</p>
+          <label class="scm-field" style="margin-bottom: 12px;">
+            <span class="scm-field-label scm-required">关联已审批请购单</span>
+            <select v-model="createForm.requisitionId" class="scm-select">
+              <option value="">选择请购单</option>
+              <option v-for="item in requisitions" :key="item.id" :value="item.id">
+                {{ item.no }} · {{ item.department }} · {{ item.purpose }}
+              </option>
+            </select>
+          </label>
           <label class="scm-field" style="margin-bottom: 12px;">
             <span class="scm-field-label scm-required">询价主题</span>
             <input v-model="createForm.title" class="scm-input" placeholder="如 伺服电机 40 台年度框架询价" />

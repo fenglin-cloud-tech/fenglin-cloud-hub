@@ -1,7 +1,6 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import StatusBadge from '../StatusBadge.vue'
-import { SUPPLIER_CATEGORIES, SUPPLIER_GRADES } from '../../constants'
 import { compactCurrency, percent } from '../../format'
 
 const props = defineProps({
@@ -13,8 +12,6 @@ const emit = defineEmits(['close', 'submitted'])
 
 const form = reactive({
   decision: 'APPROVE',
-  grade: props.supplier.grade || 'C',
-  category: props.supplier.category || 'RAW',
   comment: ''
 })
 
@@ -99,19 +96,8 @@ async function submit() {
           </button>
         </div>
 
-        <div v-if="form.decision === 'APPROVE'" class="scm-form-grid" style="margin-bottom: 14px;">
-          <label class="scm-field">
-            <span class="scm-field-label">核准分类</span>
-            <select v-model="form.category" class="scm-select">
-              <option v-for="item in SUPPLIER_CATEGORIES" :key="item.value" :value="item.value">{{ item.label }}</option>
-            </select>
-          </label>
-          <label class="scm-field">
-            <span class="scm-field-label">核准等级</span>
-            <select v-model="form.grade" class="scm-select">
-              <option v-for="item in SUPPLIER_GRADES" :key="item.value" :value="item.value">{{ item.label }}</option>
-            </select>
-          </label>
+        <div v-if="form.decision === 'APPROVE'" class="scm-inline-note">
+          准入通过后状态转为「已准入」，并发布 fl.scm.supplier.approved.v1；供应商等级与资质在档案中维护。
         </div>
 
         <label class="scm-field">

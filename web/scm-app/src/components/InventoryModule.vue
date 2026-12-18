@@ -363,6 +363,7 @@ defineExpose({ loadStock, loadMaterials })
       :materials="materials.items"
       :permission-set="permissionSet"
       :permission-notes="permissionNotes"
+      :real-mode="!client.mock"
       @search-stock="value => { Object.assign(stock.filters, value); loadStock(1) }"
       @search-movement="value => { Object.assign(movements.filters, value); loadMovements(1) }"
       @stock-page="page => loadStock(page)"

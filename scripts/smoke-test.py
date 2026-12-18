@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 协同办公（公告→文档→会议→任务）→ P0 应用中心八单元 → 审计 → 管理端隔离。"""
+"""丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 协同办公（公告→文档→会议→任务）→ 供应链（供应商→请购→询价→订单→收货→退货→库存→盘点→预警）→ P0 应用中心八单元 → 审计 → 管理端隔离。"""
 import json
 import os
 import sys
@@ -18,6 +18,7 @@ EAM_HEALTH = os.environ.get('FL_EAM_HEALTH_URL', 'http://localhost:8089')
 GRC_HEALTH = os.environ.get('FL_GRC_HEALTH_URL', 'http://localhost:8091')
 PAY_HEALTH = os.environ.get('FL_PAY_HEALTH_URL', 'http://localhost:8092')
 OAC_HEALTH = os.environ.get('FL_OAC_HEALTH_URL', 'http://localhost:8093')
+SCM_HEALTH = os.environ.get('FL_SCM_HEALTH_URL', 'http://localhost:8094')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -85,6 +86,7 @@ def main():
     health_urls.append(GRC_HEALTH)
     health_urls.append(PAY_HEALTH)
     health_urls.append(OAC_HEALTH)
+    health_urls.append(SCM_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -131,7 +133,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 18
+          and summary.get('subscribedAppCount') == 21
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -174,9 +176,9 @@ def main():
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
     check('应用清单 18 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 18
+          and apps.get('subscribedCount') == 21
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 20,
+          and len(apps.get('items', [])) == 23,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -206,6 +208,16 @@ def main():
           tax_app.get('name') == '税务与发票' and tax_app.get('availability') == 'READY'
           and tax_app.get('entryPath') == '/apps/fin?tab=tax',
           str(tax_app))
+    for app_id, name, path in (
+            ('fl-scm', '丰麟云供应链', '/apps/scm?tab=supplier'),
+            ('fl-scm-supplier', '供应商管理', '/apps/scm?tab=supplier'),
+            ('fl-scm-purchase', '采购管理', '/apps/scm?tab=purchase'),
+            ('fl-scm-inventory', '库存与仓储', '/apps/scm?tab=inventory')):
+        scm_app = next((a for a in apps.get('subscribed', []) if a['appId'] == app_id), {})
+        check(f'{name}应用已上线并返回 {path}',
+              scm_app.get('name') == name
+              and scm_app.get('availability') == 'READY'
+              and scm_app.get('entryPath') == path, str(scm_app))
     asset_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-asset'), {})
     check('固定资产应用已上线并返回 /apps/eam',
           asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'
@@ -1107,6 +1119,278 @@ def main():
     status, _ = call('POST', f'{USER}/api/oac/announcements', tenant_token,
                      {'title': '员工无公告发布权限', 'content': '仅校验 403'})
     check('员工无公告发布权限返回 403', status == 403, f'status={status}')
+
+    print('== 供应链三单元（真实 /api/scm/**） ==')
+    scm_login = switch_tenant(login('tenantadmin', 'Tenant@12345'), 'tnt_demo')
+    scm_token = scm_login['token']
+    scm_permissions = set(scm_login.get('permissions', []))
+    check('租户管理员具备供应链九个权限点',
+          {'scm:supplier:read', 'scm:supplier:write', 'scm:supplier:approve',
+           'scm:purchase:read', 'scm:purchase:write', 'scm:purchase:approve',
+           'scm:inventory:read', 'scm:inventory:write', 'scm:inventory:adjust'}
+          <= scm_permissions, str(sorted(scm_permissions)))
+
+    suffix = int(time.time())
+    supplier_name = f'冒烟供应商{suffix}'
+    status, payload = call('POST', f'{USER}/api/scm/suppliers', scm_token, {
+        'name': supplier_name,
+        'level': 'GENERAL',
+        'taxNo': f'91310000SMOKE{suffix}',
+        'contactName': '冒烟联系人',
+        'contactPhone': '13800000000',
+        'contactEmail': 'smoke@example.com',
+        'address': '上海市浦东新区',
+        'bankName': '冒烟银行',
+        'bankAccount': f'622200{suffix}',
+        'paymentTerms': 'NET_30',
+        'remark': '冒烟测试'
+    })
+    supplier_id = payload.get('data', {}).get('id')
+    check('新建供应商为草稿并自动生成编码', status == 200
+          and payload['data']['status'] == 'DRAFT'
+          and payload['data']['code'].startswith('SUP-'), f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/submit',
+                           scm_token, {})
+    check('供应商提交准入审核', status == 200 and payload['data']['status'] == 'PENDING',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/approve',
+                           scm_token, {'comment': '冒烟准入通过'})
+    check('供应商准入通过', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/evaluations',
+                           scm_token, {'periodNo': '2027-Q1', 'deliveryScore': 92,
+                                       'qualityScore': 96, 'priceScore': 88,
+                                       'serviceScore': 94, 'remark': '冒烟评估'})
+    check('供应商绩效评分按 30/30/20/20 计算并评级',
+          status == 200 and payload['data']['totalScore'] == 92.8
+          and payload['data']['grade'] == 'A_PLUS', f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/freeze',
+                           scm_token, {'reason': '冒烟冻结'})
+    check('供应商冻结', status == 200 and payload['data']['status'] == 'FROZEN',
+          f'status={status}')
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/unfreeze',
+                           scm_token, {})
+    check('供应商解冻', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status}')
+    status, payload = call('POST', f'{USER}/api/scm/suppliers/{supplier_id}/blacklist',
+                           scm_token, {'reason': '冒烟黑名单'})
+    check('供应商加入黑名单', status == 200 and payload['data']['status'] == 'BLACKLISTED',
+          f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/scm/suppliers?status=APPROVED&page=1&size=20',
+                           scm_token)
+    approved_suppliers = payload.get('data', {}).get('items', [])
+    check('供应商列表状态筛选返回合格在册', status == 200 and approved_suppliers,
+          f'status={status} body={payload}')
+    purchase_supplier = approved_suppliers[0]
+
+    status, payload = call('GET', f'{USER}/api/scm/materials?status=ACTIVE', scm_token)
+    materials = payload.get('data', [])
+    check('物料主数据可用', status == 200 and materials, f'status={status}')
+    material = next((item for item in materials if item.get('quantity', 0) > 0), materials[0])
+
+    status, payload = call('GET', f'{USER}/api/scm/warehouses', scm_token)
+    warehouses = payload.get('data', [])
+    check('仓库与库位可用', status == 200 and len(warehouses) >= 2,
+          f'status={status} body={payload}')
+    warehouse = warehouses[0]
+    target_warehouse = warehouses[1]
+
+    def stock_qty(warehouse_id):
+        status, body = call('GET',
+                            f'{USER}/api/scm/stocks?materialId={material["id"]}'
+                            f'&warehouseId={warehouse_id}', scm_token)
+        rows = body.get('data', [])
+        return status, sum(float(row.get('quantity', 0)) for row in rows), rows
+
+    status, qty_before, _ = stock_qty(warehouse['id'])
+    check('查询库存数量', status == 200, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/scm/requisitions', scm_token, {
+        'title': f'冒烟请购{suffix}',
+        'departmentName': '采购部',
+        'applicant': 'tenantadmin',
+        'requiredDate': '2026-12-31',
+        'currency': 'CNY',
+        'remark': '冒烟测试',
+        'lines': [{
+            'materialId': material['id'],
+            'materialCode': material['sku'],
+            'materialName': material['name'],
+            'spec': material.get('spec'),
+            'unit': material.get('unit'),
+            'quantity': 5,
+            'estimatedUnitPrice': material.get('avgCost') or 10
+        }]
+    })
+    requisition_id = payload.get('data', {}).get('id')
+    check('新建请购单为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+    call('POST', f'{USER}/api/scm/requisitions/{requisition_id}/submit', scm_token, {})
+    status, payload = call('POST', f'{USER}/api/scm/requisitions/{requisition_id}/approve',
+                           scm_token, {})
+    check('请购单提交并审批通过', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/scm/rfqs', scm_token, {
+        'requisitionId': requisition_id,
+        'title': f'冒烟询价{suffix}',
+        'deadline': '2026-12-25',
+        'buyer': 'tenantadmin',
+        'remark': '冒烟询价'
+    })
+    rfq_id = payload.get('data', {}).get('id')
+    check('由已审批请购单创建询价单', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/scm/requisitions/{requisition_id}', scm_token)
+    requisition_lines = payload.get('data', {}).get('lines', [])
+    status, payload = call('POST', f'{USER}/api/scm/rfqs/{rfq_id}/quotes', scm_token, {
+        'supplierId': purchase_supplier['id'],
+        'leadDays': 7,
+        'validUntil': '2026-12-31',
+        'remark': '冒烟报价',
+        'lines': [{
+            'materialId': line['materialId'],
+            'materialCode': line['materialCode'],
+            'materialName': line['materialName'],
+            'unit': line['unit'],
+            'quantity': line['quantity'],
+            'unitPrice': 55.5
+        } for line in requisition_lines]
+    })
+    quote_id = payload.get('data', {}).get('id')
+    check('供应商报价落库', status == 200 and payload['data']['totalAmount'] == 277.5,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/scm/rfqs/{rfq_id}/award', scm_token,
+                           {'quoteId': quote_id, 'remark': '冒烟定标：价格与交期最优'})
+    order_id = payload.get('data', {}).get('id')
+    check('询价比价定标生成采购订单', status == 200
+          and payload['data']['status'] == 'DRAFT', f'status={status} body={payload}')
+
+    call('POST', f'{USER}/api/scm/orders/{order_id}/submit', scm_token, {})
+    status, payload = call('POST', f'{USER}/api/scm/orders/{order_id}/approve',
+                           scm_token, {})
+    check('采购订单审批通过', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/scm/orders/{order_id}', scm_token)
+    order_line = payload['data']['lines'][0]
+    status, payload = call('POST', f'{USER}/api/scm/orders/{order_id}/receipts',
+                           scm_token, {
+                               'type': 'RECEIPT',
+                               'warehouseId': warehouse['id'],
+                               'receiptDate': '2026-12-18',
+                               'remark': '冒烟收货',
+                               'lines': [{'orderLineId': order_line['id'], 'quantity': 5}]
+                           })
+    receipt_id = payload.get('data', {}).get('id')
+    check('采购收货建单为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/scm/receipts/{receipt_id}/confirm',
+                           scm_token, {})
+    check('采购收货确认入库', status == 200 and payload['data']['status'] == 'CONFIRMED',
+          f'status={status}')
+    status, qty_after_receipt, _ = stock_qty(warehouse['id'])
+    check('收货后库存数量增加 5', status == 200 and abs(qty_after_receipt - qty_before - 5) < 1e-6,
+          f'before={qty_before} after={qty_after_receipt}')
+
+    status, payload = call('GET', f'{USER}/api/scm/orders/{order_id}', scm_token)
+    check('订单收货数量与状态回写', status == 200
+          and payload['data']['status'] in ('RECEIVED', 'PARTIALLY_RECEIVED')
+          and payload['data']['lines'][0]['receivedQuantity'] == 5,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/scm/orders/{order_id}/receipts',
+                           scm_token, {
+                               'type': 'RETURN',
+                               'warehouseId': warehouse['id'],
+                               'receiptDate': '2026-12-18',
+                               'remark': '冒烟退货',
+                               'lines': [{'orderLineId': order_line['id'], 'quantity': 2}]
+                           })
+    return_id = payload.get('data', {}).get('id')
+    status, payload = call('POST', f'{USER}/api/scm/receipts/{return_id}/confirm',
+                           scm_token, {})
+    check('采购退货确认出库', status == 200 and payload['data']['status'] == 'CONFIRMED',
+          f'status={status}')
+    status, qty_after_return, _ = stock_qty(warehouse['id'])
+    check('退货后库存数量净增加 3', status == 200 and abs(qty_after_return - qty_before - 3) < 1e-6,
+          f'before={qty_before} after={qty_after_return}')
+
+    status, payload = call('POST', f'{USER}/api/scm/stocks/issue', scm_token, {
+        'materialId': material['id'], 'warehouseId': warehouse['id'],
+        'quantity': 1, 'sourceType': 'MANUAL', 'sourceRef': f'MO-{suffix}',
+        'remark': '冒烟出库'
+    })
+    status, qty_after_issue, _ = stock_qty(warehouse['id'])
+    check('库存出库扣减 1', status == 200 and abs(qty_after_issue - qty_after_return + 1) < 1e-6,
+          f'before={qty_after_return} after={qty_after_issue}')
+
+    status, dest_before, _ = stock_qty(target_warehouse['id'])
+    status, payload = call('POST', f'{USER}/api/scm/stocks/transfer', scm_token, {
+        'materialId': material['id'], 'fromWarehouseId': warehouse['id'],
+        'toWarehouseId': target_warehouse['id'], 'quantity': 1, 'remark': '冒烟调拨'
+    })
+    status, qty_after_transfer, _ = stock_qty(warehouse['id'])
+    status2, dest_after, _ = stock_qty(target_warehouse['id'])
+    check('库存调拨源仓减 1、目标仓加 1', status == 200 and status2 == 200
+          and abs(qty_after_transfer - qty_after_issue + 1) < 1e-6
+          and abs(dest_after - dest_before - 1) < 1e-6,
+          f'source={qty_after_issue}->{qty_after_transfer} target={dest_before}->{dest_after}')
+
+    status, payload = call('POST', f'{USER}/api/scm/stocktakes', scm_token, {
+        'warehouseId': warehouse['id'], 'name': f'冒烟盘点{suffix}',
+        'plannedDate': '2026-12-18', 'remark': '冒烟盘点'
+    })
+    stocktake_id = payload.get('data', {}).get('id')
+    check('新建盘点单为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/scm/stocktakes/{stocktake_id}/start',
+                           scm_token, {})
+    check('盘点单开始盘点', status == 200 and payload['data']['status'] == 'COUNTING',
+          f'status={status}')
+    status, payload = call('GET', f'{USER}/api/scm/stocktakes/{stocktake_id}', scm_token)
+    stocktake_line = payload['data']['lines'][0]
+    counted = 0
+    call('POST', f'{USER}/api/scm/stocktakes/{stocktake_id}/lines/{stocktake_line["id"]}/count',
+         scm_token, {'countedQuantity': counted})
+    status, payload = call('POST', f'{USER}/api/scm/stocktakes/{stocktake_id}/complete',
+                           scm_token, {})
+    check('盘点完成生成差异', status == 200 and payload['data']['status'] == 'COMPLETED'
+          and payload['data']['lines'][0]['differenceQuantity'] == -stocktake_line['bookQuantity'],
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/scm/stocktakes/{stocktake_id}/adjust',
+                           scm_token, {})
+    check('盘点差异调整完成', status == 200 and payload['data']['status'] == 'ADJUSTED',
+          f'status={status}')
+    status, qty_after_adjust, _ = stock_qty(warehouse['id'])
+    check('盘点差异调整后库存与实盘一致（实盘 0 允许落库）',
+          status == 200 and qty_after_adjust == 0,
+          f'before={qty_after_transfer} after={qty_after_adjust}')
+
+    status, payload = call('GET', f'{USER}/api/scm/alerts', scm_token)
+    alerts = payload.get('data', [])
+    check('安全库存预警返回物料与缺口口径', status == 200
+          and any(item.get('quantity') is not None and item.get('safetyStock') is not None
+                  for item in alerts), f'status={status} alerts={alerts[:2]}')
+
+    status, payload = call('GET',
+                           f'{USER}/api/scm/stock-movements?materialId={material["id"]}&limit=50',
+                           scm_token)
+    movement_types = {item['movementType'] for item in payload.get('data', [])}
+    check('库存流水覆盖收货/退货/出库/调拨/盘点',
+          status == 200 and {'RECEIPT', 'RETURN', 'ISSUE', 'TRANSFER_OUT', 'STOCKTAKE_LOSS'}
+          <= movement_types, f'status={status} types={sorted(movement_types)}')
+
+    status, payload = call('GET', f'{USER}/api/scm/suppliers/{supplier_id}/evaluations',
+                           scm_token)
+    check('供应商评估记录可追溯', status == 200 and len(payload.get('data', [])) >= 1,
+          f'status={status}')
 
     print('== P0 应用中心八单元 ==')
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
