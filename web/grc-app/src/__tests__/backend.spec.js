@@ -205,9 +205,9 @@ describe('法务与审计接口适配层', () => {
     expect(whistle.statusLabel).toBe('调查中')
 
     expect(toConsultationRequest({ title: ' 咨询 ', question: ' 问题 ' })).toMatchObject({
-      title: '咨询',
+      subject: '咨询',
       question: '问题',
-      category: '合同审查',
+      category: 'OTHER',
       priority: 'MEDIUM'
     })
   })

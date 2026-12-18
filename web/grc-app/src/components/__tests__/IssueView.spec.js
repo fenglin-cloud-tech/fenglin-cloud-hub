@@ -25,7 +25,13 @@ const issues = [
   }
 ]
 
-function setup(permissions = [GRC_PERMISSIONS.AUDIT_READ, GRC_PERMISSIONS.AUDIT_WRITE]) {
+function setup(
+  permissions = [
+    GRC_PERMISSIONS.AUDIT_READ,
+    GRC_PERMISSIONS.AUDIT_WRITE,
+    GRC_PERMISSIONS.AUDIT_EXECUTE
+  ]
+) {
   const permissionSet = createPermissionSet(permissions)
   const client = {
     auditIssues: vi.fn().mockResolvedValue({ items: issues, total: 1, summary: null }),

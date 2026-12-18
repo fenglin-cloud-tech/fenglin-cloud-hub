@@ -7,15 +7,17 @@
 import { mockTransport } from './mock/transport'
 import {
   toActionRequest,
-  toAdvanceCaseRequest,
-  toAuditAdvanceRequest,
   toAuditControls,
+  toAuditIssue,
   toAuditIssues,
   toAuditPlan,
   toAuditPlans,
+  toAuditPlanStatus,
   toAuditRisks,
+  toCaseStageRequest,
   toClause,
   toClauses,
+  toCloseCaseRequest,
   toConsultation,
   toConsultationRequest,
   toConsultations,
@@ -23,12 +25,13 @@ import {
   toContractDetail,
   toContractPage,
   toContractRequest,
+  toInvestigationRequest,
   toIpAssets,
-  toIssueRectifyRequest,
   toLawyers,
   toLegalCase,
   toLegalCases,
   toLegalFees,
+  toLegalFee,
   toLegalRiskRequest,
   toLegalRisks,
   toLegalFeeRequest,
@@ -36,10 +39,12 @@ import {
   toOverview,
   toParties,
   toParty,
+  toRectificationRequest,
+  toRectificationSubmitRequest,
   toReminders,
   toTemplate,
   toTemplates,
-  toWhistleAdvanceRequest,
+  toWhistleCase,
   toWhistleCases,
   toWorkpapers
 } from './backend'
@@ -106,6 +111,15 @@ function unwrap(payload) {
   return payload
 }
 
+// 后端法务/审计列表接口直接返回数组，兼容 items/records 包装
+function listOf(payload) {
+  if (Array.isArray(payload)) {
+    return payload
+  }
+  const page = payload || {}
+  return page.items || page.records || []
+}
+
 export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), transport } = {}) {
   const mockLayer = mock ? transport || mockTransport : null
 
@@ -139,6 +153,17 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       throw new Error('治理接口返回非 JSON 数据，请确认网关与 /api/grc 服务已就绪')
     }
     return unwrap(payload)
+  }
+
+  // 后端契约：费用只挂在案件下，登记前需按案号解析案件 id
+  async function resolveCaseId(caseNo) {
+    if (!caseNo) {
+      return ''
+    }
+    const items = listOf(
+      await request(withQuery('/api/grc/legal/cases', { keyword: caseNo, size: 200 }))
+    )
+    return items.find(item => item.caseNo === caseNo)?.id || ''
   }
 
   return {
@@ -203,19 +228,28 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     scanReminders: async (days = 30) =>
       await request('/api/grc/reminders/scan', { method: 'POST', body: { withinDays: days } }),
 
-    /* ---------- 法务与诉讼（契约待发布，按 REST 约定先行） ---------- */
+    /* ---------- 法务与诉讼（路径对齐 ecosystem/contracts/openapi/grc.yaml 与 GrcLegalController） ---------- */
     legalCases: async (params = {}) =>
       toLegalCases(await request(withQuery('/api/grc/legal/cases', params))),
 
+    // 详情返回 { legalCase, stages, fees, recoveries }，由 toLegalCase 解包
     legalCase: async id => toLegalCase(await request(`/api/grc/legal/cases/${id}`)),
 
-    advanceLegalCase: async (id, body = {}) =>
-      toLegalCase(
-        await request(`/api/grc/legal/cases/${id}/advance`, {
-          method: 'POST',
-          body: toAdvanceCaseRequest(body)
-        })
-      ),
+    advanceLegalCase: async (id, body = {}) => {
+      // 后端契约：普通推进 POST /cases/{id}/stages；结案单独 POST /cases/{id}/close（需 grc:legal:close）
+      const payload = toCaseStageRequest(body)
+      if (payload.stage === 'CLOSED') {
+        return toLegalCase(
+          await request(`/api/grc/legal/cases/${id}/close`, {
+            method: 'POST',
+            body: toCloseCaseRequest(body)
+          })
+        )
+      }
+      return toLegalCase(
+        await request(`/api/grc/legal/cases/${id}/stages`, { method: 'POST', body: payload })
+      )
+    },
 
     lawyers: async (params = {}) =>
       toLawyers(await request(withQuery('/api/grc/legal/lawyers', params))),
@@ -242,63 +276,144 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
         [await request('/api/grc/legal/risks', { method: 'POST', body: toLegalRiskRequest(body) })]
       )[0],
 
-    legalFees: async (params = {}) =>
-      toLegalFees(await request(withQuery('/api/grc/legal/fees', params))),
+    // 后端契约无扁平费用接口：GET /legal/cases 取案件后逐个 GET /cases/{id}/fees 聚合
+    legalFees: async (params = {}) => {
+      const { caseId, ...rest } = params
+      const cases = caseId
+        ? [{ id: caseId, caseNo: '' }]
+        : listOf(
+            await request(withQuery('/api/grc/legal/cases', { ...rest, size: rest.size || 200 }))
+          )
+      const groups = await Promise.all(
+        cases.map(async item => {
+          const fees = listOf(await request(`/api/grc/legal/cases/${item.id}/fees`))
+          return fees.map(fee => ({ ...fee, caseNo: fee.caseNo || item.caseNo }))
+        })
+      )
+      return toLegalFees(groups.flat())
+    },
 
-    createLegalFee: async body =>
-      toLegalFees(
-        { items: [await request('/api/grc/legal/fees', { method: 'POST', body: toLegalFeeRequest(body) })] }
-      ).items[0],
+    // 后端契约：POST /cases/{caseId}/fees，用 body.caseNo 解析案件 id
+    createLegalFee: async body => {
+      const caseId = body.caseId || (await resolveCaseId(body.caseNo))
+      if (!caseId) {
+        throw new Error('未找到案件编号')
+      }
+      return toLegalFee(
+        await request(`/api/grc/legal/cases/${caseId}/fees`, {
+          method: 'POST',
+          body: toLegalFeeRequest(body)
+        })
+      )
+    },
 
-    /* ---------- 内控与审计（契约待发布，按 REST 约定先行） ---------- */
+    /* ---------- 内控与审计（路径对齐 ecosystem/contracts/openapi/grc.yaml 与 GrcAuditController） ---------- */
     auditRisks: async (params = {}) =>
       toAuditRisks(await request(withQuery('/api/grc/audit/risk-matrix', params))),
 
+    // 后端契约：GET /audit/processes 返回流程与 controlPoints[]，摊平为控制点列表
     auditControls: async (params = {}) =>
-      toAuditControls(await request(withQuery('/api/grc/audit/controls', params))),
+      toAuditControls(await request(withQuery('/api/grc/audit/processes', params))),
 
     auditPlans: async (params = {}) =>
       toAuditPlans(await request(withQuery('/api/grc/audit/plans', params))),
 
-    auditPlan: async id => toAuditPlan(await request(`/api/grc/audit/plans/${id}`)),
+    // 后端契约无 GET /plans/{id}：列表按 id 查找，再 GET /projects?planId= 填项目
+    auditPlan: async id => {
+      const plans = listOf(await request('/api/grc/audit/plans'))
+      const plan = plans.find(item => item.id === id || item.planNo === id)
+      if (!plan) {
+        return null
+      }
+      const projects = listOf(
+        await request(withQuery('/api/grc/audit/projects', { planId: plan.id }))
+      )
+      return toAuditPlan({ ...plan, projects })
+    },
 
-    advanceAuditPlan: async (id, body = {}) =>
-      toAuditPlan(
-        await request(`/api/grc/audit/plans/${id}/advance`, {
-          method: 'POST',
-          body: toAuditAdvanceRequest(body)
+    advanceAuditPlan: async (id, body = {}) => {
+      // 后端契约无 /plans/{id}/advance：批准→POST /plans/{id}/approve；
+      // 执行→启动首个 PLANNED 项目；结项→对未关闭项目逐个 POST /projects/{id}/close
+      const target = toAuditPlanStatus(body.status)
+      if (target === 'APPROVED') {
+        await request(`/api/grc/audit/plans/${id}/approve`, { method: 'POST' })
+      } else if (target === 'IN_PROGRESS') {
+        const projects = listOf(await request(withQuery('/api/grc/audit/projects', { planId: id })))
+        const planned = projects.find(item => item.status === 'PLANNED')
+        if (planned) {
+          await request(`/api/grc/audit/projects/${planned.id}/start`, { method: 'POST' })
+        }
+      } else if (target === 'COMPLETED' || target === 'CLOSED') {
+        const projects = listOf(await request(withQuery('/api/grc/audit/projects', { planId: id })))
+        for (const project of projects.filter(item => item.status !== 'CLOSED')) {
+          await request(`/api/grc/audit/projects/${project.id}/close`, { method: 'POST' })
+        }
+      }
+      const plans = listOf(await request('/api/grc/audit/plans'))
+      return toAuditPlan(plans.find(item => item.id === id || item.planNo === id) || null)
+    },
+
+    // 后端契约无扁平底稿接口：逐个审计项目聚合 GET /projects/{id}/workpapers
+    workpapers: async (params = {}) => {
+      const { projectId, planId } = params
+      const projects = projectId
+        ? [{ id: projectId }]
+        : listOf(await request(withQuery('/api/grc/audit/projects', { planId })))
+      const groups = await Promise.all(
+        projects.map(async project => {
+          const rows = listOf(await request(`/api/grc/audit/projects/${project.id}/workpapers`))
+          return rows.map(row => ({
+            ...row,
+            projectId: row.projectId || project.id,
+            planNo: row.planNo || project.planNo
+          }))
         })
-      ),
-
-    workpapers: async (params = {}) =>
-      toWorkpapers(await request(withQuery('/api/grc/audit/workpapers', params))),
+      )
+      return toWorkpapers(groups.flat())
+    },
 
     auditIssues: async (params = {}) =>
-      toAuditIssues(await request(withQuery('/api/grc/audit/issues', params))),
+      toAuditIssues(await request(withQuery('/api/grc/audit/findings', params))),
 
-    rectifyAuditIssue: async (id, body = {}) =>
-      toAuditIssues(
-        {
-          items: [
-            await request(`/api/grc/audit/issues/${id}/rectify`, {
-              method: 'POST',
-              body: toIssueRectifyRequest(body)
-            })
-          ]
-        }
-      ).items[0],
+    rectifyAuditIssue: async (id, body = {}) => {
+      // 后端契约：登记整改 POST /findings/{id}/rectifications，再 POST /rectifications/{newId}/submit 提交证据
+      const created = await request(`/api/grc/audit/findings/${id}/rectifications`, {
+        method: 'POST',
+        body: toRectificationRequest(body)
+      })
+      await request(`/api/grc/audit/rectifications/${created.id}/submit`, {
+        method: 'POST',
+        body: toRectificationSubmitRequest(body)
+      })
+      const findings = listOf(await request('/api/grc/audit/findings'))
+      return toAuditIssue(findings.find(item => item.id === id) || { id })
+    },
 
     whistleCases: async (params = {}) =>
-      toWhistleCases(await request(withQuery('/api/grc/audit/whistleblowing', params))),
+      toWhistleCases(await request(withQuery('/api/grc/audit/reports', params))),
 
-    advanceWhistleCase: async (id, body = {}) =>
-      toWhistleCases(
-        [
-          await request(`/api/grc/audit/whistleblowing/${id}/advance`, {
-            method: 'POST',
-            body: toWhistleAdvanceRequest(body)
-          })
-        ]
-      )[0]
+    advanceWhistleCase: async (id, body = {}) => {
+      // 后端契约只有 RECEIVED/INVESTIGATING/CLOSED：发起调查→POST /reports/{id}/investigate；
+      // 结案→GET /investigations 找该举报未结案调查后 POST /investigations/{id}/close
+      if (body.status === 'INVESTIGATING') {
+        await request(`/api/grc/audit/reports/${id}/investigate`, {
+          method: 'POST',
+          body: toInvestigationRequest(body)
+        })
+      } else {
+        // 后端 investigations 仅支持 status 过滤，按 reportId 在前端筛选未结案调查
+        const investigations = listOf(await request('/api/grc/audit/investigations'))
+        const open = investigations.find(item => item.reportId === id && item.status !== 'CLOSED')
+        if (!open) {
+          throw new Error('未找到该举报的未结案调查，无法结案')
+        }
+        await request(`/api/grc/audit/investigations/${open.id}/close`, {
+          method: 'POST',
+          body: { conclusion: body.findings || body.conclusion || '' }
+        })
+      }
+      const reports = listOf(await request('/api/grc/audit/reports'))
+      return toWhistleCase(reports.find(item => item.id === id) || { id })
+    }
   }
 }

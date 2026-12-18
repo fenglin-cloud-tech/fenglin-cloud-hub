@@ -19,7 +19,8 @@ const filters = reactive({ keyword: '', status: 'ALL' })
 const selectedId = ref('')
 const advancing = ref(false)
 
-const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_WRITE]))
+// 后端契约：计划批准与项目启动/结项需 grc:audit:execute
+const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_EXECUTE]))
 
 const filtered = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()

@@ -31,7 +31,7 @@ export const FIN_PERMISSIONS = {
   TREASURY_EXECUTE: 'fin:treasury:execute',
   CONSOLIDATION_READ: 'fin:consolidation:read',
   CONSOLIDATION_WRITE: 'fin:consolidation:write',
-  CONSOLIDATION_APPROVE: 'fin:consolidation:approve'
+  CONSOLIDATION_APPROVE: 'fin:consolidation:run'
 }
 
 export const ACCOUNT_CATEGORIES = [
@@ -164,7 +164,7 @@ export const PERSONAS = [
       'fin:treasury:execute',
       'fin:consolidation:read',
       'fin:consolidation:write',
-      'fin:consolidation:approve'
+      'fin:consolidation:run'
     ],
     note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证，也不能审批本人编制的预算版本或本人提交的出差申请'
   },
@@ -212,7 +212,7 @@ export const PERSONAS = [
       'fin:travel:approve',
       'fin:treasury:read',
       'fin:consolidation:read',
-      'fin:consolidation:approve'
+      'fin:consolidation:run'
     ],
     note: '审核待审核凭证、审批预算版本与出差申请、审批抵消分录，可查看往来、资金与合并报表，不可制单或办理资金执行'
   },

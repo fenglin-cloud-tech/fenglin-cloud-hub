@@ -25,7 +25,11 @@ const detail = reactive({ id: '', record: null, loading: false, error: '' })
 const advancing = ref(false)
 
 const writeNote = computed(() =>
-  missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.LEGAL_WRITE])
+  // 后端契约：阶段推进需 grc:legal:write，结案需 grc:legal:close
+  missingPermissionNotes(props.permissionSet, [
+    GRC_PERMISSIONS.LEGAL_WRITE,
+    GRC_PERMISSIONS.LEGAL_CLOSE
+  ])
 )
 
 const filtered = computed(() => {

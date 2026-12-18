@@ -4,7 +4,8 @@
 export const CONSOLIDATION_PERMISSIONS = {
   READ: 'fin:consolidation:read',
   WRITE: 'fin:consolidation:write',
-  APPROVE: 'fin:consolidation:approve'
+  // 契约权限点为 fin:consolidation:run（执行合并批次），覆盖抵消分录过账与合并运行
+  APPROVE: 'fin:consolidation:run'
 }
 
 export const CONSOLIDATION_PERMISSION_LABELS = {
@@ -44,9 +45,13 @@ export const INTERCOMPANY_STATUS_MAP = INTERCOMPANY_STATUSES.reduce((acc, item) 
 }, {})
 
 export const INTERCOMPANY_TYPES = [
+  // 契约内部交易类型：GOODS/SERVICE/ASSET/FUND/LOAN（SALE/PURCHASE 为历史视图枚举，保留兼容）
+  { value: 'GOODS', label: '内部购销' },
   { value: 'SALE', label: '内部购销' },
+  { value: 'PURCHASE', label: '内部采购' },
   { value: 'SERVICE', label: '内部服务' },
   { value: 'LOAN', label: '内部借贷' },
+  { value: 'FUND', label: '内部资金往来' },
   { value: 'ASSET', label: '内部资产转让' }
 ]
 

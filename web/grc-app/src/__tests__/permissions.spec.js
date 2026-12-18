@@ -20,8 +20,10 @@ const FULL = [
   GRC_PERMISSIONS.CONTRACT_ARCHIVE,
   GRC_PERMISSIONS.LEGAL_READ,
   GRC_PERMISSIONS.LEGAL_WRITE,
+  GRC_PERMISSIONS.LEGAL_CLOSE,
   GRC_PERMISSIONS.AUDIT_READ,
-  GRC_PERMISSIONS.AUDIT_WRITE
+  GRC_PERMISSIONS.AUDIT_WRITE,
+  GRC_PERMISSIONS.AUDIT_EXECUTE
 ]
 
 describe('合同权限与动作可用性', () => {
@@ -109,14 +111,33 @@ describe('合同权限与动作可用性', () => {
     const readonly = legalCaseActionState({ stage: 'EVIDENCE' }, { can: () => false })
     expect(readonly.advance.visible).toBe(false)
     expect(readonly.advance.reason).toContain('grc:legal:write')
+
+    // 结案阶段（下一阶段 CLOSED）需 grc:legal:close，仅有写权限时按钮隐藏
+    const closingWrite = legalCaseActionState({ stage: 'ENFORCEMENT' }, { can })
+    expect(closingWrite.nextStage).toBe('CLOSED')
+    expect(closingWrite.advance.visible).toBe(false)
+    expect(closingWrite.advance.reason).toContain('grc:legal:close')
+
+    const closing = legalCaseActionState(
+      { stage: 'ENFORCEMENT' },
+      { can: permission => permission === GRC_PERMISSIONS.LEGAL_CLOSE }
+    )
+    expect(closing.advance.allowed).toBe(true)
   })
 
   it('审计计划与举报调查按流程推进，关闭后禁用', () => {
-    const can = permission => permission === GRC_PERMISSIONS.AUDIT_WRITE
+    const can = permission => permission === GRC_PERMISSIONS.AUDIT_EXECUTE
     const plan = auditPlanActionState({ status: 'APPROVED' }, { can })
     expect(plan.advance.allowed).toBe(true)
     expect(plan.nextStatus).toBe('IN_PROGRESS')
     expect(auditPlanActionState({ status: 'CLOSED' }, { can }).advance.allowed).toBe(false)
+
+    const writeOnly = auditPlanActionState(
+      { status: 'APPROVED' },
+      { can: permission => permission === GRC_PERMISSIONS.AUDIT_WRITE }
+    )
+    expect(writeOnly.advance.visible).toBe(false)
+    expect(writeOnly.advance.reason).toContain('grc:audit:execute')
 
     const whistle = whistleActionState({ status: 'RECEIVED' }, { can })
     expect(whistle.advance.allowed).toBe(true)
@@ -124,7 +145,7 @@ describe('合同权限与动作可用性', () => {
   })
 
   it('审计问题关闭后整改动作禁用并给出原因', () => {
-    const can = permission => permission === GRC_PERMISSIONS.AUDIT_WRITE
+    const can = permission => permission === GRC_PERMISSIONS.AUDIT_EXECUTE
     expect(auditIssueActionState({ status: 'RECTIFYING' }, { can }).rectify.allowed).toBe(true)
     const closed = auditIssueActionState({ status: 'CLOSED' }, { can })
     expect(closed.rectify.allowed).toBe(false)

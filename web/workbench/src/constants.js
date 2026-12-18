@@ -147,15 +147,15 @@ const APP_MANIFEST_OVERRIDES = {
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
-  // 法务与诉讼、内控与审计复用合同微应用，按页签深链
-  'fl-ctr-legal': {
+  // 法务与诉讼、内控与审计复用合同微应用，按页签深链（appId 与后端 wb_app 清单一致）
+  'fl-grc-legal': {
     name: '丰麟云合同·法务与诉讼',
     description: '诉讼仲裁案件与阶段推进、外聘律师与律所、法律咨询、知识产权、法律风险与法律费用',
     entryPath: '/apps/grc?tab=legal',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
-  'fl-ctr-audit': {
+  'fl-grc-audit': {
     name: '丰麟云合同·内控与审计',
     description: '风险矩阵、内控流程与关键控制点、审计计划与项目、审计底稿、问题整改与举报调查',
     entryPath: '/apps/grc?tab=audit',
@@ -288,8 +288,9 @@ export const MOM_EXECUTION_APP_ID = 'fl-mom-execution'
 export const MOM_QUALITY_APP_ID = 'fl-mom-quality'
 export const MOM_EQUIPMENT_APP_ID = 'fl-mom-equipment'
 
-export const GRC_LEGAL_APP_ID = 'fl-ctr-legal'
-export const GRC_AUDIT_APP_ID = 'fl-ctr-audit'
+// appId 与合同域 wb_app 清单（domains/workbench V24__grc_legal_audit_apps.sql）保持一致
+export const GRC_LEGAL_APP_ID = 'fl-grc-legal'
+export const GRC_AUDIT_APP_ID = 'fl-grc-audit'
 
 const GRC_LEGAL_ENTRY = {
   appId: GRC_LEGAL_APP_ID,
@@ -570,7 +571,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、法务与诉讼、内控与审计、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-ctr-legal', 'fl-ctr-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {

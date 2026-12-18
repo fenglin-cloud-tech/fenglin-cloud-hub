@@ -77,7 +77,8 @@ export const TREASURY_INSTRUCTION_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
   { value: 'PENDING', label: '待执行', tone: 'warn' },
   { value: 'EXECUTED', label: '已执行', tone: 'ok' },
-  { value: 'FAILED', label: '执行失败', tone: 'danger' }
+  { value: 'FAILED', label: '执行失败', tone: 'danger' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
 ]
 
 export const TREASURY_INSTRUCTION_STATUS_MAP = TREASURY_INSTRUCTION_STATUSES.reduce((acc, item) => {

@@ -9,8 +9,12 @@ export const GRC_PERMISSIONS = {
   CONTRACT_ARCHIVE: 'grc:contract:archive',
   LEGAL_READ: 'grc:legal:read',
   LEGAL_WRITE: 'grc:legal:write',
+  // 后端契约：案件结案接口 /legal/cases/{id}/close 需 grc:legal:close
+  LEGAL_CLOSE: 'grc:legal:close',
   AUDIT_READ: 'grc:audit:read',
-  AUDIT_WRITE: 'grc:audit:write'
+  AUDIT_WRITE: 'grc:audit:write',
+  // 后端契约：计划批准、项目启动/结项、底稿提交/复核、问题提出、整改验证、调查发起/结案需 grc:audit:execute
+  AUDIT_EXECUTE: 'grc:audit:execute'
 }
 
 export const PERMISSION_LABELS = {
@@ -21,8 +25,10 @@ export const PERMISSION_LABELS = {
   [GRC_PERMISSIONS.CONTRACT_ARCHIVE]: '合同归档',
   [GRC_PERMISSIONS.LEGAL_READ]: '法务与诉讼读取',
   [GRC_PERMISSIONS.LEGAL_WRITE]: '法务事项办理',
+  [GRC_PERMISSIONS.LEGAL_CLOSE]: '案件结案',
   [GRC_PERMISSIONS.AUDIT_READ]: '内控与审计读取',
-  [GRC_PERMISSIONS.AUDIT_WRITE]: '内控与审计办理'
+  [GRC_PERMISSIONS.AUDIT_WRITE]: '内控与审计办理',
+  [GRC_PERMISSIONS.AUDIT_EXECUTE]: '审计执行（批准/启动/结项/复核/验证/调查）'
 }
 
 export const NAV_GROUPS = [
@@ -83,7 +89,11 @@ export const LEGAL_CASE_STAGES = [
   { value: 'FIRST_HEARING', label: '一审开庭', tone: 'warn' },
   { value: 'JUDGMENT', label: '判决裁决', tone: 'danger' },
   { value: 'ENFORCEMENT', label: '执行阶段', tone: 'warn' },
-  { value: 'CLOSED', label: '已结案', tone: 'ok' }
+  { value: 'CLOSED', label: '已结案', tone: 'ok' },
+  // 后端契约阶段枚举（grc.yaml LegalCaseStage：FILED/TRIAL/JUDGMENT/ENFORCEMENT/CLOSED），
+  // 视图沿用更细的阶段，保留这两项仅用于后端回传值的标签兜底
+  { value: 'FILED', label: '已立案', tone: 'info' },
+  { value: 'TRIAL', label: '审理中', tone: 'warn' }
 ]
 
 export const LEGAL_CASE_STAGE_MAP = LEGAL_CASE_STAGES.reduce((result, item) => {
@@ -91,7 +101,28 @@ export const LEGAL_CASE_STAGE_MAP = LEGAL_CASE_STAGES.reduce((result, item) => {
   return result
 }, {})
 
-export const LEGAL_CASE_STAGE_FLOW = LEGAL_CASE_STAGES.map(item => item.value)
+// 视图阶段推进链路（不含后端专属阶段，避免"下一阶段"落到 FILED/TRIAL）
+export const LEGAL_CASE_STAGE_FLOW = [
+  'INTAKE',
+  'EVIDENCE',
+  'FIRST_HEARING',
+  'JUDGMENT',
+  'ENFORCEMENT',
+  'CLOSED'
+]
+
+// 视图阶段 → 后端契约阶段（EVIDENCE/FIRST_HEARING 均归入 TRIAL）
+export const LEGAL_CASE_STAGE_BACKEND = {
+  INTAKE: 'FILED',
+  EVIDENCE: 'TRIAL',
+  FIRST_HEARING: 'TRIAL',
+  JUDGMENT: 'JUDGMENT',
+  ENFORCEMENT: 'ENFORCEMENT',
+  CLOSED: 'CLOSED'
+}
+
+// 后端契约阶段 → 视图阶段（保证"下一阶段"仍按后端只允许向前推进的约束生成）
+export const LEGAL_CASE_STAGE_VIEW = { FILED: 'INTAKE', TRIAL: 'FIRST_HEARING' }
 
 export const LEGAL_CASE_TYPES = [
   { value: 'CONTRACT', label: '合同纠纷' },
@@ -99,7 +130,11 @@ export const LEGAL_CASE_TYPES = [
   { value: 'IP', label: '知识产权' },
   { value: 'TORT', label: '侵权责任' },
   { value: 'ADMIN', label: '行政争议' },
-  { value: 'ARBITRATION', label: '商事仲裁' }
+  { value: 'ARBITRATION', label: '商事仲裁' },
+  // 后端契约案件类型枚举（grc.yaml LegalCaseType：LITIGATION/ARBITRATION/ENFORCEMENT/LABOR/OTHER）
+  { value: 'LITIGATION', label: '诉讼' },
+  { value: 'ENFORCEMENT', label: '强制执行' },
+  { value: 'OTHER', label: '其他' }
 ]
 
 export const LEGAL_CASE_TYPE_LABELS = LEGAL_CASE_TYPES.reduce((result, item) => {
@@ -110,7 +145,9 @@ export const LEGAL_CASE_TYPE_LABELS = LEGAL_CASE_TYPES.reduce((result, item) => 
 export const LAWYER_STATUSES = [
   { value: 'ACTIVE', label: '合作中', tone: 'ok' },
   { value: 'REVIEW', label: '待复核', tone: 'warn' },
-  { value: 'SUSPENDED', label: '暂停合作', tone: 'gray' }
+  { value: 'SUSPENDED', label: '暂停合作', tone: 'gray' },
+  // 后端契约律师状态枚举为 ACTIVE/DISABLED
+  { value: 'DISABLED', label: '已停用', tone: 'gray' }
 ]
 
 export const LAWYER_STATUS_MAP = LAWYER_STATUSES.reduce((result, item) => {
@@ -145,7 +182,9 @@ export const IP_TYPES = [
   { value: 'PATENT', label: '专利' },
   { value: 'TRADEMARK', label: '商标' },
   { value: 'COPYRIGHT', label: '著作权' },
-  { value: 'SOFTWARE', label: '软件著作权' }
+  { value: 'SOFTWARE', label: '软件著作权' },
+  // 后端契约知识产权类型枚举为 TRADEMARK/PATENT/SOFTWARE_COPYRIGHT
+  { value: 'SOFTWARE_COPYRIGHT', label: '软件著作权' }
 ]
 
 export const IP_TYPE_LABELS = IP_TYPES.reduce((result, item) => {
@@ -158,7 +197,12 @@ export const IP_STATUSES = [
   { value: 'PENDING', label: '审查中', tone: 'warn' },
   { value: 'GRANTED', label: '已授权', tone: 'ok' },
   { value: 'EXPIRED', label: '已失效', tone: 'danger' },
-  { value: 'ABANDONED', label: '已放弃', tone: 'gray' }
+  { value: 'ABANDONED', label: '已放弃', tone: 'gray' },
+  // 后端契约知识产权状态枚举为 APPLYING/REGISTERED/EXPIRING/EXPIRED/INVALID
+  { value: 'APPLYING', label: '申请中', tone: 'warn' },
+  { value: 'REGISTERED', label: '已登记', tone: 'ok' },
+  { value: 'EXPIRING', label: '即将到期', tone: 'warn' },
+  { value: 'INVALID', label: '已无效', tone: 'danger' }
 ]
 
 export const IP_STATUS_MAP = IP_STATUSES.reduce((result, item) => {
@@ -182,7 +226,9 @@ export const LEGAL_RISK_STATUSES = [
   { value: 'OPEN', label: '待处置', tone: 'danger' },
   { value: 'MONITORING', label: '监控中', tone: 'warn' },
   { value: 'MITIGATED', label: '已缓释', tone: 'ok' },
-  { value: 'CLOSED', label: '已关闭', tone: 'gray' }
+  { value: 'CLOSED', label: '已关闭', tone: 'gray' },
+  // 后端契约风险状态枚举为 OPEN/MITIGATING/CLOSED
+  { value: 'MITIGATING', label: '缓释中', tone: 'warn' }
 ]
 
 export const LEGAL_RISK_STATUS_MAP = LEGAL_RISK_STATUSES.reduce((result, item) => {
@@ -196,7 +242,13 @@ export const LEGAL_FEE_TYPES = [
   { value: 'ARBITRATION', label: '仲裁费' },
   { value: 'NOTARY', label: '公证费' },
   { value: 'IP', label: '知识产权费用' },
-  { value: 'OTHER', label: '其他' }
+  { value: 'OTHER', label: '其他' },
+  // 后端契约费用类型枚举（grc.yaml LegalFeeRequest.feeType：AGENCY/SUCCESS/CONSULTING/COURT/PRESERVATION/OTHER）
+  { value: 'AGENCY', label: '代理费' },
+  { value: 'SUCCESS', label: '风险代理费' },
+  { value: 'CONSULTING', label: '咨询费' },
+  { value: 'COURT', label: '诉讼费（法院）' },
+  { value: 'PRESERVATION', label: '保全费' }
 ]
 
 export const LEGAL_FEE_TYPE_LABELS = LEGAL_FEE_TYPES.reduce((result, item) => {
@@ -208,7 +260,9 @@ export const LEGAL_FEE_STATUSES = [
   { value: 'PLANNED', label: '待审批', tone: 'warn' },
   { value: 'APPROVED', label: '已批准', tone: 'info' },
   { value: 'PAID', label: '已支付', tone: 'ok' },
-  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' },
+  // 后端契约费用状态枚举为 PENDING/PAID
+  { value: 'PENDING', label: '待支付', tone: 'warn' }
 ]
 
 export const LEGAL_FEE_STATUS_MAP = LEGAL_FEE_STATUSES.reduce((result, item) => {
@@ -221,8 +275,13 @@ export const AUDIT_PLAN_STATUSES = [
   { value: 'APPROVED', label: '已批准', tone: 'info' },
   { value: 'IN_PROGRESS', label: '执行中', tone: 'warn' },
   { value: 'REVIEW', label: '复核中', tone: 'copper' },
-  { value: 'CLOSED', label: '已关闭', tone: 'ok' }
+  { value: 'CLOSED', label: '已关闭', tone: 'ok' },
+  // 后端契约计划状态枚举为 DRAFT/APPROVED/IN_PROGRESS/COMPLETED
+  { value: 'COMPLETED', label: '已完成', tone: 'ok' }
 ]
+
+// 前端历史状态 → 后端契约计划状态（REVIEW 在后端不存在，归入 IN_PROGRESS）
+export const AUDIT_PLAN_STATUS_BACKEND = { REVIEW: 'IN_PROGRESS', CLOSED: 'COMPLETED' }
 
 export const AUDIT_PLAN_STATUS_MAP = AUDIT_PLAN_STATUSES.reduce((result, item) => {
   result[item.value] = item
@@ -258,7 +317,9 @@ export const AUDIT_ISSUE_STATUSES = [
   { value: 'RECTIFYING', label: '整改中', tone: 'warn' },
   { value: 'PENDING_VERIFY', label: '待验证', tone: 'info' },
   { value: 'CLOSED', label: '已关闭', tone: 'ok' },
-  { value: 'OVERDUE', label: '已逾期', tone: 'danger' }
+  { value: 'OVERDUE', label: '已逾期', tone: 'danger' },
+  // 后端契约问题状态枚举为 OPEN/RECTIFYING/VERIFIED/CLOSED
+  { value: 'VERIFIED', label: '已验证', tone: 'ok' }
 ]
 
 export const AUDIT_ISSUE_STATUS_MAP = AUDIT_ISSUE_STATUSES.reduce((result, item) => {
@@ -465,8 +526,10 @@ export const PERSONAS = [
       GRC_PERMISSIONS.CONTRACT_ARCHIVE,
       GRC_PERMISSIONS.LEGAL_READ,
       GRC_PERMISSIONS.LEGAL_WRITE,
+      GRC_PERMISSIONS.LEGAL_CLOSE,
       GRC_PERMISSIONS.AUDIT_READ,
-      GRC_PERMISSIONS.AUDIT_WRITE
+      GRC_PERMISSIONS.AUDIT_WRITE,
+      GRC_PERMISSIONS.AUDIT_EXECUTE
     ]
   },
   {
@@ -485,6 +548,7 @@ export const PERSONAS = [
       GRC_PERMISSIONS.CONTRACT_SIGN,
       GRC_PERMISSIONS.LEGAL_READ,
       GRC_PERMISSIONS.LEGAL_WRITE,
+      GRC_PERMISSIONS.LEGAL_CLOSE,
       GRC_PERMISSIONS.AUDIT_READ
     ]
   },
@@ -492,7 +556,7 @@ export const PERSONAS = [
     key: 'auditor',
     label: '内控审计',
     description: '风险矩阵、控制点、审计项目、底稿、整改与举报调查办理',
-    permissions: [GRC_PERMISSIONS.AUDIT_READ, GRC_PERMISSIONS.AUDIT_WRITE]
+    permissions: [GRC_PERMISSIONS.AUDIT_READ, GRC_PERMISSIONS.AUDIT_WRITE, GRC_PERMISSIONS.AUDIT_EXECUTE]
   },
   {
     key: 'viewer',

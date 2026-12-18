@@ -19,13 +19,15 @@ const filters = reactive({ keyword: '', status: 'ALL', severity: 'ALL' })
 const selectedId = ref('')
 const advancing = ref(false)
 
+// 后端契约只有 RECEIVED/INVESTIGATING/CLOSED：不存在「待审议」流转，INVESTIGATING/REVIEW 均直接结案
 const NEXT_STATUS = {
   RECEIVED: 'INVESTIGATING',
-  INVESTIGATING: 'REVIEW',
+  INVESTIGATING: 'CLOSED',
   REVIEW: 'CLOSED'
 }
 
-const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_WRITE]))
+// 后端契约：调查发起与结案需 grc:audit:execute
+const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_EXECUTE]))
 
 const filtered = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()

@@ -31,14 +31,13 @@ import {
 } from './treasury/backend'
 import { createConsolidationMockTransport } from './consolidation/mock'
 import {
-  toConsolidatedStatements,
-  toConsolidationDisclosure,
   toConsolidationStructure,
-  toEliminationCreate,
+  toDisclosureFromRun,
   toEliminationEntries,
-  toEliminationEntry,
   toIntercompanyTransaction,
-  toIntercompanyTransactions
+  toIntercompanyTransactions,
+  toRunEliminations,
+  toStatementsFromRun
 } from './consolidation/backend'
 import {
   budgetCurrentIds,
@@ -502,6 +501,21 @@ export function createApi({
       page += 1
     }
     return { items: rows.slice(0, maxRows), total }
+  }
+
+  /** 最近一个已完成的合并批次（契约把抵消分录与合并三表挂在批次快照上） */
+  async function latestRun(periodNo) {
+    const page = await request(withQuery('/api/fin/consolidation/runs', {
+      periodNo: periodNo || undefined,
+      status: 'COMPLETED'
+    }))
+    const items = page?.items || []
+    if (!items.length) {
+      throw new Error(periodNo
+        ? `${periodNo} 期间尚未执行合并批次，请先运行合并`
+        : '尚未执行合并批次，请先运行合并')
+    }
+    return request(`/api/fin/consolidation/runs/${items[0].id}`)
   }
 
   return {
@@ -1014,15 +1028,18 @@ export function createApi({
       const paymentViews = toTaxPaymentsFromPage(payments).items
       return toTaxLedgerReport(ledger, voucherIndex(summaryViews, paymentViews))
     },
-    // 商旅与差旅：真实模式按 /api/fin/travel/** 调用，经 travel/backend.js 适配
+    // 商旅与差旅：真实模式按 fin.yaml 契约调用 /api/fin/travel/**，经 travel/backend.js 适配
     travelDashboard: async () => {
-      const [requests, bookings, reconciliations, dashboard] = await Promise.all([
+      const [requests, bookings, statements] = await Promise.all([
         fetchAll('/api/fin/travel/requests', {}, 500),
         fetchAll('/api/fin/travel/bookings', {}, 500),
-        fetchAll('/api/fin/travel/reconciliations', {}, 120),
-        request('/api/fin/travel/dashboard').catch(() => null)
+        request('/api/fin/travel/statements').catch(() => ({ items: [] }))
       ])
-      return toTravelDashboard({ requests, bookings, reconciliations, dashboard })
+      return toTravelDashboard({
+        requests: requests.items,
+        bookings: bookings.items,
+        reconciliations: statements?.items || []
+      })
     },
     travelRequests: async params =>
       toTravelRequests(await request(withQuery('/api/fin/travel/requests', {
@@ -1031,62 +1048,81 @@ export function createApi({
         page: params?.page,
         size: params?.size
       }))),
-    createTravelRequest: async body =>
-      toTravelRequest(await request('/api/fin/travel/requests', {
+    createTravelRequest: async body => {
+      const created = toTravelRequest(await request('/api/fin/travel/requests', {
         method: 'POST',
         body: toTravelRequestCreate(body)
-      })),
+      }))
+      // 契约建单恒为草稿，「保存并提交」需追加提交动作
+      if (body?.submit === true && created.id) {
+        return toTravelRequest(await request(`/api/fin/travel/requests/${created.id}/submit`, {
+          method: 'POST',
+          body: {}
+        }))
+      }
+      return created
+    },
     submitTravelRequest: async id =>
       toTravelRequest(await request(`/api/fin/travel/requests/${id}/submit`, { method: 'POST', body: {} })),
     approveTravelRequest: async (id, body) =>
       toTravelRequest(await request(`/api/fin/travel/requests/${id}/approve`, {
         method: 'POST',
-        body: body || {}
+        body: { comment: body?.comment || null }
       })),
     rejectTravelRequest: async (id, body) =>
       toTravelRequest(await request(`/api/fin/travel/requests/${id}/reject`, {
         method: 'POST',
-        body: body || {}
+        body: { comment: body?.comment || null }
       })),
     travelStandards: async params =>
       toTravelStandards(await request(withQuery('/api/fin/travel/standards', {
-        level: params?.level && params.level !== 'ALL' ? params.level : undefined,
-        cityTier: params?.cityTier && params.cityTier !== 'ALL' ? params.cityTier : undefined
+        grade: params?.level && params.level !== 'ALL' ? params.level : undefined,
+        cityTier: params?.cityTier && params.cityTier !== 'ALL'
+          ? { A: 'T1', B: 'T2', C: 'T3' }[params.cityTier] || params.cityTier
+          : undefined
       }))),
     travelBookings: async params =>
       toTravelBookings(await request(withQuery('/api/fin/travel/bookings', {
-        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
+        bookingType: params?.type && params.type !== 'ALL' ? params.type : undefined,
         status: params?.status && params.status !== 'ALL' ? params.status : undefined
       }))),
+    // 契约改签仅支持调整数量与原因，日期变更需重新预订
     changeTravelBooking: async (id, body) =>
       toTravelBooking(await request(`/api/fin/travel/bookings/${id}/change`, {
         method: 'POST',
-        body: body || {}
+        body: { quantity: body?.quantity || 1, reason: body?.reason || null }
       })),
     cancelTravelBooking: async (id, body) =>
       toTravelBooking(await request(`/api/fin/travel/bookings/${id}/cancel`, {
         method: 'POST',
-        body: body || {}
+        body: { reason: body?.reason || null }
       })),
     travelReconciliations: async params =>
-      toTravelReconciliations(await request(withQuery('/api/fin/travel/reconciliations', {
-        period: params?.period
+      toTravelReconciliations(await request(withQuery('/api/fin/travel/statements', {
+        periodNo: params?.period
       }))),
-    writeBackTravelReconciliation: async (id, body) =>
-      toTravelReconciliation(await request(`/api/fin/travel/reconciliations/${id}/write-back`, {
+    // 契约「确认对账单」即生成待报销单（回写），重复确认幂等
+    writeBackTravelReconciliation: async id =>
+      toTravelReconciliation(await request(`/api/fin/travel/statements/${id}/confirm`, {
         method: 'POST',
-        body: body || {}
+        body: {}
       })),
-    // 资金与银企：真实模式按 /api/fin/treasury/** 调用，经 treasury/backend.js 适配
+    // 资金与银企：真实模式按 fin.yaml 契约调用 /api/fin/treasury/**，经 treasury/backend.js 适配
     treasuryDashboard: async () => {
-      const [accounts, instructions, plans, positions, dashboard] = await Promise.all([
+      const [accounts, instructions, plans, positions, bills] = await Promise.all([
         fetchAll('/api/fin/treasury/accounts', {}, 200),
-        fetchAll('/api/fin/treasury/instructions', {}, 300),
+        fetchAll('/api/fin/treasury/payments', {}, 300),
         fetchAll('/api/fin/treasury/plans', {}, 200),
         request('/api/fin/treasury/positions').catch(() => null),
-        request('/api/fin/treasury/dashboard').catch(() => null)
+        fetchAll('/api/fin/treasury/bills', {}, 200).catch(() => ({ items: [] }))
       ])
-      return toTreasuryDashboard({ accounts, instructions, plans, positions, dashboard })
+      return toTreasuryDashboard({
+        accounts: accounts.items,
+        instructions: instructions.items,
+        plans: plans.items,
+        positions,
+        bills: bills.items
+      })
     },
     treasuryAccounts: async params =>
       toTreasuryAccounts(await request(withQuery('/api/fin/treasury/accounts', {
@@ -1094,82 +1130,105 @@ export function createApi({
       }))),
     treasuryPlans: async params =>
       toTreasuryPlans(await request(withQuery('/api/fin/treasury/plans', {
-        period: params?.period,
+        periodNo: params?.period,
         status: params?.status && params.status !== 'ALL' ? params.status : undefined
       }))),
     submitTreasuryPlan: async id =>
       toTreasuryPlan(await request(`/api/fin/treasury/plans/${id}/submit`, { method: 'POST', body: {} })),
     treasuryInstructions: async params =>
-      toTreasuryInstructions(await request(withQuery('/api/fin/treasury/instructions', {
-        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
+      toTreasuryInstructions(await request(withQuery('/api/fin/treasury/payments', {
+        direction: params?.type && params.type !== 'ALL' ? params.type : undefined,
         status: params?.status && params.status !== 'ALL' ? params.status : undefined
       }))),
-    createTreasuryInstruction: async body =>
-      toTreasuryInstruction(await request('/api/fin/treasury/instructions', {
+    // 契约指令必须绑定银行账户 id：优先按账号匹配，未匹配取首个可用账户
+    createTreasuryInstruction: async body => {
+      const accounts = await fetchAll('/api/fin/treasury/accounts', {}, 200)
+      const digits = String(body?.accountNo || '').replace(/\D/g, '')
+      const account = (accounts.items || []).find(item =>
+        (digits && String(item.accountNo || '').endsWith(digits.slice(-4)))
+        || String(item.accountName || '') === String(body?.accountName || ''))
+        || (accounts.items || []).find(item => item.status === 'ACTIVE')
+        || (accounts.items || [])[0]
+      if (!account) {
+        throw new Error('未找到可用银行账户，无法新建收付款指令')
+      }
+      return toTreasuryInstruction(await request('/api/fin/treasury/payments', {
         method: 'POST',
-        body: toTreasuryInstructionCreate(body)
-      })),
+        body: toTreasuryInstructionCreate({
+          ...body,
+          accountId: account.id,
+          accountNo: account.accountNo,
+          currency: account.currency || body?.currency
+        })
+      }))
+    },
+    // 契约收付款指令为「一次确认执行」，无独立提交态：提交动作以查询代替，执行前状态保持待执行
     submitTreasuryInstruction: async id =>
-      toTreasuryInstruction(await request(`/api/fin/treasury/instructions/${id}/submit`, {
-        method: 'POST',
-        body: {}
-      })),
+      toTreasuryInstruction(await request(`/api/fin/treasury/payments/${id}`)),
     executeTreasuryInstruction: async (id, body) =>
-      toTreasuryInstruction(await request(`/api/fin/treasury/instructions/${id}/execute`, {
+      toTreasuryInstruction(await request(`/api/fin/treasury/payments/${id}/execute`, {
         method: 'POST',
-        body: body || {}
+        body: { method: body?.method || undefined }
       })),
     treasuryPositions: async () =>
       toTreasuryPositions(await request('/api/fin/treasury/positions')),
     treasuryBills: async params =>
       toTreasuryBills(await request(withQuery('/api/fin/treasury/bills', {
-        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
         status: params?.status && params.status !== 'ALL' ? params.status : undefined
       }))),
+    // 契约票据背书走状态变更接口（ENDORSED），被背书人写入备注
     endorseTreasuryBill: async (id, body) =>
-      toTreasuryBill(await request(`/api/fin/treasury/bills/${id}/endorse`, {
-        method: 'POST',
-        body: body || {}
+      toTreasuryBill(await request(`/api/fin/treasury/bills/${id}/status`, {
+        method: 'PUT',
+        body: { status: 'ENDORSED', remark: body?.endorsedTo ? `背书给 ${body.endorsedTo}` : null }
       })),
-    treasurySweep: async () => toTreasurySweep(await request('/api/fin/treasury/sweep')),
-    // 集团合并：真实模式按 /api/fin/consolidation/** 调用，经 consolidation/backend.js 适配
+    // 资金归集：契约以资金池 + 手动上划（POST /pools/{id}/sweep）表达
+    treasurySweep: async () => toTreasurySweep(await request('/api/fin/treasury/pools')),
+    // 集团合并：真实模式按 fin.yaml 契约调用 /api/fin/consolidation/**，经 consolidation/backend.js 适配
     consolidationStructure: async () =>
-      toConsolidationStructure(await request('/api/fin/consolidation/structure')),
+      toConsolidationStructure({
+        entities: (await request('/api/fin/consolidation/entities'))?.items || []
+      }),
     intercompanyTransactions: async params =>
-      toIntercompanyTransactions(await request(withQuery('/api/fin/consolidation/intercompany', {
-        period: params?.period,
-        status: params?.status && params.status !== 'ALL' ? params.status : undefined
-      }))),
-    matchIntercompany: async (id, body) =>
-      toIntercompanyTransaction(await request(`/api/fin/consolidation/intercompany/${id}/match`, {
-        method: 'POST',
-        body: body || {}
-      })),
-    eliminations: async params =>
-      toEliminationEntries(await request(withQuery('/api/fin/consolidation/eliminations', {
-        period: params?.period,
-        status: params?.status && params.status !== 'ALL' ? params.status : undefined
-      }))),
-    createElimination: async body =>
-      toEliminationEntry(await request('/api/fin/consolidation/eliminations', {
-        method: 'POST',
-        body: toEliminationCreate(body)
-      })),
-    postElimination: async (id, body) =>
-      toEliminationEntry(await request(`/api/fin/consolidation/eliminations/${id}/post`, {
-        method: 'POST',
-        body: body || {}
-      })),
-    consolidatedStatements: async params =>
-      toConsolidatedStatements(await request(withQuery('/api/fin/consolidation/statements', {
-        period: params?.period,
-        standard: params?.standard
-      }))),
-    consolidationDisclosure: async params =>
-      toConsolidationDisclosure(await request(withQuery('/api/fin/consolidation/disclosure', {
-        period: params?.period,
-        scope: params?.scope
-      })))
+      toIntercompanyTransactions(await request(withQuery(
+        '/api/fin/consolidation/internal-transactions', {
+          periodNo: params?.period,
+          status: params?.status && params.status !== 'ALL'
+            ? { MATCHED: 'MATCHED', DIFF: 'DIFFERENT', UNMATCHED: 'OPEN' }[params.status] || params.status
+            : undefined
+        }))),
+    // 契约按期间整体对账（POST /internal-transactions/reconcile），无单笔登记接口：
+    // 先按 id 定位交易所属期间，执行期间对账后回读该笔交易最新状态
+    matchIntercompany: async id => {
+      const before = await request('/api/fin/consolidation/internal-transactions')
+      const target = (before?.items || []).find(item => item.id === id) || before?.items?.[0]
+      if (!target) {
+        throw new Error('未找到内部交易，无法对账')
+      }
+      await request(withQuery('/api/fin/consolidation/internal-transactions/reconcile',
+        { periodNo: target.periodNo }), { method: 'POST', body: {} })
+      const after = await request('/api/fin/consolidation/internal-transactions')
+      return toIntercompanyTransaction((after?.items || []).find(item => item.id === id) || target)
+    },
+    // 抵消分录由合并批次生成，契约无独立分录资源：读取最近批次的分录
+    eliminations: async params => {
+      const run = await latestRun(params?.period)
+      return toEliminationEntries({ items: toRunEliminations(run), total: run?.eliminationCount || 0 })
+    },
+    createElimination: async () => {
+      throw new Error('真实模式不支持手工抵消分录，请执行合并批次由系统生成抵消分录')
+    },
+    postElimination: async () => {
+      throw new Error('真实模式抵消分录随合并批次一次性过账，无需单独过账')
+    },
+    consolidatedStatements: async params => {
+      const run = await latestRun(params?.period)
+      return toStatementsFromRun(run, params?.standard)
+    },
+    consolidationDisclosure: async params => {
+      const run = await latestRun(params?.period)
+      return toDisclosureFromRun(run, params?.scope)
+    }
   }
 }
 

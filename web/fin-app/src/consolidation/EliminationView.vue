@@ -35,7 +35,7 @@ let toastTimer = null
 const hasItems = computed(() => list.value.items.length > 0)
 const can = computed(() => permission => {
   if (permission === 'fin:consolidation:write') return props.canWrite
-  if (permission === 'fin:consolidation:approve') return props.canApprove
+  if (permission === 'fin:consolidation:run') return props.canApprove
   return false
 })
 
@@ -181,14 +181,14 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
           草稿 <b>{{ list.summary.draft || 0 }}</b> 笔 · 已过账 <b>{{ list.summary.posted || 0 }}</b> 笔 · 已冲销 <b>{{ list.summary.reversed || 0 }}</b> 笔 · 抵消金额 <b>{{ money(list.summary.amount) }}</b>
         </div>
         <span class="fin-badge" :class="canApprove ? 'tone-ok' : 'tone-warn'">
-          {{ canApprove ? '可过账抵消分录' : '不可过账（缺少 fin:consolidation:approve）' }}
+          {{ canApprove ? '可过账抵消分录' : '不可过账（缺少 fin:consolidation:run）' }}
         </span>
         <button class="fin-btn primary" type="button" :disabled="!canWrite" :title="canWrite ? '' : '缺少 fin:consolidation:write 权限'" @click="openCreate">
           新增抵消分录
         </button>
       </div>
       <p v-if="!canWrite" class="fin-perm-hint">新增抵消分录已禁用：缺少 <code>fin:consolidation:write</code> 权限。</p>
-      <p v-if="!canApprove" class="fin-perm-hint">过账入口已隐藏：缺少 <code>fin:consolidation:approve</code> 权限。</p>
+      <p v-if="!canApprove" class="fin-perm-hint">过账入口已隐藏：缺少 <code>fin:consolidation:run</code> 权限。</p>
     </section>
 
     <section class="fin-card fin-list-card">

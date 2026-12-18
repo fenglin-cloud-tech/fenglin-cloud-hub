@@ -40,7 +40,7 @@ describe('抵消分录编制与过账', () => {
     expect(await screen.findByRole('button', { name: '新增抵消分录' })).toBeDisabled()
     await screen.findByText('EL-2026-12-004')
     expect(screen.queryAllByRole('button', { name: '过账' })).toHaveLength(0)
-    expect(screen.getAllByText('fin:consolidation:approve').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('fin:consolidation:run').length).toBeGreaterThan(0)
   })
 
   it('编制人不可过账本人分录，他人草稿可过账', async () => {

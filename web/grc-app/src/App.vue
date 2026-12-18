@@ -594,8 +594,10 @@ onBeforeUnmount(() => {
         <p class="grc-muted">
           当前账号缺少 <code>grc:read</code>、<code>grc:legal:read</code> 或
           <code>grc:audit:read</code> 权限，无法查看合同、法务与诉讼、内控与审计数据。
-          请联系租户管理员在角色中授予对应读取权限；办理动作还需要
-          <code>grc:legal:write</code> 或 <code>grc:audit:write</code>。
+          请联系租户管理员在角色中授予对应读取权限；编制类动作还需要
+          <code>grc:legal:write</code> 或 <code>grc:audit:write</code>，案件结案需要
+          <code>grc:legal:close</code>，审计批准、启动结项、底稿复核、整改验证与调查结案需要
+          <code>grc:audit:execute</code>。
         </p>
         <button class="grc-btn primary" type="button" style="margin-top: 16px;" @click="refreshAll">
           重新检查权限

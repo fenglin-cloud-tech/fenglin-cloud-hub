@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -148,11 +149,12 @@ class MomEquipmentTpmTest {
                 .andExpect(jsonPath("$.data.scmMaterialId").value("scm_sp_test"))
                 .andExpect(jsonPath("$.data.status").value("ISSUED"));
 
-        // 6. 停机记录：08:00 - 09:30 = 90 分钟
+        // 6. 停机记录：08:00 - 09:30 = 90 分钟（日期相对当前时间，避免跨零点后 OEE 窗口落空）
+        String today = LocalDate.now().toString();
         MvcResult downtime = mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-downtimes")
                                 .contentType("application/json")
                                 .content(MomTestSupport.downtimeBody(equipmentId,
-                                        "2026-12-18T08:00:00Z", "2026-12-18T09:30:00Z")),
+                                        today + "T08:00:00Z", today + "T09:30:00Z")),
                         TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.minutes").value(90.0))
@@ -171,9 +173,9 @@ class MomEquipmentTpmTest {
                         TENANT, USER, "OPERATOR", PERMS))
                 .andExpect(status().isOk());
 
-        // 8. OEE：计划 480，停机 90，可用率 81.25%，质量 90%
+        // 8. OEE：计划 480，停机 90，可用率 81.25%，质量 90%（窗口取当天）
         mockMvc.perform(MomTestSupport.as(get("/api/mom/equipment/oee?equipmentId=" + equipmentId
-                                + "&from=2026-12-18&to=2026-12-18"),
+                                + "&from=" + today + "&to=" + today),
                         TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.plannedMinutes").value(480.0))

@@ -38,7 +38,7 @@ mount('#app', {
     'fin:treasury:execute',
     'fin:consolidation:read',
     'fin:consolidation:write',
-    'fin:consolidation:approve'
+    'fin:consolidation:run'
   ],
   roles: ['FIN_MANAGER'],
   // 默认演示数据；?finMock=0 / VITE_FIN_MOCK=0 显式切换真实接口

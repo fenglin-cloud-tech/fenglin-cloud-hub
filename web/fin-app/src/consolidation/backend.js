@@ -38,6 +38,7 @@ const ENTITY_METHOD = {
   FULL: 'FULL',
   CONSOLIDATION: 'FULL',
   EQUITY: 'EQUITY',
+  NONE: 'COST',
   COST: 'COST'
 }
 
@@ -45,9 +46,12 @@ const INTERCOMPANY_STATUS = {
   MATCHED: 'MATCHED',
   MATCH: 'MATCHED',
   CONFIRMED: 'MATCHED',
+  ELIMINATED: 'MATCHED',
   DIFF: 'DIFF',
+  DIFFERENT: 'DIFF',
   DIFFERENCE: 'DIFF',
   UNMATCHED: 'UNMATCHED',
+  OPEN: 'UNMATCHED',
   PENDING: 'UNMATCHED',
   DRAFT: 'UNMATCHED'
 }
@@ -60,36 +64,50 @@ const ELIMINATION_STATUS = {
 }
 
 export function toConsolidationEntity(item = {}) {
-  const ownership = Number(pick(item, ['ownership', 'holdingRatio', 'shareRatio'], 0))
+  // 契约持股比例为百分数（100 = 100%），视图按 0-1 比例展示
+  const rawOwnership = Number(pick(item, ['ownership', 'ownershipPct', 'holdingRatio', 'shareRatio'], 0))
+  const rawEffective = Number(pick(item, ['effectivePct', 'indirectPct'], rawOwnership))
+  const ownership = rawOwnership > 1 ? rawOwnership / 100 : rawOwnership
+  const effective = rawEffective > 1 ? rawEffective / 100 : rawEffective
   return {
     id: String(pick(item, ['id', 'entityId'], '')),
     name: pick(item, ['name', 'entityName', 'legalName'], ''),
     shortName: pick(item, ['shortName', 'alias', 'abbr'], pick(item, ['name'], '')),
     code: pick(item, ['code', 'entityCode'], ''),
-    parentId: pick(item, ['parentId', 'parentEntityId'], null),
+    // 契约以 parentCode 表达层级，父节点 id 在 toConsolidationStructure 中按 code→id 反查
+    parentId: pick(item, ['parentId', 'parentEntityId', 'parentCode'], null),
     level: Number(pick(item, ['level', 'depth'], 0)) || 0,
-    directHolding: Number(pick(item, ['directHolding', 'directRatio'], ownership)) || ownership,
-    indirectHolding: Number(pick(item, ['indirectHolding', 'indirectRatio'], 0)) || 0,
-    ownership: ownership > 1 ? ownership / 100 : ownership,
+    directHolding: ownership,
+    indirectHolding: effective > ownership ? effective - ownership : 0,
+    ownership,
+    effectiveHolding: effective,
     method: ENTITY_METHOD[upper(pick(item, ['method', 'consolidationMethod'], 'FULL'))] || 'FULL',
     currency: upper(pick(item, ['currency', 'currencyCode'], 'CNY')),
     status: upper(pick(item, ['status'], 'ACTIVE')),
-    minority: Number(pick(item, ['minority', 'minorityRatio'], 0)) || 0,
+    minority: 1 - effective,
     registeredCapital: num(pick(item, ['registeredCapital', 'capital'], 0))
   }
 }
 
 export function toConsolidationStructure(payload = {}) {
   const entities = listOf(payload?.entities || payload).map(toConsolidationEntity)
+  const codeIndex = new Map(entities.map(item => [item.code, item.id]))
+  entities.forEach(item => {
+    item.parentId = item.parentId ? codeIndex.get(item.parentId) || null : null
+    item.level = item.parentId ? 1 : 0
+  })
+  const root = entities.find(item => !item.parentId) || entities[0] || {}
   return {
     asOfDate: pick(payload, ['asOfDate'], ''),
     period: pick(payload, ['period', 'periodNo'], ''),
     group: {
       id: String(pick(payload?.group, ['id'], '')),
-      name: pick(payload?.group, ['name', 'groupName'], ''),
-      code: pick(payload?.group, ['code', 'groupCode'], ''),
-      reportingCurrency: upper(pick(payload?.group, ['reportingCurrency', 'currency'], 'CNY')),
-      consolidationLevel: Number(pick(payload?.group, ['consolidationLevel', 'level'], 0)) || 0,
+      name: pick(payload?.group, ['name', 'groupName'], root.name || '合并范围'),
+      code: pick(payload?.group, ['code', 'groupCode'], root.code || ''),
+      reportingCurrency: upper(pick(payload?.group, ['reportingCurrency', 'currency'],
+        root.currency || 'CNY')),
+      consolidationLevel: Number(pick(payload?.group, ['consolidationLevel', 'level'], 0))
+        || (entities.length > 1 ? 2 : 1),
       auditor: pick(payload?.group, ['auditor', 'auditFirm'], ''),
       period: pick(payload?.group, ['period'], pick(payload, ['period'], ''))
     },
@@ -110,22 +128,23 @@ export function toConsolidationStructure(payload = {}) {
 
 export function toIntercompanyTransaction(item = {}) {
   const amount = num(pick(item, ['amount', 'transactionAmount'], 0))
-  const matchedAmount = num(pick(item, ['matchedAmount', 'confirmedAmount'], 0))
+  const matchedAmount = num(pick(item, ['matchedAmount', 'counterpartyAmount', 'confirmedAmount'], 0))
+  const status = INTERCOMPANY_STATUS[upper(pick(item, ['status'], 'UNMATCHED'))] || 'UNMATCHED'
   return {
     id: String(pick(item, ['id', 'transactionId'], '')),
     no: pick(item, ['no', 'transactionNo', 'code'], ''),
     period: pick(item, ['period', 'periodNo'], ''),
-    seller: pick(item, ['seller', 'sellerName', 'fromEntity'], ''),
-    buyer: pick(item, ['buyer', 'buyerName', 'toEntity'], ''),
+    seller: pick(item, ['seller', 'sellerName', 'fromEntityName', 'fromEntityId'], ''),
+    buyer: pick(item, ['buyer', 'buyerName', 'toEntityName', 'toEntityId'], ''),
     type: upper(pick(item, ['type', 'transactionType'], 'SALE')),
     amount,
     matchedAmount,
     difference: num(pick(item, ['difference', 'diffAmount'], amount - matchedAmount)),
     currency: upper(pick(item, ['currency', 'currencyCode'], 'CNY')),
-    status: INTERCOMPANY_STATUS[upper(pick(item, ['status'], 'UNMATCHED'))] || 'UNMATCHED',
+    status,
     invoiceNo: pick(item, ['invoiceNo', 'invoiceCode'], ''),
-    matchedAt: pick(item, ['matchedAt', 'matchTime'], ''),
-    memo: pick(item, ['memo', 'remark'], '')
+    matchedAt: pick(item, ['matchedAt', 'matchTime', 'updatedAt'], ''),
+    memo: pick(item, ['memo', 'remark', 'description'], '')
   }
 }
 
@@ -248,6 +267,160 @@ export function toConsolidationDisclosure(payload = {}) {
       netProfit: num(pick(payload?.summary, ['netProfit'], 0)),
       assets: num(pick(payload?.summary, ['assets'], 0)),
       segments: Number(pick(payload?.summary, ['segments'], 0))
+    }
+  }
+}
+
+/* ---------- 合并批次（/api/fin/consolidation/runs）出参适配 ---------- */
+/*
+ * 契约没有独立的抵消分录与报表资源：抵消分录与合并三表都挂在合并批次快照上，
+ * 因此抵消视图与报表视图统一读取最近一个 COMPLETED 批次。
+ */
+
+const STATEMENT_KEY = { BS: 'balance-sheet', PL: 'income-statement', CF: 'cash-flow' }
+const STATEMENT_LABEL = { BS: '合并资产负债表', PL: '合并利润表', CF: '合并现金流量表' }
+// 视图口径 CAS/IFRS/管理 ↔ 契约口径 STATUTORY/MANAGEMENT（契约暂只出具法定与管理两口径）
+const CALIBER_BY_STANDARD = {
+  CAS: 'STATUTORY',
+  STATUTORY: 'STATUTORY',
+  IFRS: 'MANAGEMENT',
+  MGMT: 'MANAGEMENT',
+  MANAGEMENT: 'MANAGEMENT'
+}
+
+export function toRunEliminations(run = {}) {
+  const period = run?.periodNo || ''
+  return (run?.eliminations || []).map(item => ({
+    id: String(pick(item, ['id'], '')),
+    no: pick(item, ['sourceRef', 'id'], ''),
+    period,
+    type: upper(pick(item, ['eliminationType'], 'INTERNAL_TRANSACTION')),
+    debitAccount: pick(item, ['debitAccountName', 'debitAccount'], ''),
+    creditAccount: pick(item, ['creditAccountName', 'creditAccount'], ''),
+    amount: num(pick(item, ['amount'], 0)),
+    description: pick(item, ['description'], ''),
+    entity: pick(item, ['lineNo'], ''),
+    // 批次内抵消分录一次性过账
+    status: 'POSTED',
+    auto: true,
+    createdBy: '合并批次',
+    postedAt: pick(run, ['completedAt'], ''),
+    memo: pick(item, ['description'], '')
+  }))
+}
+
+export function toStatementsFromRun(run = {}, standard = 'CAS') {
+  const all = run?.statements || []
+  const calibers = Array.isArray(run?.calibers) && run.calibers.length
+    ? run.calibers
+    : [...new Set(all.map(item => item.caliber))]
+  const target = CALIBER_BY_STANDARD[upper(standard, 'CAS')] || calibers[0]
+  const picked = all.filter(item => item.caliber === target)
+  const source = picked.length ? picked : all
+  const statements = source.map(statement => {
+    const sections = statement.sections || []
+    const rows = []
+    sections.forEach(section => {
+      const lines = section.lines || []
+      rows.push({
+        label: section.sectionName || section.section,
+        amount: num(section.total),
+        elimination: 0,
+        net: num(section.total),
+        level: 1,
+        group: true,
+        total: false
+      })
+      lines.forEach(line => {
+        const amount = num(line.entityAmount)
+        const net = num(line.consolidatedAmount)
+        rows.push({
+          label: line.lineName || line.lineCode,
+          amount,
+          elimination: num(amount - net),
+          net,
+          level: 2,
+          group: false,
+          total: false
+        })
+      })
+    })
+    return {
+      key: STATEMENT_KEY[statement.statement] || String(statement.statement || '').toLowerCase(),
+      label: STATEMENT_LABEL[statement.statement] || statement.statementName || statement.statement,
+      unit: '元',
+      rows,
+      check: {
+        balanced: run?.balanced !== false,
+        difference: num(Number(run?.totalAssets || 0) - Number(run?.totalLiabilitiesAndEquity || 0))
+      }
+    }
+  })
+  return {
+    asOfDate: String(pick(run, ['completedAt'], '')).slice(0, 10),
+    period: run?.periodNo || '',
+    standard: upper(standard, 'CAS'),
+    standards: ['CAS', 'IFRS', 'MGMT'],
+    runNo: run?.runNo || '',
+    statements
+  }
+}
+
+export function toDisclosureFromRun(run = {}, scope = 'CAS') {
+  const total = key => num(pick(run, [key], 0))
+  const items = [
+    {
+      id: 'totalAssets',
+      metric: '资产总计',
+      cas: total('totalAssets'),
+      ifrs: total('totalAssets'),
+      mgmt: total('totalAssets'),
+      note: '契约同源主体报表数汇总'
+    },
+    {
+      id: 'totalLiabilities',
+      metric: '负债合计',
+      cas: total('totalLiabilities'),
+      ifrs: total('totalLiabilities'),
+      mgmt: total('totalLiabilities'),
+      note: '含内部往来抵消'
+    },
+    {
+      id: 'totalEquity',
+      metric: '所有者权益合计',
+      cas: total('totalEquity'),
+      ifrs: total('totalEquity'),
+      mgmt: total('totalEquity'),
+      note: '权益抵消后含少数股东权益'
+    },
+    {
+      id: 'revenue',
+      metric: '营业收入',
+      cas: total('revenue'),
+      ifrs: total('revenue'),
+      mgmt: total('revenue'),
+      note: '内部交易收入已抵消'
+    },
+    {
+      id: 'profit',
+      metric: '净利润',
+      cas: total('profit'),
+      ifrs: total('profit'),
+      mgmt: total('profit'),
+      note: '契约暂未单独出具 IFRS 口径，按管理口径列示'
+    }
+  ]
+  return {
+    period: run?.periodNo || '',
+    scope: upper(scope, 'CAS'),
+    asOfDate: String(pick(run, ['completedAt'], '')).slice(0, 10),
+    items,
+    segments: [],
+    summary: {
+      revenue: total('revenue'),
+      netProfit: total('profit'),
+      assets: total('totalAssets'),
+      segments: 0
     }
   }
 }

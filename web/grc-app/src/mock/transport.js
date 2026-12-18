@@ -12,6 +12,16 @@ const LEGAL_STAGE_LABELS = {
   CLOSED: '已结案'
 }
 
+// 后端契约阶段（FILED/TRIAL）与演示数据阶段（INTAKE/EVIDENCE）互转
+const MOCK_STAGE_OF = { FILED: 'INTAKE', TRIAL: 'EVIDENCE' }
+// 演示数据的项目状态 → 后端契约项目状态（PLANNED/IN_PROGRESS/FIELDWORK/REPORTING/CLOSED）
+const PROJECT_STATUS_BACKEND = {
+  DRAFT: 'PLANNED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  REVIEW: 'REPORTING',
+  CLOSED: 'CLOSED'
+}
+
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function fail(status, code, message) {
@@ -895,6 +905,154 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     return clone(record)
   }
 
+  /* ---------- 真实契约投影：演示数据按后端 /api/grc/** 的结构返回 ---------- */
+
+  const rectifications = []
+  const investigations = []
+
+  // 演示数据中处于调查中的举报补一份未结案调查记录，便于演示「调查结案」
+  state.whistleCases
+    .filter(item => ['INVESTIGATING', 'REVIEW'].includes(item.status))
+    .forEach((item, index) => {
+      investigations.push({
+        id: `iv_seed_${index + 1}`,
+        reportId: item.id,
+        reportNo: item.caseNo,
+        investigationNo: `IV-2026-${String(index + 1).padStart(4, '0')}`,
+        leadInvestigator: item.investigator || '调查组',
+        teamMembers: '',
+        startDate: item.reportedAt,
+        conclusion: '',
+        status: 'ONGOING',
+        statusLabel: '调查中',
+        closedAt: ''
+      })
+    })
+
+  function caseStages(record) {
+    return (record.timeline || []).map((item, index) => ({
+      id: item.id || `st_${index}`,
+      caseId: record.id,
+      stage: item.type,
+      stageLabel: LEGAL_STAGE_LABELS[item.type] || item.type,
+      occurredAt: item.at,
+      operator: item.operator,
+      summary: item.detail
+    }))
+  }
+
+  function caseFees(record) {
+    return state.legalFees.filter(item => item.caseNo === record.caseNo)
+  }
+
+  function projectRecords(plan) {
+    return (plan.projects || []).map((project, index) => ({
+      id: `${plan.id}_p${index + 1}`,
+      projectNo: project.code,
+      planId: plan.id,
+      planNo: plan.planNo,
+      name: project.name,
+      objective: project.scope,
+      riskLevel: 'MEDIUM',
+      startDate: project.startDate,
+      endDate: project.endDate,
+      leadAuditor: project.lead,
+      departmentName: '',
+      status: PROJECT_STATUS_BACKEND[project.status] || project.status,
+      progress: project.progress,
+      workpaperCount: 0,
+      findingCount: 0,
+      openFindingCount: 0
+    }))
+  }
+
+  function allProjectRecords(query = {}) {
+    const plans = query.planId
+      ? state.auditPlans.filter(item => item.id === query.planId)
+      : state.auditPlans
+    return plans.flatMap(plan => projectRecords(plan))
+  }
+
+  function findProject(projectId) {
+    for (const plan of state.auditPlans) {
+      const index = (plan.projects || []).findIndex(
+        (project, position) => `${plan.id}_p${position + 1}` === projectId
+      )
+      if (index >= 0) {
+        return { plan, index, project: plan.projects[index] }
+      }
+    }
+    return null
+  }
+
+  function requireProject(projectId) {
+    const found = findProject(projectId)
+    if (!found) {
+      throw fail(404, 'FL400404', '审计项目不存在')
+    }
+    return found
+  }
+
+  function projectWorkpapers(projectId) {
+    const found = requireProject(projectId)
+    const siblings = (found.plan.projects || []).length || 1
+    return state.workpapers
+      .filter(item => item.planNo === found.plan.planNo)
+      .filter((item, index) => index % siblings === found.index)
+      .map(item => ({
+        id: item.id,
+        projectId,
+        workpaperNo: item.paperNo,
+        title: item.title,
+        procedureDesc: item.procedure,
+        sampleSize: item.evidenceCount,
+        conclusion: item.conclusion,
+        status: item.status,
+        preparedBy: item.preparer,
+        reviewedBy: item.reviewer,
+        submittedAt: item.preparedAt,
+        reviewedAt: ''
+      }))
+  }
+
+  function controlProcesses() {
+    const groups = new Map()
+    state.auditControls.forEach(control => {
+      const name = control.process || '未分类流程'
+      if (!groups.has(name)) {
+        groups.set(name, [])
+      }
+      groups.get(name).push(control)
+    })
+    return [...groups.entries()].map(([name, controls], index) => {
+      const id = `proc_${index + 1}`
+      const controlPoints = controls.map(item => ({
+        id: item.id,
+        processId: id,
+        code: item.controlNo,
+        name: item.name,
+        controlType: item.type,
+        frequency: item.frequency,
+        keyControl: item.keyControl,
+        testMethod: item.objective,
+        ownerName: item.owner,
+        status: item.status
+      }))
+      return {
+        id,
+        code: `PROC-${String(index + 1).padStart(2, '0')}`,
+        name,
+        domain: 'OTHER',
+        ownerName: '',
+        departmentName: '',
+        status: 'ACTIVE',
+        description: controls[0]?.objective || '',
+        keyControlCount: controlPoints.filter(item => item.keyControl).length,
+        controlPoints
+      }
+    })
+  }
+
   async function handle(path, { method = 'GET', body } = {}) {
     const { pathname, query } = splitPath(path)
     const verb = method.toUpperCase()
@@ -1022,7 +1180,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       return listReminders(query.days)
     }
 
-    // ---------- 法务与诉讼 ----------
+    // ---------- 法务与诉讼（历史演示路径；真实模式已对齐后端契约路径） ----------
     if (pathname === '/api/grc/legal/cases' && verb === 'GET') {
       const items = filterList(state.legalCases, query, ['caseNo', 'title', 'counterparty', 'court', 'owner'])
       return { items: clone(items), total: items.length }
@@ -1030,8 +1188,64 @@ export function createMockTransport(seed = createSeed(), options = {}) {
 
     const legalCaseMatch = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)$/)
     if (legalCaseMatch && verb === 'GET') {
+      // 后端契约详情返回 { legalCase, stages, fees, recoveries }
       const record = requireLegalCase(legalCaseMatch[1])
+      return {
+        legalCase: clone(record),
+        stages: clone(caseStages(record)),
+        fees: clone(caseFees(record)),
+        recoveries: []
+      }
+    }
+
+    // 后端契约：阶段推进走 /cases/{id}/stages，结案走 /cases/{id}/close
+    const legalCaseStage = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)\/stages$/)
+    if (legalCaseStage && verb === 'POST') {
+      const record = requireLegalCase(legalCaseStage[1])
+      // 后端 TRIAL 对应演示数据的 EVIDENCE/FIRST_HEARING 两级，按当前阶段取下一个
+      const target =
+        payload.stage === 'TRIAL'
+          ? record.stage === 'INTAKE'
+            ? 'EVIDENCE'
+            : 'FIRST_HEARING'
+          : MOCK_STAGE_OF[payload.stage] || payload.stage
+      return advanceLegalCase(legalCaseStage[1], { stage: target, comment: payload.summary })
+    }
+
+    const legalCaseClose = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)\/close$/)
+    if (legalCaseClose && verb === 'POST') {
+      const record = requireLegalCase(legalCaseClose[1])
+      record.stage = 'CLOSED'
+      record.result = payload.result || record.result || ''
+      record.closedAt = payload.closedAt || nowText()
+      record.updatedAt = nowText()
+      record.timeline = [
+        {
+          id: nextId('lt'),
+          at: record.closedAt,
+          type: 'CLOSED',
+          title: '案件结案',
+          operator: '王敏',
+          detail: payload.summary || '案件结案归档'
+        },
+        ...(record.timeline || [])
+      ]
       return clone(record)
+    }
+
+    // 后端契约：费用只挂在案件下
+    const caseFeesMatch = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)\/fees$/)
+    if (caseFeesMatch && verb === 'GET') {
+      return clone(caseFees(requireLegalCase(caseFeesMatch[1])))
+    }
+    if (caseFeesMatch && verb === 'POST') {
+      const record = requireLegalCase(caseFeesMatch[1])
+      return createLegalFee({
+        ...payload,
+        caseNo: record.caseNo,
+        type: payload.feeType || payload.type,
+        status: payload.status
+      })
     }
 
     const legalCaseAdvance = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)\/advance$/)
@@ -1081,7 +1295,7 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       return createLegalFee(payload)
     }
 
-    // ---------- 内控与审计 ----------
+    // ---------- 内控与审计（历史演示路径；真实模式已对齐后端契约路径） ----------
     if (pathname === '/api/grc/audit/risk-matrix' && verb === 'GET') {
       const items = filterList(state.auditRisks, query, ['code', 'name', 'process', 'department', 'owner'])
       return { items: clone(items), total: items.length }
@@ -1138,6 +1352,238 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     const whistleAdvance = pathname.match(/^\/api\/grc\/audit\/whistleblowing\/([^/]+)\/advance$/)
     if (whistleAdvance && verb === 'POST') {
       return advanceWhistle(whistleAdvance[1], payload)
+    }
+
+    // ---------- 真实契约路径（与 GrcAuditController 一致） ----------
+    if (pathname === '/api/grc/audit/processes' && verb === 'GET') {
+      return controlProcesses()
+    }
+
+    const planApprove = pathname.match(/^\/api\/grc\/audit\/plans\/([^/]+)\/approve$/)
+    if (planApprove && verb === 'POST') {
+      const plan = requireAuditPlan(planApprove[1])
+      plan.status = 'APPROVED'
+      plan.updatedAt = nowText()
+      return clone(plan)
+    }
+
+    if (pathname === '/api/grc/audit/projects' && verb === 'GET') {
+      return allProjectRecords(query)
+    }
+
+    const projectStart = pathname.match(/^\/api\/grc\/audit\/projects\/([^/]+)\/start$/)
+    if (projectStart && verb === 'POST') {
+      const found = requireProject(projectStart[1])
+      if (found.project.status !== 'DRAFT') {
+        throw fail(409, 'FL400409', '仅待启动项目可以启动')
+      }
+      found.project.status = 'IN_PROGRESS'
+      found.plan.status = 'IN_PROGRESS'
+      found.plan.updatedAt = nowText()
+      return clone(projectRecords(found.plan)[found.index])
+    }
+
+    const projectClose = pathname.match(/^\/api\/grc\/audit\/projects\/([^/]+)\/close$/)
+    if (projectClose && verb === 'POST') {
+      const found = requireProject(projectClose[1])
+      found.project.status = 'CLOSED'
+      found.project.progress = 100
+      if ((found.plan.projects || []).every(item => item.status === 'CLOSED')) {
+        found.plan.status = 'COMPLETED'
+        found.plan.progress = 100
+      }
+      found.plan.updatedAt = nowText()
+      return clone(projectRecords(found.plan)[found.index])
+    }
+
+    const projectWorkpaperMatch = pathname.match(/^\/api\/grc\/audit\/projects\/([^/]+)\/workpapers$/)
+    if (projectWorkpaperMatch && verb === 'GET') {
+      return projectWorkpapers(projectWorkpaperMatch[1])
+    }
+    if (projectWorkpaperMatch && verb === 'POST') {
+      const found = requireProject(projectWorkpaperMatch[1])
+      const item = {
+        id: nextId('wp'),
+        paperNo: `WP-${new Date().getFullYear()}-${String(state.workpapers.length + 60).padStart(4, '0')}`,
+        planNo: found.plan.planNo,
+        title: requireText(payload.title, '请填写底稿标题'),
+        procedure: payload.procedureDesc || '',
+        preparer: payload.preparedBy || '当前用户',
+        reviewer: '',
+        preparedAt: today(),
+        status: 'DRAFT',
+        conclusion: payload.conclusion || '',
+        evidenceCount: Number(payload.sampleSize) || 0,
+        index: ''
+      }
+      state.workpapers.unshift(item)
+      return {
+        id: item.id,
+        projectId: projectWorkpaperMatch[1],
+        workpaperNo: item.paperNo,
+        title: item.title,
+        procedureDesc: item.procedure,
+        sampleSize: item.evidenceCount,
+        conclusion: item.conclusion,
+        status: item.status,
+        preparedBy: item.preparer,
+        reviewedBy: '',
+        submittedAt: item.preparedAt,
+        reviewedAt: ''
+      }
+    }
+
+    if (pathname === '/api/grc/audit/findings' && verb === 'GET') {
+      return clone(
+        state.auditIssues.map(item => {
+          const related = rectifications.filter(record => record.findingId === item.id)
+          return {
+            ...item,
+            findingNo: item.issueNo,
+            projectNo: item.linkedPlan,
+            responsibleDept: item.department,
+            responsiblePerson: item.owner,
+            raisedAt: item.foundDate,
+            rectificationCount: related.length,
+            verifiedRectificationCount: related.filter(record => record.status === 'VERIFIED').length
+          }
+        })
+      )
+    }
+
+    const findingRectifications = pathname.match(
+      /^\/api\/grc\/audit\/findings\/([^/]+)\/rectifications$/
+    )
+    if (findingRectifications && verb === 'GET') {
+      return clone(rectifications.filter(item => item.findingId === findingRectifications[1]))
+    }
+    if (findingRectifications && verb === 'POST') {
+      const issue = state.auditIssues.find(item => item.id === findingRectifications[1])
+      if (!issue) {
+        throw fail(404, 'FL400404', '审计问题不存在')
+      }
+      const record = {
+        id: nextId('rc'),
+        findingId: issue.id,
+        action: payload.action || '',
+        ownerName: payload.ownerName || issue.owner,
+        dueDate: payload.dueDate || issue.dueDate,
+        status: 'PENDING',
+        evidence: '',
+        submittedAt: '',
+        verifiedAt: '',
+        verifiedBy: '',
+        remark: payload.remark || ''
+      }
+      rectifications.unshift(record)
+      return clone(record)
+    }
+
+    const rectificationSubmit = pathname.match(
+      /^\/api\/grc\/audit\/rectifications\/([^/]+)\/submit$/
+    )
+    if (rectificationSubmit && verb === 'POST') {
+      const record = rectifications.find(item => item.id === rectificationSubmit[1])
+      if (!record) {
+        throw fail(404, 'FL400404', '整改记录不存在')
+      }
+      record.status = 'SUBMITTED'
+      record.evidence = payload.evidence || ''
+      record.submittedAt = nowText()
+      const issue = state.auditIssues.find(item => item.id === record.findingId)
+      if (issue) {
+        issue.status = 'RECTIFYING'
+        issue.progress = 100
+        if (record.action) {
+          issue.rectification = record.action
+        }
+        issue.updatedAt = nowText()
+      }
+      return clone(record)
+    }
+
+    const rectificationVerify = pathname.match(
+      /^\/api\/grc\/audit\/rectifications\/([^/]+)\/verify$/
+    )
+    if (rectificationVerify && verb === 'POST') {
+      const record = rectifications.find(item => item.id === rectificationVerify[1])
+      if (!record) {
+        throw fail(404, 'FL400404', '整改记录不存在')
+      }
+      const verified = payload.result !== 'REJECT'
+      record.status = verified ? 'VERIFIED' : 'REJECTED'
+      record.verifiedAt = nowText()
+      record.verifiedBy = payload.remark || '内控审计'
+      const issue = state.auditIssues.find(item => item.id === record.findingId)
+      if (issue && verified) {
+        issue.status = 'VERIFIED'
+        issue.updatedAt = nowText()
+      }
+      return clone(record)
+    }
+
+    if (pathname === '/api/grc/audit/reports' && verb === 'GET') {
+      return clone(
+        state.whistleCases.map(item => ({
+          ...item,
+          reportNo: item.caseNo,
+          receivedAt: item.reportedAt,
+          content: item.summary
+        }))
+      )
+    }
+
+    const reportInvestigate = pathname.match(/^\/api\/grc\/audit\/reports\/([^/]+)\/investigate$/)
+    if (reportInvestigate && verb === 'POST') {
+      const record = state.whistleCases.find(item => item.id === reportInvestigate[1])
+      if (!record) {
+        throw fail(404, 'FL400404', '举报案件不存在')
+      }
+      if (record.status !== 'RECEIVED') {
+        throw fail(409, 'FL400409', '只有待受理的举报可以发起调查')
+      }
+      const investigation = {
+        id: nextId('iv'),
+        reportId: record.id,
+        reportNo: record.caseNo,
+        investigationNo: `IV-${new Date().getFullYear()}-${String(investigations.length + 1).padStart(4, '0')}`,
+        leadInvestigator: payload.leadInvestigator || record.investigator || '调查组',
+        teamMembers: payload.teamMembers || '',
+        startDate: payload.startDate || today(),
+        conclusion: '',
+        status: 'ONGOING',
+        statusLabel: '调查中',
+        closedAt: ''
+      }
+      investigations.unshift(investigation)
+      record.status = 'INVESTIGATING'
+      record.investigationNo = investigation.investigationNo
+      record.investigator = investigation.leadInvestigator
+      return clone(investigation)
+    }
+
+    if (pathname === '/api/grc/audit/investigations' && verb === 'GET') {
+      return clone(investigations.filter(item => !query.status || item.status === query.status))
+    }
+
+    const investigationClose = pathname.match(
+      /^\/api\/grc\/audit\/investigations\/([^/]+)\/close$/
+    )
+    if (investigationClose && verb === 'POST') {
+      const record = investigations.find(item => item.id === investigationClose[1])
+      if (!record) {
+        throw fail(404, 'FL400404', '调查不存在')
+      }
+      record.status = 'CLOSED'
+      record.statusLabel = '已结案'
+      record.conclusion = requireText(payload.conclusion, '请填写调查结论')
+      record.closedAt = nowText()
+      const report = state.whistleCases.find(item => item.id === record.reportId)
+      if (report) {
+        report.status = 'CLOSED'
+        report.closedAt = record.closedAt
+      }
+      return clone(record)
     }
 
     throw fail(404, 'FL400404', `mock 未实现该接口：${verb} ${pathname}`)

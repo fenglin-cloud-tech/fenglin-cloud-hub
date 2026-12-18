@@ -53,6 +53,8 @@ const REQUEST_STATUS = {
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
   DECLINED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+  CANCELED: 'CANCELLED',
   CLOSED: 'CLOSED',
   FINISHED: 'CLOSED'
 }
@@ -60,7 +62,7 @@ const REQUEST_STATUS = {
 const BOOKING_STATUS = {
   CREATED: 'BOOKED',
   BOOKED: 'BOOKED',
-  CONFIRMED: 'BOOKED',
+  CONFIRMED: 'CONFIRMED',
   CHANGED: 'CHANGED',
   RESCHEDULED: 'CHANGED',
   CANCELLED: 'CANCELLED',
@@ -69,11 +71,13 @@ const BOOKING_STATUS = {
   COMPLETED: 'USED'
 }
 
+// 后端对账单为「确认即回写」一步式：DRAFT 为待回写（视图按已确认展示，可执行回写），
+// CONFIRMED 为已完成回写（生成待报销单）。
 const RECON_STATUS = {
-  PENDING: 'PENDING',
-  DRAFT: 'PENDING',
-  CONFIRMED: 'CONFIRMED',
-  MATCHED: 'CONFIRMED',
+  DRAFT: 'CONFIRMED',
+  PENDING: 'CONFIRMED',
+  CONFIRMED: 'WRITTEN_BACK',
+  MATCHED: 'WRITTEN_BACK',
   WRITTEN_BACK: 'WRITTEN_BACK',
   WRITTENBACK: 'WRITTEN_BACK',
   CLOSED: 'WRITTEN_BACK'
@@ -90,6 +94,21 @@ const BOOKING_TYPE = {
   TAXI: 'CAR'
 }
 
+// 契约城市档位 T1/T2/T3 ↔ 视图城市类别 A/B/C
+const CITY_TIER_TO_VIEW = { T1: 'A', T2: 'B', T3: 'C', A: 'A', B: 'B', C: 'C' }
+const CITY_TIER_TO_CONTRACT = { A: 'T1', B: 'T2', C: 'T3', T1: 'T1', T2: 'T2', T3: 'T3' }
+
+// 契约只接受核算维度编码，视图展示部门名称，这里做最小映射（未知部门置空避免 422）
+const DEPARTMENT_CODES = {
+  集团总部: 'dept_demo_hq',
+  研发中心: 'dept_demo_rd',
+  人力资源部: 'dept_demo_hr',
+  财务部: 'dept_demo_fin'
+}
+const DEPARTMENT_NAMES = Object.fromEntries(
+  Object.entries(DEPARTMENT_CODES).map(([name, code]) => [code, name])
+)
+
 export function toTravelRequest(item = {}) {
   const startDate = pick(item, ['startDate', 'departDate', 'beginDate'], '')
   const endDate = pick(item, ['endDate', 'returnDate', 'finishDate'], startDate)
@@ -97,21 +116,22 @@ export function toTravelRequest(item = {}) {
     id: String(pick(item, ['id', 'requestId'], '')),
     no: pick(item, ['no', 'requestNo', 'code', 'billNo'], ''),
     applicant: pick(item, ['applicant', 'applicantName', 'employeeName', 'createdByName'], ''),
-    department: pick(item, ['department', 'departmentName', 'deptName'], ''),
+    department: DEPARTMENT_NAMES[pick(item, ['department', 'departmentName', 'deptName'], '')]
+      || pick(item, ['departmentName', 'deptName', 'department'], ''),
     origin: pick(item, ['origin', 'fromCity', 'departCity'], ''),
-    destination: pick(item, ['destination', 'toCity', 'arriveCity'], ''),
+    destination: pick(item, ['destination', 'toCity', 'arriveCity', 'destinationCity'], ''),
     purpose: pick(item, ['purpose', 'reason', 'subject'], ''),
     startDate,
     endDate,
     days: Number(pick(item, ['days', 'travelDays'], 0)) || daysBetween(startDate, endDate),
     budget: num(pick(item, ['budget', 'estimatedAmount', 'amount'], 0)),
-    level: upper(pick(item, ['level', 'levelCode', 'employeeLevel'], 'P6')),
+    level: upper(pick(item, ['level', 'levelCode', 'grade', 'employeeLevel'], 'P6')),
     status: REQUEST_STATUS[upper(pick(item, ['status'], 'DRAFT'))] || 'DRAFT',
     overStandard: pick(item, ['overStandard', 'exceedStandard'], false) === true,
     submittedAt: pick(item, ['submittedAt', 'submitTime', 'createdAt'], ''),
-    approvedBy: pick(item, ['approvedBy', 'approverName', 'approver'], ''),
+    approvedBy: pick(item, ['approvedBy', 'approvedByName', 'approverName', 'approver'], ''),
     approvedAt: pick(item, ['approvedAt', 'approveTime'], ''),
-    comment: pick(item, ['comment', 'approveComment', 'remark'], ''),
+    comment: pick(item, ['comment', 'approveComment', 'rejectReason', 'remark'], ''),
     tripNo: pick(item, ['tripNo', 'tripCode'], '')
   }
 }
@@ -133,29 +153,30 @@ export function toTravelRequests(payload) {
 
 export function toTravelRequestCreate(body = {}) {
   return {
-    applicant: body.applicant,
-    department: body.department || null,
-    origin: body.origin || null,
-    destination: body.destination,
+    // 契约字段：applicantName/destinationCity/cityTier/grade/estimatedAmount；出发城市未在契约中定义
+    applicantName: body.applicant || null,
+    department: DEPARTMENT_CODES[body.department] || null,
+    destinationCity: body.destination,
+    cityTier: CITY_TIER_TO_CONTRACT[upper(body.cityTier, 'B')] || 'T2',
     purpose: body.purpose || null,
     startDate: body.startDate,
     endDate: body.endDate,
-    budget: num(body.budget),
-    level: body.level || null,
-    submit: body.submit === true,
-    overStandard: body.overStandard === true
+    estimatedAmount: num(body.budget),
+    grade: body.level || null
   }
 }
 
 export function toTravelStandard(item = {}) {
   return {
     id: String(pick(item, ['id', 'standardId'], '')),
-    level: upper(pick(item, ['level', 'levelCode'], 'P6')),
-    cityTier: upper(pick(item, ['cityTier', 'cityLevel', 'tier'], 'C')),
+    level: upper(pick(item, ['level', 'levelCode', 'grade'], 'P6')),
+    cityTier: CITY_TIER_TO_VIEW[upper(pick(item, ['cityTier', 'cityLevel', 'tier'], 'T3'))] || 'C',
+    season: upper(pick(item, ['season'], 'NORMAL')),
     hotelLimit: num(pick(item, ['hotelLimit', 'hotelStandard'], 0)),
     mealAllowance: num(pick(item, ['mealAllowance', 'mealStandard'], 0)),
-    localTransport: num(pick(item, ['localTransport', 'transportLimit', 'localStandard'], 0)),
-    flightClass: upper(pick(item, ['flightClass', 'cabinClass'], 'ECONOMY')),
+    localTransport: num(pick(item, ['localTransport', 'transportLimit', 'localTransportLimit',
+      'localStandard'], 0)),
+    flightClass: upper(pick(item, ['flightClass', 'transportClass', 'cabinClass'], 'ECONOMY')),
     effectiveFrom: pick(item, ['effectiveFrom', 'startDate'], '')
   }
 }
@@ -166,11 +187,17 @@ export function toTravelStandards(payload) {
     items: rows.map(toTravelStandard),
     total: Number(payload?.total) || rows.length,
     updatedAt: pick(payload, ['updatedAt', 'versionDate'], ''),
-    version: pick(payload, ['version', 'name'], '差旅费用标准')
+    version: pick(payload, ['version', 'name'], '差旅费用标准'),
+    grades: Array.isArray(payload?.grades) ? payload.grades : [],
+    cityTiers: Array.isArray(payload?.cityTiers)
+      ? payload.cityTiers.map(item => CITY_TIER_TO_VIEW[item] || item)
+      : [],
+    seasons: Array.isArray(payload?.seasons) ? payload.seasons : []
   }
 }
 
 export function toTravelBooking(item = {}) {
+  const status = BOOKING_STATUS[upper(pick(item, ['status'], 'BOOKED'))] || 'BOOKED'
   return {
     id: String(pick(item, ['id', 'bookingId'], '')),
     no: pick(item, ['no', 'bookingNo', 'code'], ''),
@@ -179,14 +206,19 @@ export function toTravelBooking(item = {}) {
     requestNo: pick(item, ['requestNo', 'travelRequestNo', 'applyNo'], ''),
     supplier: pick(item, ['supplier', 'supplierName', 'vendor'], ''),
     title: pick(item, ['title', 'description', 'productName'], ''),
-    route: pick(item, ['route', 'routeCode'], ''),
-    departDate: pick(item, ['departDate', 'startDate', 'departTime'], ''),
+    route: pick(item, ['route', 'routeCode', 'city'], ''),
+    departDate: pick(item, ['departDate', 'startDate', 'departTime', 'bookedAt'], ''),
     returnDate: pick(item, ['returnDate', 'endDate', 'returnTime'], ''),
     amount: num(pick(item, ['amount', 'totalAmount', 'price'], 0)),
-    status: BOOKING_STATUS[upper(pick(item, ['status'], 'BOOKED'))] || 'BOOKED',
-    policy: upper(pick(item, ['policy', 'policyStatus', 'standardStatus'], 'WITHIN')) === 'OVER' ? 'OVER' : 'WITHIN',
+    status,
+    // 契约「已确认」表示已对账锁定，视图按已对账处理并禁止改签/取消
+    canChange: status !== 'CONFIRMED',
+    policy: pick(item, ['agreementPrice'], false) === true ? 'WITHIN'
+      : upper(pick(item, ['policy', 'policyStatus', 'standardStatus'], 'WITHIN')) === 'OVER'
+        ? 'OVER' : 'WITHIN',
     changedFrom: pick(item, ['changedFrom', 'originalSchedule'], ''),
     changeFee: num(pick(item, ['changeFee', 'fee'], 0)),
+    changeCount: Number(pick(item, ['changeCount'], 0)) || 0,
     reason: pick(item, ['reason', 'changeReason', 'cancelReason'], ''),
     invoiceNo: pick(item, ['invoiceNo', 'invoiceCode'], '')
   }
@@ -207,6 +239,8 @@ export function toTravelBookings(payload) {
 }
 
 export function toTravelReconciliation(item = {}) {
+  const totalAmount = num(pick(item, ['totalAmount', 'amount'], 0))
+  const reconciled = num(pick(item, ['reconciledAmount'], totalAmount))
   return {
     id: String(pick(item, ['id', 'reconciliationId', 'statementId'], '')),
     no: pick(item, ['no', 'statementNo', 'code'], ''),
@@ -214,12 +248,14 @@ export function toTravelReconciliation(item = {}) {
     channel: pick(item, ['channel', 'supplier', 'platform'], '商旅平台'),
     requestCount: Number(pick(item, ['requestCount', 'tripCount'], 0)),
     bookingCount: Number(pick(item, ['bookingCount', 'orderCount'], 0)),
-    totalAmount: num(pick(item, ['totalAmount', 'amount'], 0)),
+    totalAmount,
     invoiceCount: Number(pick(item, ['invoiceCount'], 0)),
-    difference: num(pick(item, ['difference', 'diffAmount'], 0)),
-    status: RECON_STATUS[upper(pick(item, ['status'], 'PENDING'))] || 'PENDING',
+    pendingClaimCount: Number(pick(item, ['pendingClaimCount'], 0)),
+    difference: num(pick(item, ['difference', 'diffAmount'], totalAmount - reconciled)),
+    status: RECON_STATUS[upper(pick(item, ['status'], 'DRAFT'))] || 'CONFIRMED',
     expenseReportNo: pick(item, ['expenseReportNo', 'expenseNo', 'reportNo'], ''),
     confirmedAt: pick(item, ['confirmedAt', 'confirmTime'], ''),
+    confirmedBy: pick(item, ['confirmedByName', 'confirmedBy'], ''),
     writtenBackAt: pick(item, ['writtenBackAt', 'writeBackTime'], '')
   }
 }

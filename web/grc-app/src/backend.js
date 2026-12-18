@@ -6,6 +6,7 @@ import {
   AUDIT_CONTROL_STATUS_MAP,
   AUDIT_ISSUE_SEVERITY_MAP,
   AUDIT_ISSUE_STATUS_MAP,
+  AUDIT_PLAN_STATUS_BACKEND,
   AUDIT_PLAN_STATUS_MAP,
   AUDIT_WORKPAPER_STATUS_MAP,
   CLAUSE_RISK_MAP,
@@ -16,7 +17,9 @@ import {
   IP_STATUS_MAP,
   IP_TYPE_LABELS,
   LAWYER_STATUS_MAP,
+  LEGAL_CASE_STAGE_BACKEND,
   LEGAL_CASE_STAGE_MAP,
+  LEGAL_CASE_STAGE_VIEW,
   LEGAL_CASE_TYPE_LABELS,
   LEGAL_FEE_STATUS_MAP,
   LEGAL_FEE_TYPE_LABELS,
@@ -534,78 +537,196 @@ export function toActionRequest(action, body = {}) {
 
 /* ---------- 法务与诉讼适配 ---------- */
 /*
- * 后端契约 ecosystem/contracts/openapi/grc.yaml 当前仅覆盖合同全生命周期；
- * 法务与诉讼、内控与审计按 /api/grc/legal/**、/api/grc/audit/** 的 REST 约定先行实现，
- * 字段差异集中在以下适配函数，契约定稿后仅需收敛本段映射。
+ * 后端契约 ecosystem/contracts/openapi/grc.yaml 与 domains/grc 的 GrcLegalAuditDtos 已发布；
+ * 路径见 api.js，字段/枚举差异集中在以下适配函数，视图模型字段名保持不变。
  */
 
 const LEGAL_ROLE_LABELS = { PLAINTIFF: '原告', DEFENDANT: '被告', THIRD: '第三人' }
+// 后端契约咨询分类枚举为 CONTRACT/LABOR/COMPLIANCE/IP/OTHER，视图沿用中文分类
 const CONSULTATION_CATEGORY_LABELS = {
+  CONTRACT: '合同审查',
+  LABOR: '劳动用工',
+  COMPLIANCE: '合规审查',
+  IP: '知识产权',
+  OTHER: '其他',
   合同审查: '合同审查',
   数据合规: '数据合规',
   劳动用工: '劳动用工',
   知识产权: '知识产权',
   合规审查: '合规审查'
 }
+const CONSULTATION_CATEGORY_CODES = {
+  合同审查: 'CONTRACT',
+  数据合规: 'COMPLIANCE',
+  劳动用工: 'LABOR',
+  知识产权: 'IP',
+  合规审查: 'COMPLIANCE'
+}
 const WHISTLE_CATEGORY_LABELS = {
   FRAUD: '舞弊',
   BRIBE: '商业贿赂',
+  BRIBERY: '商业贿赂',
   CONFLICT: '利益冲突',
+  CONFLICT_OF_INTEREST: '利益冲突',
+  SAFETY: '安全环保',
   MISCONDUCT: '违规违纪',
   OTHER: '其他'
 }
 const AUDIT_SOURCE_LABELS = { AUDIT: '审计发现', SELF_ASSESSMENT: '内控自评', WHISTLE: '举报线索' }
 const AUDIT_CONTROL_TYPE_LABELS = { PREVENTIVE: '预防性', DETECTIVE: '检查性' }
 const AUDIT_PLAN_TYPE_LABELS = { ANNUAL: '年度计划', SPECIAL: '专项审计', FOLLOW_UP: '后续审计' }
+// 后端契约审计项目状态为 PLANNED/IN_PROGRESS/FIELDWORK/REPORTING/CLOSED
+const AUDIT_PROJECT_STATUS_LABELS = {
+  PLANNED: '待启动',
+  IN_PROGRESS: '执行中',
+  FIELDWORK: '现场审计',
+  REPORTING: '报告阶段',
+  CLOSED: '已结项'
+}
+// 后端契约审计项目无进度字段，按状态折算用于视图进度条
+const AUDIT_PROJECT_PROGRESS = {
+  PLANNED: 0,
+  IN_PROGRESS: 40,
+  FIELDWORK: 60,
+  REPORTING: 80,
+  CLOSED: 100
+}
+// 后端契约审计问题无整改进度字段，按状态折算（OPEN/RECTIFYING/VERIFIED/CLOSED）
+const AUDIT_ISSUE_PROGRESS = {
+  OPEN: 0,
+  OVERDUE: 40,
+  RECTIFYING: 50,
+  PENDING_VERIFY: 80,
+  VERIFIED: 100,
+  CLOSED: 100
+}
+// 后端契约法律风险分类枚举为 CONTRACT/LITIGATION/COMPLIANCE/IP/LABOR/OTHER
+const LEGAL_RISK_CATEGORY_LABELS = {
+  CONTRACT: '合同履约',
+  LITIGATION: '诉讼争议',
+  COMPLIANCE: '合规审查',
+  IP: '知识产权',
+  LABOR: '劳动用工',
+  OTHER: '外部资源'
+}
+const LEGAL_RISK_CATEGORY_CODES = {
+  合同履约: 'CONTRACT',
+  劳动用工: 'LABOR',
+  知识产权: 'IP',
+  数据合规: 'COMPLIANCE',
+  外部资源: 'OTHER',
+  商业合规: 'COMPLIANCE'
+}
+// 后端契约法律风险来源枚举为 CASE/CONTRACT/OTHER
+const LEGAL_RISK_SOURCE_LABELS = { CASE: '案件关联', CONTRACT: '合同关联', OTHER: '人工登记' }
+const LEGAL_RISK_SOURCE_CODES = { 案件关联: 'CASE', 合同关联: 'CONTRACT', 人工登记: 'OTHER' }
+// 后端契约 probability/impact 为 LOW/MEDIUM/HIGH 字符串，视图沿用 1-5 级刻度
+const RISK_SCALE = { LOW: 1, MEDIUM: 3, HIGH: 5 }
+// 后端契约费用类型枚举为 AGENCY/SUCCESS/CONSULTING/COURT/PRESERVATION/OTHER
+const LEGAL_FEE_TYPE_CODES = {
+  LITIGATION: 'COURT',
+  COUNSEL: 'AGENCY',
+  ARBITRATION: 'COURT',
+  NOTARY: 'OTHER',
+  IP: 'OTHER'
+}
+// 后端契约费用状态枚举为 PENDING/PAID
+const LEGAL_FEE_STATUS_CODES = {
+  PLANNED: 'PENDING',
+  APPROVED: 'PENDING',
+  REJECTED: 'PENDING',
+  PAID: 'PAID'
+}
 
 function listOf(payload) {
   return listItems(payload).slice()
+}
+
+function riskLevelOfScale(value) {
+  const scale = Number(value)
+  if (!Number.isFinite(scale)) {
+    return 'MEDIUM'
+  }
+  return scale >= 4 ? 'HIGH' : scale === 3 ? 'MEDIUM' : 'LOW'
+}
+
+// 后端契约案件阶段 FILED/TRIAL 映射为视图阶段，保证"下一阶段"仍受后端只向前推进的约束
+function viewStageOf(stage) {
+  return LEGAL_CASE_STAGE_VIEW[stage] || stage
+}
+
+// 视图阶段 → 后端契约阶段（grc.yaml LegalCaseStage：FILED/TRIAL/JUDGMENT/ENFORCEMENT/CLOSED）
+export function toLegalCaseStage(stage) {
+  return LEGAL_CASE_STAGE_BACKEND[stage] || stage
 }
 
 export function toLegalCase(raw) {
   if (!raw) {
     return null
   }
-  const stage = raw.stage || raw.status || 'INTAKE'
-  const type = raw.type || raw.caseType || 'CONTRACT'
-  const risk = raw.risk || raw.riskLevel || 'MEDIUM'
+  // 后端契约详情为 { legalCase, stages, fees, recoveries }，列表项为 LegalCase 本体
+  const record = raw.legalCase || raw
+  const stage = viewStageOf(record.stage || record.status || 'INTAKE')
+  const type = record.type || record.caseType || 'CONTRACT'
+  const risk = record.risk || record.riskLevel || 'MEDIUM'
+  // 详情的时间线来自 stages（CaseStage：stage/occurredAt/operator/summary）
+  const stages = raw.stages || record.timeline || record.events || []
   return {
-    id: raw.id || raw.caseId || '',
-    caseNo: text(pickFirst(raw.caseNo, raw.code, raw.no)),
-    title: text(pickFirst(raw.title, raw.name, '未命名案件')),
+    id: record.id || record.caseId || '',
+    caseNo: text(pickFirst(record.caseNo, record.code, record.no)),
+    title: text(pickFirst(record.title, record.name, '未命名案件')),
     type,
-    typeLabel: raw.typeLabel || LEGAL_CASE_TYPE_LABELS[type] || type,
-    role: raw.role || raw.caseRole || 'PLAINTIFF',
-    roleLabel: raw.roleLabel || LEGAL_ROLE_LABELS[raw.role || raw.caseRole] || '原告',
-    counterparty: text(pickFirst(raw.counterparty, raw.counterpartyName, raw.opponent, raw.partyName)),
-    court: text(pickFirst(raw.court, raw.courtName, raw.arbitrationCommission)),
-    courtCaseNo: text(pickFirst(raw.courtCaseNo, raw.caseNumber, raw.docketNo)),
-    amount: num(pickFirst(raw.amount, raw.disputeAmount, raw.claimAmount)),
-    owner: text(pickFirst(raw.owner, raw.ownerName, raw.manager)),
-    lawyerId: text(raw.lawyerId),
-    lawyerName: text(pickFirst(raw.lawyerName, raw.agentLawyer)),
+    typeLabel: LEGAL_CASE_TYPE_LABELS[type] || record.typeLabel || type,
+    role: record.role || record.caseRole || 'PLAINTIFF',
+    roleLabel: record.roleLabel || LEGAL_ROLE_LABELS[record.role || record.caseRole] || '原告',
+    counterparty: text(
+      pickFirst(
+        record.counterparty,
+        record.counterpartyName,
+        record.opposingParty,
+        record.opponent,
+        record.partyName
+      )
+    ),
+    court: text(pickFirst(record.court, record.courtName, record.arbitrationCommission)),
+    courtCaseNo: text(pickFirst(record.courtCaseNo, record.caseNumber, record.docketNo)),
+    cause: text(record.cause),
+    amount: num(pickFirst(record.amount, record.disputeAmount, record.claimAmount)),
+    owner: text(pickFirst(record.owner, record.ownerName, record.manager)),
+    lawyerId: text(record.lawyerId),
+    lawyerName: text(pickFirst(record.lawyerName, record.agentLawyer)),
     stage,
-    stageLabel: raw.stageLabel || LEGAL_CASE_STAGE_MAP[stage]?.label || stage,
+    stageLabel: LEGAL_CASE_STAGE_MAP[stage]?.label || record.stageLabel || stage,
     risk,
-    riskLabel: raw.riskLabel || RISK_LEVEL_MAP[risk]?.label || risk,
-    filedDate: text(pickFirst(raw.filedDate, raw.acceptedAt, raw.filingDate)),
-    nextHearingDate: text(pickFirst(raw.nextHearingDate, raw.hearingDate)),
-    summary: text(pickFirst(raw.summary, raw.description, raw.remark)),
-    timeline: (raw.timeline || raw.events || []).map((item, index) => ({
+    riskLabel: record.riskLabel || RISK_LEVEL_MAP[risk]?.label || risk,
+    filedDate: text(pickFirst(record.filedDate, record.acceptedAt, record.filingDate)),
+    nextHearingDate: text(pickFirst(record.nextHearingDate, record.hearingDate)),
+    summary: text(pickFirst(record.summary, record.description, record.remark)),
+    result: text(record.result),
+    closedAt: text(record.closedAt),
+    timeline: stages.map((item, index) => ({
       id: item.id || `lt_${index}`,
       at: text(pickFirst(item.at, item.occurredAt, item.createdAt)),
       type: item.type || item.stage || 'EVENT',
-      title: text(pickFirst(item.title, item.label, item.stageLabel, '案件动态')),
+      title: text(
+        pickFirst(
+          item.title,
+          item.label,
+          item.stageLabel,
+          LEGAL_CASE_STAGE_MAP[viewStageOf(item.stage)]?.label,
+          '案件动态'
+        )
+      ),
       operator: text(pickFirst(item.operator, item.operatorName)),
-      detail: text(pickFirst(item.detail, item.comment, item.remark))
+      detail: text(pickFirst(item.detail, item.summary, item.comment, item.remark))
     })),
-    evidence: (raw.evidence || raw.evidences || []).map((item, index) => ({
+    evidence: (record.evidence || record.evidences || []).map((item, index) => ({
       id: item.id || `ev_${index}`,
       name: text(pickFirst(item.name, item.fileName, '证据材料')),
       type: text(item.type || item.fileType || 'pdf'),
       submittedAt: text(pickFirst(item.submittedAt, item.createdAt))
     })),
-    updatedAt: text(raw.updatedAt)
+    updatedAt: text(record.updatedAt)
   }
 }
 
@@ -624,7 +745,8 @@ export function toLawyer(raw) {
   return {
     id: raw.id || raw.lawyerId || '',
     name: text(pickFirst(raw.name, raw.lawyerName, '承办律师')),
-    firm: text(pickFirst(raw.firm, raw.lawFirm, raw.organization)),
+    firm: text(pickFirst(raw.firm, raw.lawFirm, raw.firmName, raw.organization)),
+    firmId: text(raw.firmId),
     licenseNo: text(pickFirst(raw.licenseNo, raw.practiceNo, raw.licenseCode)),
     specialty,
     phone: text(raw.phone || raw.mobile),
@@ -647,7 +769,7 @@ export function toLawyers(payload) {
 export function toConsultation(raw) {
   const status = raw.status || 'OPEN'
   const priority = raw.priority || 'MEDIUM'
-  const category = text(pickFirst(raw.category, raw.consultType, '合同审查'))
+  const category = text(pickFirst(raw.category, raw.consultType, 'CONTRACT'))
   return {
     id: raw.id || raw.ticketId || '',
     ticketNo: text(pickFirst(raw.ticketNo, raw.code, raw.no)),
@@ -664,7 +786,8 @@ export function toConsultation(raw) {
     answer: text(pickFirst(raw.answer, raw.reply, raw.resolution)),
     createdAt: text(pickFirst(raw.createdAt, raw.submittedAt)),
     dueDate: text(raw.dueDate),
-    answeredAt: text(pickFirst(raw.answeredAt, raw.repliedAt))
+    answeredAt: text(pickFirst(raw.answeredAt, raw.repliedAt)),
+    closedAt: text(raw.closedAt)
   }
 }
 
@@ -684,9 +807,9 @@ export function toIpAsset(raw) {
     typeLabel: raw.typeLabel || IP_TYPE_LABELS[type] || type,
     ownerDept: text(pickFirst(raw.ownerDept, raw.department, raw.ownerDepartment)),
     inventors: text(pickFirst(raw.inventors, raw.inventor, raw.authors)),
-    applicationNo: text(pickFirst(raw.applicationNo, raw.appNo, raw.registrationNo)),
-    applicationDate: text(pickFirst(raw.applicationDate, raw.filedAt)),
-    grantedDate: text(pickFirst(raw.grantedDate, raw.grantedAt)),
+    applicationNo: text(pickFirst(raw.applicationNo, raw.appNo, raw.registrationNo, raw.ipNo)),
+    applicationDate: text(pickFirst(raw.applicationDate, raw.applyDate, raw.filedAt)),
+    grantedDate: text(pickFirst(raw.grantedDate, raw.grantDate, raw.grantedAt)),
     expireDate: text(pickFirst(raw.expireDate, raw.expiryDate)),
     status,
     statusLabel: raw.statusLabel || IP_STATUS_MAP[status]?.label || status,
@@ -702,17 +825,22 @@ export function toIpAssets(payload) {
 }
 
 export function toLegalRisk(raw) {
-  const probability = num(raw.probability || raw.likelihood)
-  const impact = num(raw.impact)
-  const score = num(raw.score || probability * impact)
+  // 后端契约 probability/impact 为 LOW/MEDIUM/HIGH 字符串，视图沿用 1-5 级刻度展示
+  const probability = num(
+    pickFirst(RISK_SCALE[raw.probability], raw.probability, raw.likelihood)
+  )
+  const impact = num(pickFirst(RISK_SCALE[raw.impact], raw.impact))
+  const score = num(pickFirst(raw.score, probability * impact))
   const level = raw.level || raw.riskLevel || (score >= 20 ? 'CRITICAL' : score >= 12 ? 'HIGH' : score >= 6 ? 'MEDIUM' : 'LOW')
   const status = raw.status || 'OPEN'
+  const category = text(pickFirst(raw.category, raw.riskType))
+  const source = text(pickFirst(raw.source, raw.channel))
   return {
     id: raw.id || raw.riskId || '',
     riskNo: text(pickFirst(raw.riskNo, raw.code, raw.no)),
     title: text(pickFirst(raw.title, raw.name, '法律风险')),
-    category: text(pickFirst(raw.category, raw.riskType)),
-    source: text(pickFirst(raw.source, raw.channel)),
+    category: LEGAL_RISK_CATEGORY_LABELS[category] || category,
+    source: LEGAL_RISK_SOURCE_LABELS[source] || source,
     department: text(pickFirst(raw.department, raw.departmentName)),
     probability,
     impact,
@@ -726,7 +854,9 @@ export function toLegalRisk(raw) {
     identifiedDate: text(pickFirst(raw.identifiedDate, raw.identifiedAt, raw.createdAt)),
     dueDate: text(raw.dueDate),
     mitigation: text(pickFirst(raw.mitigation, raw.measure, raw.strategy)),
-    linkedCaseNo: text(pickFirst(raw.linkedCaseNo, raw.caseNo))
+    linkedCaseNo: text(pickFirst(raw.linkedCaseNo, raw.caseNo)),
+    // 后端契约关联案件字段为 relatedCaseId（前端仅有案件编号，无法反查）
+    relatedCaseId: text(raw.relatedCaseId)
   }
 }
 
@@ -735,14 +865,16 @@ export function toLegalRisks(payload) {
 }
 
 export function toLegalFee(raw) {
+  // 后端契约费用字段为 feeType/feeTypeLabel，费用只挂在案件下（caseId）
   const type = raw.type || raw.feeType || 'OTHER'
-  const status = raw.status || 'PLANNED'
+  const status = raw.status || 'PENDING'
   return {
     id: raw.id || raw.feeId || '',
     feeNo: text(pickFirst(raw.feeNo, raw.code, raw.no)),
+    caseId: text(raw.caseId),
     caseNo: text(pickFirst(raw.caseNo, raw.caseCode)),
     type,
-    typeLabel: raw.typeLabel || LEGAL_FEE_TYPE_LABELS[type] || type,
+    typeLabel: LEGAL_FEE_TYPE_LABELS[type] || raw.typeLabel || raw.feeTypeLabel || type,
     payee: text(pickFirst(raw.payee, raw.payeeName, raw.vendor)),
     amount: num(raw.amount),
     currency: raw.currency || 'CNY',
@@ -773,8 +905,9 @@ export function toLegalFees(payload) {
 /* ---------- 内控与审计适配 ---------- */
 
 export function toAuditRisk(raw) {
+  // 后端契约风险矩阵仅有一个 score（likelihood×impact），固有/剩余风险同源展示
   const inherent = num(pickFirst(raw.inherentScore, raw.grossScore, raw.score))
-  const residual = num(pickFirst(raw.residualScore, raw.netScore, raw.residual))
+  const residual = num(pickFirst(raw.residualScore, raw.netScore, raw.residual, raw.score))
   const level = raw.level || raw.riskLevel || (residual >= 20 ? 'CRITICAL' : residual >= 12 ? 'HIGH' : residual >= 6 ? 'MEDIUM' : 'LOW')
   return {
     id: raw.id || raw.code || '',
@@ -798,17 +931,22 @@ export function toAuditRisks(payload) {
   return listOf(payload).map(toAuditRisk)
 }
 
-export function toAuditControl(raw) {
+export function toAuditControl(raw, process) {
   const status = raw.status || 'PENDING'
   const type = raw.type || raw.controlType || 'PREVENTIVE'
   return {
     id: raw.id || raw.controlId || '',
+    // 后端契约为控制点 code，非 controlNo
     controlNo: text(pickFirst(raw.controlNo, raw.code, raw.no)),
+    processId: text(pickFirst(raw.processId, process?.id)),
     name: text(pickFirst(raw.name, raw.title, '关键控制点')),
-    process: text(pickFirst(raw.process, raw.processName)),
-    objective: text(pickFirst(raw.objective, raw.controlObjective, raw.description)),
+    // 摊平自 /audit/processes：流程名取流程 name，控制目标取流程 description 兜底
+    process: text(pickFirst(raw.process, raw.processName, process?.name)),
+    objective: text(
+      pickFirst(raw.objective, raw.controlObjective, raw.description, process?.description)
+    ),
     type,
-    typeLabel: raw.typeLabel || AUDIT_CONTROL_TYPE_LABELS[type] || type,
+    typeLabel: raw.typeLabel || raw.controlTypeLabel || AUDIT_CONTROL_TYPE_LABELS[type] || type,
     frequency: text(pickFirst(raw.frequency, raw.frequencyLabel)),
     owner: text(pickFirst(raw.owner, raw.ownerName, raw.responsible)),
     keyControl: Boolean(pickFirst(raw.keyControl, raw.isKey)),
@@ -820,20 +958,29 @@ export function toAuditControl(raw) {
   }
 }
 
+// 后端契约 /audit/processes 每个流程含 controlPoints[]，摊平为控制点列表
 export function toAuditControls(payload) {
-  return listOf(payload).map(toAuditControl)
+  return listOf(payload).flatMap(process =>
+    (process.controlPoints || []).map(point => toAuditControl(point, process))
+  )
 }
 
 function toAuditProject(item, index = 0) {
-  const status = item.status || 'DRAFT'
+  const status = item.status || 'PLANNED'
   return {
+    id: text(pickFirst(item.id, item.projectId)),
     code: text(pickFirst(item.code, item.projectNo, item.id, `P_${index}`)),
     name: text(pickFirst(item.name, item.title, '审计项目')),
-    scope: text(item.scope),
-    lead: text(pickFirst(item.lead, item.owner, item.leader)),
+    scope: text(pickFirst(item.scope, item.objective)),
+    lead: text(pickFirst(item.lead, item.leadAuditor, item.owner, item.leader)),
     status,
-    statusLabel: item.statusLabel || AUDIT_PLAN_STATUS_MAP[status]?.label || status,
-    progress: num(item.progress),
+    statusLabel:
+      item.statusLabel ||
+      AUDIT_PROJECT_STATUS_LABELS[status] ||
+      AUDIT_PLAN_STATUS_MAP[status]?.label ||
+      status,
+    // 后端契约项目无进度字段，按状态折算后在视图展示进度条
+    progress: item.progress === undefined ? AUDIT_PROJECT_PROGRESS[status] ?? 0 : num(item.progress),
     startDate: text(item.startDate),
     endDate: text(item.endDate)
   }
@@ -845,23 +992,33 @@ export function toAuditPlan(raw) {
   }
   const status = raw.status || 'DRAFT'
   const type = raw.type || raw.planType || 'ANNUAL'
+  const projects = (raw.projects || raw.items || []).map(toAuditProject)
+  // 后端契约计划字段为 planNo / planYear / projectCount，项目清单需另查 /audit/projects?planId=
+  const progress =
+    raw.progress === undefined
+      ? projects.length
+        ? Math.round(projects.reduce((total, item) => total + item.progress, 0) / projects.length)
+        : 0
+      : num(raw.progress)
   return {
     id: raw.id || raw.planId || '',
     planNo: text(pickFirst(raw.planNo, raw.code, raw.no)),
     name: text(pickFirst(raw.name, raw.title, '审计计划')),
     type,
-    typeLabel: raw.typeLabel || AUDIT_PLAN_TYPE_LABELS[type] || type,
-    year: num(raw.year),
+    typeLabel: raw.typeLabel || raw.planTypeLabel || AUDIT_PLAN_TYPE_LABELS[type] || type,
+    year: num(pickFirst(raw.year, raw.planYear)),
     scope: text(raw.scope),
-    lead: text(pickFirst(raw.lead, raw.owner, raw.leader)),
+    lead: text(pickFirst(raw.lead, raw.ownerName, raw.owner, raw.leader)),
     team: Array.isArray(raw.team) ? raw.team : String(raw.team || '').split(/[;,，、]/).filter(Boolean),
     startDate: text(raw.startDate),
     endDate: text(raw.endDate),
     status,
     statusLabel: raw.statusLabel || AUDIT_PLAN_STATUS_MAP[status]?.label || status,
-    progress: num(raw.progress),
+    progress,
     findings: num(raw.findings),
-    projects: (raw.projects || raw.items || []).map(toAuditProject)
+    projectCount: num(pickFirst(raw.projectCount, projects.length)),
+    approvedAt: text(raw.approvedAt),
+    projects
   }
 }
 
@@ -873,18 +1030,23 @@ export function toWorkpaper(raw) {
   const status = raw.status || 'DRAFT'
   return {
     id: raw.id || raw.paperId || '',
-    paperNo: text(pickFirst(raw.paperNo, raw.code, raw.no)),
+    // 后端契约为底稿 workpaperNo，且底稿只挂在项目下（projectId）
+    paperNo: text(pickFirst(raw.paperNo, raw.workpaperNo, raw.code, raw.no)),
+    projectId: text(raw.projectId),
     planNo: text(pickFirst(raw.planNo, raw.auditNo, raw.planCode)),
     title: text(pickFirst(raw.title, raw.name, '审计底稿')),
     procedure: text(pickFirst(raw.procedure, raw.procedureDesc, raw.description)),
-    preparer: text(pickFirst(raw.preparer, raw.preparerName, raw.owner)),
-    reviewer: text(pickFirst(raw.reviewer, raw.reviewerName)),
-    preparedAt: text(pickFirst(raw.preparedAt, raw.createdAt)),
+    preparer: text(pickFirst(raw.preparer, raw.preparedBy, raw.preparerName, raw.owner)),
+    reviewer: text(pickFirst(raw.reviewer, raw.reviewedBy, raw.reviewerName)),
+    preparedAt: text(pickFirst(raw.preparedAt, raw.submittedAt, raw.createdAt)),
     status,
     statusLabel: raw.statusLabel || AUDIT_WORKPAPER_STATUS_MAP[status]?.label || status,
     conclusion: text(pickFirst(raw.conclusion, raw.result, raw.remark)),
-    evidenceCount: num(pickFirst(raw.evidenceCount, raw.attachmentCount)),
-    index: text(pickFirst(raw.index, raw.indexNo, raw.ref))
+    // 后端契约无证据数量字段，以抽样数量兜底
+    evidenceCount: num(pickFirst(raw.evidenceCount, raw.attachmentCount, raw.sampleSize)),
+    sampleSize: num(raw.sampleSize),
+    index: text(pickFirst(raw.index, raw.indexNo, raw.ref)),
+    reviewedAt: text(raw.reviewedAt)
   }
 }
 
@@ -898,22 +1060,24 @@ export function toAuditIssue(raw) {
   const source = raw.source || 'AUDIT'
   return {
     id: raw.id || raw.issueId || '',
-    issueNo: text(pickFirst(raw.issueNo, raw.code, raw.no)),
+    // 后端契约为问题 findingNo，责任部门/责任人为 responsibleDept / responsiblePerson
+    issueNo: text(pickFirst(raw.issueNo, raw.findingNo, raw.code, raw.no)),
     title: text(pickFirst(raw.title, raw.name, '审计问题')),
     source,
     sourceLabel: raw.sourceLabel || AUDIT_SOURCE_LABELS[source] || source,
     severity,
     severityLabel: raw.severityLabel || AUDIT_ISSUE_SEVERITY_MAP[severity]?.label || severity,
-    department: text(pickFirst(raw.department, raw.departmentName)),
-    owner: text(pickFirst(raw.owner, raw.ownerName, raw.responsible)),
-    foundDate: text(pickFirst(raw.foundDate, raw.foundAt)),
+    department: text(pickFirst(raw.department, raw.responsibleDept, raw.departmentName)),
+    owner: text(pickFirst(raw.owner, raw.responsiblePerson, raw.ownerName, raw.responsible)),
+    foundDate: text(pickFirst(raw.foundDate, raw.raisedAt, raw.foundAt)),
     dueDate: text(raw.dueDate),
     status,
     statusLabel: raw.statusLabel || AUDIT_ISSUE_STATUS_MAP[status]?.label || status,
-    progress: num(raw.progress),
+    // 后端契约无整改进度字段，按问题状态折算
+    progress: raw.progress === undefined ? AUDIT_ISSUE_PROGRESS[status] ?? 0 : num(raw.progress),
     rectification: text(pickFirst(raw.rectification, raw.action, raw.measure)),
-    verifier: text(pickFirst(raw.verifier, raw.verifierName)),
-    linkedPlan: text(pickFirst(raw.linkedPlan, raw.planNo)),
+    verifier: text(pickFirst(raw.verifier, raw.verifierName, raw.verifiedBy)),
+    linkedPlan: text(pickFirst(raw.linkedPlan, raw.planNo, raw.projectNo)),
     closedAt: text(raw.closedAt)
   }
 }
@@ -941,7 +1105,8 @@ export function toWhistleCase(raw) {
   const severity = raw.severity || raw.level || 'MEDIUM'
   return {
     id: raw.id || raw.caseId || '',
-    caseNo: text(pickFirst(raw.caseNo, raw.code, raw.no)),
+    // 后端契约举报字段为 reportNo / content / receivedAt / investigationNo
+    caseNo: text(pickFirst(raw.caseNo, raw.reportNo, raw.code, raw.no)),
     channel,
     channelLabel: raw.channelLabel || WHISTLE_CHANNEL_LABELS[channel] || channel,
     category,
@@ -952,7 +1117,7 @@ export function toWhistleCase(raw) {
     reportedAt: text(pickFirst(raw.reportedAt, raw.receivedAt, raw.createdAt)),
     status,
     statusLabel: raw.statusLabel || WHISTLE_STATUS_MAP[status]?.label || status,
-    investigator: text(pickFirst(raw.investigator, raw.investigatorName)),
+    investigator: text(pickFirst(raw.investigator, raw.investigatorName, raw.leadInvestigator)),
     department: text(pickFirst(raw.department, raw.departmentName)),
     summary: text(pickFirst(raw.summary, raw.content, raw.description)),
     findings: text(pickFirst(raw.findings, raw.conclusion, raw.result)),
@@ -966,60 +1131,115 @@ export function toWhistleCases(payload) {
 
 /* ---------- 法务与审计动作入参 ---------- */
 
-export function toAdvanceCaseRequest(body = {}) {
-  return { stage: body.stage || null, comment: body.comment || null, operator: body.operator || null }
+// 案件阶段推进：POST /legal/cases/{caseId}/stages，body {stage, occurredAt, summary}
+export function toCaseStageRequest(body = {}) {
+  return {
+    stage: toLegalCaseStage(body.stage),
+    occurredAt: body.occurredAt || null,
+    summary: body.summary || body.comment || null
+  }
 }
 
+// 案件结案：POST /legal/cases/{caseId}/close，body {result, closedAt, summary}
+export function toCloseCaseRequest(body = {}) {
+  return {
+    result: body.result || null,
+    closedAt: body.closedAt || null,
+    summary: body.summary || body.comment || null
+  }
+}
+
+// 咨询工单：POST /legal/consultations，body {subject, category, priority, requesterId, requesterName, departmentName, question, assigneeId, assigneeName}
 export function toConsultationRequest(body = {}) {
   return {
-    title: text(body.title).trim(),
+    subject: text(body.subject || body.title).trim(),
     question: text(body.question).trim(),
-    department: body.department || null,
-    requester: body.requester || null,
-    category: body.category || '合同审查',
+    category: CONSULTATION_CATEGORY_CODES[body.category] || body.category || 'OTHER',
     priority: body.priority || 'MEDIUM',
-    dueDate: body.dueDate || null
+    requesterId: body.requesterId || null,
+    requesterName: body.requesterName || body.requester || null,
+    departmentName: body.departmentName || body.department || null,
+    assigneeId: body.assigneeId || null,
+    assigneeName: body.assigneeName || body.assignee || null
   }
 }
 
+// 法律风险：POST /legal/risks，probability/impact 为 LOW/MEDIUM/HIGH 字符串
 export function toLegalRiskRequest(body = {}) {
+  const probability = Number(body.probability) || 3
+  const impact = Number(body.impact) || 3
+  const score = probability * impact
   return {
     title: text(body.title).trim(),
-    category: body.category || '合同履约',
-    source: body.source || '人工登记',
-    department: body.department || null,
-    probability: Number(body.probability) || 1,
-    impact: Number(body.impact) || 1,
-    owner: body.owner || null,
+    // 后端契约风险分类枚举 CONTRACT/LITIGATION/COMPLIANCE/IP/LABOR/OTHER
+    category: LEGAL_RISK_CATEGORY_CODES[body.category] || body.category || 'OTHER',
+    level: body.level || (score >= 15 ? 'HIGH' : score >= 6 ? 'MEDIUM' : 'LOW'),
+    // 后端契约 probability/impact 为 LOW/MEDIUM/HIGH 字符串
+    probability: riskLevelOfScale(probability),
+    impact: riskLevelOfScale(impact),
+    status: body.status || 'OPEN',
+    ownerId: body.ownerId || null,
+    ownerName: body.ownerName || body.owner || null,
+    departmentName: body.departmentName || body.department || null,
     dueDate: body.dueDate || null,
     mitigation: body.mitigation || null,
-    linkedCaseNo: body.linkedCaseNo || null
+    // 后端契约风险来源枚举 CASE/CONTRACT/OTHER
+    source: LEGAL_RISK_SOURCE_CODES[body.source] || body.source || 'OTHER',
+    // 后端契约关联案件为 relatedCaseId，前端仅有案件编号，无法反查时留空
+    relatedCaseId: body.relatedCaseId || null
   }
 }
 
+// 费用登记：POST /legal/cases/{caseId}/fees，body {feeType, amount, currency, incurredDate, payee, status, invoiceNo, remark}
 export function toLegalFeeRequest(body = {}) {
+  const type = body.feeType || body.type || 'OTHER'
+  const status = body.status || 'PENDING'
   return {
-    caseNo: body.caseNo || null,
-    type: body.type || 'OTHER',
-    payee: text(body.payee).trim(),
+    // 后端契约费用类型为 AGENCY/SUCCESS/CONSULTING/COURT/PRESERVATION/OTHER，状态为 PENDING/PAID
+    feeType: LEGAL_FEE_TYPE_CODES[type] || type,
     amount: Number(body.amount) || 0,
+    currency: body.currency || 'CNY',
     incurredDate: body.incurredDate || null,
-    applicant: body.applicant || null,
+    payee: text(body.payee).trim(),
+    status: LEGAL_FEE_STATUS_CODES[status] || status,
+    invoiceNo: body.invoiceNo || null,
     remark: body.remark || null
   }
 }
 
-export function toAuditAdvanceRequest(body = {}) {
-  return { status: body.status || null, comment: body.comment || null }
-}
-
-export function toIssueRectifyRequest(body = {}) {
+// 整改登记：POST /audit/findings/{findingId}/rectifications，body {action, ownerName, dueDate, remark}
+export function toRectificationRequest(body = {}) {
+  // 后端契约 required：action 与 dueDate；视图整改对话框只采集进度与措施，期限缺省按 14 天补齐
+  const dueDate = body.dueDate || body.deadline || defaultDueDate()
   return {
-    progress: Number(body.progress) || 0,
-    rectification: body.rectification || null
+    action: text(body.action || body.rectification).trim(),
+    ownerName: body.ownerName || body.owner || null,
+    dueDate,
+    remark: body.remark || null
   }
 }
 
-export function toWhistleAdvanceRequest(body = {}) {
-  return { status: body.status || null, findings: body.findings || null }
+function defaultDueDate() {
+  const date = new Date()
+  date.setDate(date.getDate() + 14)
+  return date.toISOString().slice(0, 10)
+}
+
+// 整改提交：POST /audit/rectifications/{rectificationId}/submit，body {evidence}
+export function toRectificationSubmitRequest(body = {}) {
+  return { evidence: body.evidence || body.rectification || null }
+}
+
+// 发起调查：POST /audit/reports/{reportId}/investigate，body {leadInvestigator, teamMembers, startDate}
+export function toInvestigationRequest(body = {}) {
+  return {
+    leadInvestigator: body.leadInvestigator || body.investigator || null,
+    teamMembers: body.teamMembers || null,
+    startDate: body.startDate || null
+  }
+}
+
+// 审计计划目标状态 → 后端契约状态（后端无 REVIEW，结项用 COMPLETED）
+export function toAuditPlanStatus(status) {
+  return AUDIT_PLAN_STATUS_BACKEND[status] || status
 }

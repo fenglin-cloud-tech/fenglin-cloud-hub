@@ -32,7 +32,7 @@ export function eliminationActionState(entry, { can, userName = '' } = {}) {
     ? allow()
     : hidden('缺少编制权限 fin:consolidation:write')
   const post = !canApprove
-    ? hidden('缺少过账权限 fin:consolidation:approve')
+    ? hidden('缺少过账权限 fin:consolidation:run')
     : entry?.status === 'POSTED'
       ? deny('该抵消分录已过账')
       : entry?.status === 'REVERSED'

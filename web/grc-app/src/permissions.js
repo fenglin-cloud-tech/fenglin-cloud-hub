@@ -267,12 +267,16 @@ export function legalCaseActionState(row, { permissionSet, can } = {}) {
   const has = hasOf(permissionSet, can)
   const stage = row?.stage || 'INTAKE'
   const next = legalCaseNextStage(stage)
+  // 后端契约：推进阶段走 /cases/{id}/stages 需 grc:legal:write；结案走 /cases/{id}/close 需 grc:legal:close
+  const closing = next === 'CLOSED'
   return {
     advance: actionState({
       can: has,
-      permission: GRC_PERMISSIONS.LEGAL_WRITE,
+      permission: closing ? GRC_PERMISSIONS.LEGAL_CLOSE : GRC_PERMISSIONS.LEGAL_WRITE,
       allowed: Boolean(next),
-      missingReason: '缺少法务事项办理权限 grc:legal:write',
+      missingReason: closing
+        ? '缺少案件结案权限 grc:legal:close'
+        : '缺少法务事项办理权限 grc:legal:write',
       denyReason: '案件已结案，不可继续推进阶段'
     }),
     nextStage: next,
@@ -290,10 +294,12 @@ export function legalCreateState({ permissionSet, can, label = '法务事项' } 
   })
 }
 
-const AUDIT_PLAN_FLOW = ['DRAFT', 'APPROVED', 'IN_PROGRESS', 'REVIEW', 'CLOSED']
+// 后端契约计划状态为 DRAFT/APPROVED/IN_PROGRESS/COMPLETED（无 REVIEW）
+const AUDIT_PLAN_FLOW = ['DRAFT', 'APPROVED', 'IN_PROGRESS', 'COMPLETED']
 
 export function auditPlanNextStatus(status) {
-  const index = AUDIT_PLAN_FLOW.indexOf(status)
+  // 前端历史状态 REVIEW 在后端契约中不存在，按 IN_PROGRESS 处理以保留推进能力
+  const index = AUDIT_PLAN_FLOW.indexOf(status === 'REVIEW' ? 'IN_PROGRESS' : status)
   if (index < 0 || index >= AUDIT_PLAN_FLOW.length - 1) {
     return ''
   }
@@ -307,9 +313,10 @@ export function auditPlanActionState(plan, { permissionSet, can } = {}) {
   return {
     advance: actionState({
       can: has,
-      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      // 后端契约：计划批准与项目启动/结项需 grc:audit:execute
+      permission: GRC_PERMISSIONS.AUDIT_EXECUTE,
       allowed: Boolean(next),
-      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      missingReason: '缺少内控审计执行权限 grc:audit:execute',
       denyReason: '审计项目已关闭，不可继续推进'
     }),
     nextStatus: next,
@@ -323,9 +330,10 @@ export function auditIssueActionState(issue, { permissionSet, can } = {}) {
   return {
     rectify: actionState({
       can: has,
-      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      // 后端契约：整改登记为 write，提交与验证需 grc:audit:execute（此处一次动作完成登记+提交）
+      permission: GRC_PERMISSIONS.AUDIT_EXECUTE,
       allowed: !['CLOSED'].includes(status),
-      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      missingReason: '缺少内控审计执行权限 grc:audit:execute',
       denyReason: '问题已关闭，无需继续整改'
     })
   }
@@ -337,9 +345,10 @@ export function whistleActionState(row, { permissionSet, can } = {}) {
   return {
     advance: actionState({
       can: has,
-      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      // 后端契约：调查发起与结案需 grc:audit:execute
+      permission: GRC_PERMISSIONS.AUDIT_EXECUTE,
       allowed: !['CLOSED', 'DISMISSED'].includes(status),
-      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      missingReason: '缺少内控审计执行权限 grc:audit:execute',
       denyReason: '举报调查已结案'
     })
   }

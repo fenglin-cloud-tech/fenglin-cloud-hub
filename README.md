@@ -2088,3 +2088,122 @@ python3 scripts/smoke-test.py
 | P2 | 条码、在制、生产看板为只读聚合；无条码打印、在制明细接口 | 后续补 `POST /barcodes/{id}/print`、在制明细分页 |
 | P2 | 契约无停机原因字典，`UNPLANNED` 统一映射设备故障 | 本次按 `reasonCode` 细分展示，待后端补字典 |
 | P2 | 冒烟脚本重复执行会因费用域/服务域计数断言累积失败 | 需在脚本内清理或每次重启服务/重建库 |
+
+## 15. P2 批次二：财务与合同纵深（2026-12-19）
+
+在 P2 批次一「制造闭环」基线上，合入财务纵深（商旅与差旅、资金与银企、集团合并）与合同纵深（法务与诉讼、内控与审计）五个单元的前后端：后端财务 `c69ea88`、合同 `1fc940d`（代码提交 `d3885c0`），前端 `c36b7d9` / `c1db14c`。合并基线 `4814a60`，五个单元全部走真实接口（`/api/fin/**`、`/api/grc/**`），无 mock 依赖。
+
+### 15.1 五个功能单元
+
+| 单元 | 页签入口 | 权限点 | 核心能力 |
+| --- | --- | --- | --- |
+| 商旅与差旅 | `/apps/fin?tab=travel`：差旅看板 / 出差申请与审批 / 差旅标准对照 / 预订与变更 / 月度对账与回写 | `fin:travel:read\|write` | 出差申请与审批、职级与城市档位标准对照、机票酒店用车预订与改签取消、月度对账单生成与确认回写待报销单 |
+| 资金与银企 | `/apps/fin?tab=treasury`：资金看板 / 银行账户 / 资金计划 / 收付款指令 / 头寸与余额 / 票据管理 / 归集视图 | `fin:treasury:read\|write\|execute` | 银行账户与余额、法人主体资金计划编制与审批、收付款指令与银企直连执行回写流水号、头寸与预测、票据背书、资金池归集 |
+| 集团合并 | `/apps/fin?tab=consolidation`：合并架构与持股 / 内部交易对账 / 抵消分录 / 合并三表 / 多口径披露 | `fin:consolidation:read\|write\|run` | 合并范围与持股比例、内部交易期间对账、合并批次生成抵消分录与合并三表（法定 / 管理双口径）、多口径披露 |
+| 法务与诉讼 | `/apps/grc?tab=legal`：案件管理 / 外聘律师与律所 / 法律咨询工单 / 知识产权台账 / 法律风险台账 / 法律费用 | `grc:legal:read\|write\|close` | 诉讼仲裁案件立案、阶段推进（立案→审理→判决→执行→结案）、律师律所、咨询工单、知识产权、风险台账与案件费用 |
+| 内控与审计 | `/apps/grc?tab=audit`：风险矩阵 / 内控流程与关键控制点 / 审计计划与项目 / 审计底稿 / 问题与整改跟踪 / 举报与调查 | `grc:audit:read\|write\|execute` | 五级风险矩阵、内控流程控制点、审计计划批准与项目启停、底稿编制提交复核、问题登记与整改验证、举报调查结案 |
+
+工作台应用入口沿用 `domains/workbench` `V24__grc_legal_audit_apps.sql`（`fl-grc-legal`、`fl-grc-audit`）与 `V23__fin_travel_treasury_consolidation_apps.sql`（`fl-fin-travel`、`fl-fin-treasury`、`fl-fin-consolidation`），租户 `tnt_demo` 应用清单为 **43 已订阅 + 2 未开通 = 45 项**（批次一为 40/2/42）。
+
+### 15.2 服务与端口
+
+| 组件 | 地址 | 说明 |
+| --- | --- | --- |
+| 财务会计服务 `fl-biz-fin` | `http://localhost:8088`（本机被预览代理占用时 `18088`） | `/api/fin/**`，Flyway `V1~V10` + PG `V103`（差旅/资金/合并 18 张新表 + RLS） |
+| 合同全生命周期服务 `fl-biz-grc` | `http://localhost:8091` | `/api/grc/**`，Flyway `V1~V6` + PG `V101`（法务/审计 15 张新表 + RLS） |
+| 用户端网关 | `http://localhost:8080` | 统一鉴权、租户上下文与审计 |
+| 工作台聚合服务 | `http://localhost:8086` | 应用清单与订阅（43/45） |
+| 财务域微应用 | `http://localhost:5177` | `web/fin-app`，ESM 挂载与独立访问共用 |
+| 合同域微应用 | `http://localhost:5179` | `web/grc-app`，ESM 挂载与独立访问共用 |
+| 统一工作台 | `http://localhost:5173` | 右上角显示「真实接口」 |
+
+本机联调沿用 README 第 3 节约定：8087（HCM）、8088（FIN）被预览代理占用，以 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖启动，冒烟脚本同步传 `FL_HCM_HEALTH_URL`/`FL_FIN_HEALTH_URL`。
+
+### 15.3 合并、冲突与迁移编号
+
+| 项 | 处理 |
+| --- | --- |
+| 合并顺序 | `git checkout -B p2-batch2-finance-grc 4814a60` 后依次 `--no-ff` 合并 `fin2-backend`(c69ea88) → `grc2-backend`(1fc940d) → `fin2-frontend`(c36b7d9) → `grc2-frontend`(c1db14c) |
+| 冲突 1 | `WorkbenchAppTest` / `WorkbenchTenantIsolationTest` 应用计数：按并集取 43 已订阅 / 2 未开通 / 45 总数（订阅后 44） |
+| 冲突 2 | `web/workbench/src/constants.js` 可启动入口白名单：两端并集，保留财务三入口与法务/审计入口 |
+| 迁移编号 | 两侧都新增 `V23`（workbench）与 `V28`（iam），Flyway 会因重复版本失败：合同侧改为 `V24__grc_legal_audit_apps.sql`、`V29__grc_legal_audit_permissions.sql`，内容不变 |
+| 既有缺陷修复 | `MomEquipmentTpmTest` 把 OEE 查询窗口与停机时间硬编码为 `2026-12-18`，跨零点后必然失败，改为相对当前时间（`LocalDate.now()`）生成停机时间与 OEE 窗口，仅改测试未动业务代码 |
+| 冒烟计数 | `scripts/smoke-test.py` 工作台应用断言由 40/42 更新为 43/45，汇总 `subscribedAppCount` 43 |
+
+### 15.4 契约适配层修正（最小修正，视图模型不变）
+
+财务域（`ecosystem/contracts/openapi/fin.yaml` ↔ `web/fin-app/src/api.js|travel|treasury|consolidation/backend.js`）：
+
+| 范围 | 前端原路径/字段 | 修正为 | 说明 |
+| --- | --- | --- | --- |
+| 差旅看板 | `GET /travel/dashboard`、`/travel/reconciliations` | `GET /travel/requests`、`/travel/bookings`、`/travel/statements` 聚合 | 契约无看板与对账聚合接口，改为列表聚合计算 |
+| 差旅标准 | `?level=&cityTier=A/B/C` | `?grade=&cityTier=T1/T2/T3` | 城市档位枚举双向映射（A↔T1、B↔T2、C↔T3） |
+| 申请建单 | `applicant/origin/budget/submit` | `applicantName/destinationCity/cityTier/grade/estimatedAmount` + `POST /requests/{id}/submit` | 契约建单恒为草稿且无出发城市字段；部门名称映射核算维度编码（`财务部→dept_demo_fin`），未知部门置空避免 422 |
+| 预订 | `POST /travel/bookings`、`/bookings/{id}/change` body `{date,fee,reason}` | `{requestId,bookingType,city,grade,quantity}`、`{quantity,reason}` | 契约改签只调整数量与原因，日期变更需重新预订 |
+| 对账回写 | `GET/POST /travel/reconciliations`、`/reconciliations/{id}/write-back` | `GET /travel/statements`、`POST /travel/statements/{id}/confirm` | 契约「确认对账单」一步生成待报销单（即回写），视图状态：`DRAFT→已确认待回写`、`CONFIRMED→已回写` |
+| 收付款指令 | `/treasury/instructions`、`/{id}/submit` | `/treasury/payments`、`/payments/{id}/execute` | 契约指令为一次确认执行、无提交态：`DRAFT` 在视图呈现为「待执行」，提交动作降级为查询（幂等） |
+| 指令账户 | 表单填账户名/账号文本 | 解析为契约 `accountId` | 按账号后四位匹配，未匹配取首个 `ACTIVE` 账户 |
+| 头寸 | `GET /treasury/positions` 期望按币种列表 | 契约返回单对象 | 按账户明细聚合出币种头寸、主体余额；契约无 7 日预测，`forecast` 置空 |
+| 票据背书 | `POST /bills/{id}/endorse` | `PUT /bills/{id}/status {status:ENDORSED}` | 编码 `IN_HOUSE→IN_STOCK`；被背书人写备注 |
+| 资金归集 | `GET /treasury/sweep` | `GET /treasury/pools` | 契约以资金池表达归集组，上划流水由 `POST /pools/{id}/sweep` 生成 |
+| 合并架构 | `/consolidation/structure` | `GET /consolidation/entities` | `parentCode` 反查父节点 id 建层级；持股百分数（100）转比例（1）展示 |
+| 内部交易 | `/consolidation/intercompany`、`/{id}/match` | `GET /internal-transactions`、`POST /internal-transactions/reconcile?periodNo=` | 契约无单笔登记接口，按交易所属期间整体对账后回读；`OPEN→未匹配`、`DIFFERENT→有差异`、`ELIMINATED→已匹配` |
+| 抵消分录 | `/consolidation/eliminations`、`POST /{id}/post` | 读取最近 `COMPLETED` 合并批次的 `eliminations` | 契约无独立分录资源，手工编制/过账在真实模式明确提示不可用 |
+| 合并三表 / 披露 | `/consolidation/statements`、`/disclosure` | `GET /consolidation/runs?periodNo=&status=COMPLETED` + `/runs/{id}` | 报表与披露由批次快照生成；口径 `CAS→STATUTORY`、`IFRS/管理→MANAGEMENT`，契约无分部数据，分部报告为空 |
+| 权限点 | `fin:consolidation:approve` | `fin:consolidation:run` | 对齐契约权限点（执行合并批次） |
+
+合同域（`ecosystem/contracts/openapi/grc.yaml` ↔ `web/grc-app/src/api.js|backend.js|permissions.js`）：
+
+| 范围 | 前端原路径/字段 | 修正为 | 说明 |
+| --- | --- | --- | --- |
+| 案件推进 | `POST /legal/cases/{id}/advance` | `POST /cases/{id}/stages`，结案走 `POST /cases/{id}/close` | 阶段枚举 `INTAKE→FILED`、`TRIAL/FIRST_HEARING→TRIAL`；结案需 `grc:legal:close` |
+| 案件详情 | 直接返回案件卡 | 解包 `{legalCase, stages, fees, recoveries}` | `stages` 映射为时间线 |
+| 法律费用 | `GET/POST /legal/fees` | `GET/POST /legal/cases/{caseId}/fees` | 契约费用必挂案件，列表按案件聚合（`size=200`），登记用 `body.caseNo` 解析 `caseId` |
+| 内控控制点 | `GET /audit/controls` | `GET /audit/processes` | 摊平 `controlPoints[]`，process 取流程名 |
+| 审计计划 | `GET /audit/plans/{id}`、`POST /plans/{id}/advance` | 列表按 id 查找 + `GET /projects?planId=`；批准 `POST /plans/{id}/approve`、启动 `POST /projects/{id}/start`、结项 `POST /projects/{id}/close` | 契约无计划详情与推进接口，按目标状态路由 |
+| 审计底稿 | `GET /audit/workpapers` | 逐项目 `GET /projects/{id}/workpapers` 聚合 | 契约无扁平底稿接口 |
+| 问题与整改 | `/audit/issues`、`/{id}/rectify` | `/audit/findings`、`POST /findings/{id}/rectifications` + `POST /rectifications/{id}/submit` | 契约整改分「登记 → 提交证据 → 验证」三步；视图仅采集措施，期限缺省按 14 天补齐 |
+| 举报调查 | `/audit/whistleblowing`、`/{id}/advance` | `GET /audit/reports`、`POST /reports/{id}/investigate`、`POST /investigations/{id}/close` | `investigations` 仅支持状态过滤，按 `reportId` 在前端筛选未结案调查 |
+| 权限点 | `grc:legal:write` / `grc:audit:write` 覆盖全部动作 | 新增 `grc:legal:close`、`grc:audit:execute` | 结案与审计执行类动作（批准/启动/结项/复核/整改提交与验证/调查）改用新权限点 |
+
+### 15.5 测试与冒烟计数
+
+```bash
+mvn -B test                                  # 480 个用例，0 失败（20 个模块，含 mom 30、fin 67、grc 32）
+npm install && npm run build                 # 14 个 workspace 全部构建成功
+npm test -w @fl/workbench                    # 5 文件 / 45 用例
+npm test -w @fl/fin-app                      # 27 文件 / 139 用例
+npm test -w @fl/grc-app                      # 12 文件 / 53 用例
+python3 scripts/smoke-test.py                # H2：356 项，0 失败
+SPRING_PROFILES_ACTIVE=postgres ...          # PostgreSQL 17：356 项，0 失败
+```
+
+- 冒烟脚本单次干净库口径：重复执行会因费用域计数断言累积失败，重启服务或重建库后再跑。
+- PostgreSQL 实例需按 `deploy/postgres/init.sql` 建库；本次 16 库 Flyway 全部成功（含新增 `V24`(workbench) 与 `V29`(iam) 权限迁移），并将实例 `max_connections` 提升到 600 以避免 17 个服务的连接池叠加触发 `too many clients`。
+
+### 15.6 真实浏览器两组链路（PostgreSQL profile 实测，27/27 断言通过）
+
+| 链路 | 步骤与入口 | 落库核对（`psql`） |
+| --- | --- | --- |
+| 差旅：申请→审批→预订→对账回写 | `tab=travel` 新建并提交（`TR-202612-0003`）→ 列表「审批」确认通过 → 真实接口 `POST /travel/bookings` → `POST /travel/statements/generate`（2026-12）→ 「月度对账与回写」点「回写」确认 | `fin_travel_request` `TR-202612-0003 APPROVED`；`fin_travel_booking` `TRB-202612-0004`；`fin_travel_statement` `TRS-202612 CONFIRMED`（4 单 4,650.00 已对平）；`fin_travel_expense_pending` 4 行 |
+| 资金：资金计划→付款执行→头寸 | `tab=treasury` 期间切 2026-12 → 计划「提交审批」（`FP-2026-12-01`）→ 审批通过 → 新建付款指令 128,000 → 「执行」确认 | `fin_fund_plan` `FP-2026-12-01 APPROVED`；`fin_payment_instruction` `PAY-202612-0002 EXECUTED`，`bank_ref=BK202612181658332026120002`；`fin_bank_account` 基本户 5,620,000 → 5,492,000 |
+| 合并：内部交易→抵消→合并三表 | `tab=consolidation` 当期主体报表数导入（39 行）→ 补录当期内部交易 → 「内部交易对账」确认（期间整体对账）→ `POST /runs` 运行合并 → 「抵消分录」「合并三表」核验 | `fin_internal_transaction` 4 `MATCHED` + 1 `DIFFERENT`；`fin_consolidation_run` `CR-202612-001 COMPLETED`（抵消 12 条）；`fin_elimination_entry` 14 行合计 3,150,000；`fin_consolidation_statement` 法定/管理两口径各 26 行 |
+| 法务：立案→判决→执行→关闭 | `tab=legal` 真实接口立案（`LGL-2026-0006`）→ 详情页连续「推进至…」四次（立案→一审→判决→执行→结案） | `grc_legal_case` `LGL-2026-0006 CLOSED`；`grc_legal_case_stage` 该案 5 条阶段记录（全库 20 条） |
+| 审计：计划→底稿→问题→整改→结项 | `tab=audit` 计划批准与项目启动（`APL-2026-0003`/`AP-2026-0003`）→ 真实接口底稿编制/提交/复核（`WP-2026-0004`）→ 登记问题（`AF-2026-0004`）→「更新整改」→ 验证整改 → 计划「推进至已完成」结项 | `grc_audit_plan` `APL-2026-0003 COMPLETED`；`grc_audit_project` `AP-2026-0003 CLOSED`；`grc_audit_workpaper` `WP-2026-0004 REVIEWED`；`grc_audit_finding` `AF-2026-0004 CLOSED`；`grc_audit_rectification` 2 条 `VERIFIED` |
+
+浏览器走查同时确认：两微应用右上角均为「真实接口」，全部页面 0 个 4xx 响应（差旅对账单重复生成返回 409 属幂等保护，链路已改为识别该分支）；五条链路截图随交付物放在 `p41-finance-grc-complete/screenshots/`。
+
+### 15.7 已知缺口
+
+| 优先级 | 缺口 | 影响与后续 |
+| --- | --- | --- |
+| P0 | 契约无合并批次触发入口的前端按钮，`POST /consolidation/runs` 只能经接口调用；抵消分录不可手工编制/过账 | 报表与抵消依赖运行批次；建议在「合并三表」页签补「生成合并报表」按钮（后端接口已具备） |
+| P0 | 差旅「预订」页签只支持改签/取消，创建预订无界面入口 | 链路需经 `POST /travel/bookings` 补建；建议在「预订与变更」补「新建预订」 |
+| P1 | 资金计划无编制入口（仅提交/查询），且视图以偏差 >20% 阻断提交 | 计划需经接口编制；跳过前端偏差规则需补「差异说明」输入 |
+| P1 | 契约收付款指令无独立提交态（`DRAFT` 直接可执行），视图以「待执行」呈现 `DRAFT` | 与后端审批流不一致，需后端补 `SUBMITTED` 状态或前端去掉提交动作 |
+| P1 | 审计计划无详情/推进接口，底稿与费用无扁平接口，逐案件/逐项目聚合 | 请求数随案件/项目数线性增长；建议后端补聚合查询 |
+| P1 | 契约无 IFRS 独立口径与分部报告数据，披露页 IFRS 列按管理口径兜底、分部为空 | 需后端扩展合并且口径 |
+| P2 | 举报结案结论只落在调查单，举报单不带结论/部门/等级；调查接口不支持 `reportId` 过滤 | 结案后详情无结论展示，前端按 `reportId` 内存过滤 |
+| P2 | 法律风险概率/影响在契约中是 `LOW/MEDIUM/HIGH`，视图为 1-5 级刻度 | 适配层按 1-2→LOW、3→MEDIUM、4-5→HIGH 近似映射 |
+| P2 | 差旅改签契约只支持数量与原因，出发城市、发票张数等字段缺失 | 视图对应列留空，日期变更需重新预订 |
+| P2 | 冒烟脚本重复执行会因计数断言累积失败 | 需脚本内清理或每次重建库 |

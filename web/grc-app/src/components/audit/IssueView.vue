@@ -22,7 +22,8 @@ const list = reactive({ items: [], loading: true, error: '' })
 const filters = reactive({ keyword: '', status: 'ALL', severity: 'ALL' })
 const rectifying = ref(null)
 
-const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_WRITE]))
+// 后端契约：整改提交与验证需 grc:audit:execute
+const writeNote = computed(() => missingPermissionNotes(props.permissionSet, [GRC_PERMISSIONS.AUDIT_EXECUTE]))
 
 const filtered = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()

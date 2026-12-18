@@ -72,7 +72,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
             {{ canWrite ? '可对账与编制抵消' : '只读（缺少 fin:consolidation:write）' }}
           </span>
           <span class="fin-badge" :class="canApprove ? 'tone-ok' : 'tone-warn'">
-            {{ canApprove ? '可过账抵消分录' : '不可过账（缺少 fin:consolidation:approve）' }}
+            {{ canApprove ? '可过账抵消分录' : '不可过账（缺少 fin:consolidation:run）' }}
           </span>
           <button class="fin-btn small" type="button" @click="refresh">刷新</button>
         </div>
@@ -127,7 +127,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         内部交易对账与抵消分录编制已禁用：缺少 <code>fin:consolidation:write</code> 权限。
       </p>
       <p v-if="!canApprove" class="fin-perm-hint">
-        抵消分录过账已隐藏：缺少 <code>fin:consolidation:approve</code> 权限。
+        抵消分录过账已隐藏：缺少 <code>fin:consolidation:run</code> 权限。
       </p>
     </template>
 

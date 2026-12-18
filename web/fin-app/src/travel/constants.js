@@ -26,6 +26,7 @@ export const TRAVEL_REQUEST_STATUSES = [
   { value: 'SUBMITTED', label: '待审批', tone: 'warn' },
   { value: 'APPROVED', label: '已批准', tone: 'ok' },
   { value: 'REJECTED', label: '已驳回', tone: 'danger' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' },
   { value: 'CLOSED', label: '已关闭', tone: 'gray' }
 ]
 
@@ -48,6 +49,7 @@ export const TRAVEL_BOOKING_TYPE_MAP = TRAVEL_BOOKING_TYPES.reduce((acc, item) =
 export const TRAVEL_BOOKING_STATUSES = [
   { value: 'BOOKED', label: '已预订', tone: 'info' },
   { value: 'CHANGED', label: '已改签', tone: 'warn' },
+  { value: 'CONFIRMED', label: '已对账', tone: 'ok' },
   { value: 'CANCELLED', label: '已取消', tone: 'gray' },
   { value: 'USED', label: '已出行', tone: 'ok' }
 ]

@@ -92,8 +92,8 @@ describe('工作台应用清单接管', () => {
     ])
     expect(apps.map(item => item.appId)).toEqual([
       'fl-ctr',
-      'fl-ctr-legal',
-      'fl-ctr-audit',
+      'fl-grc-legal',
+      'fl-grc-audit',
       'fl-pay'
     ])
     expect(apps[1].entryPath).toBe('/apps/grc?tab=legal')
@@ -105,10 +105,10 @@ describe('工作台应用清单接管', () => {
   it('合同页签入口不重复展开已存在的清单项', () => {
     const apps = expandAppEntries([
       { appId: 'fl-ctr', name: '丰麟云合同·合同全生命周期', subscription: 'SUBSCRIBED' },
-      { appId: 'fl-ctr-legal', name: '丰麟云合同·法务与诉讼', subscription: 'SUBSCRIBED' }
+      { appId: 'fl-grc-legal', name: '丰麟云合同·法务与诉讼', subscription: 'SUBSCRIBED' }
     ])
-    expect(apps.filter(item => item.appId === 'fl-ctr-legal')).toHaveLength(1)
-    expect(apps.filter(item => item.appId === 'fl-ctr-audit')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-grc-legal')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-grc-audit')).toHaveLength(1)
   })
 
   it('考勤、招聘与绩效入口继续在组织人事之后展开', () => {
