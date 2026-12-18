@@ -14,7 +14,8 @@ final class CrmTestSupport {
             + "crm:quote:read,crm:quote:write,crm:quote:approve,crm:contract:read,"
             + "crm:contract:write,crm:order:read,crm:order:write,crm:order:confirm,"
             + "crm:order:ship,crm:member:read,crm:member:write,crm:campaign:read,"
-            + "crm:campaign:write";
+            + "crm:campaign:write,crm:service:read,crm:service:write,crm:service:dispatch,"
+            + "crm:channel:read,crm:channel:write,crm:channel:settle";
 
     private CrmTestSupport() {
     }
@@ -231,6 +232,96 @@ final class CrmTestSupport {
                 {"memberId":"%s","campaignId":"%s","eventType":"CLICKED","channel":"WECHAT",
                  "occurredAt":"2026-12-18T10:00:00Z","payload":"{\\"link\\":\\"landing\\"}"}
                 """.formatted(memberId, campaignId);
+    }
+
+    // ---------------------------------------------------------------- 售后服务与工单
+
+    static String serviceRequestBody(String title, String accountId, String serviceContractId,
+                                     String priority, String reportedAt) {
+        return """
+                {"title":"%s","description":"集成测试报修描述","accountId":"%s",
+                 "contactName":"张伟","contactPhone":"13800004101","serviceType":"REPAIR",
+                 "priority":"%s","serviceContractId":%s,"reportedAt":%s}
+                """.formatted(title, accountId, priority, nullable(serviceContractId),
+                nullable(reportedAt));
+    }
+
+    static String dispatchBody(String engineerId) {
+        return """
+                {"engineerId":"%s","remark":"集成测试派单"}
+                """.formatted(engineerId);
+    }
+
+    static String completeBody(String summary) {
+        return """
+                {"completionSummary":"%s","remark":"集成测试完工"}
+                """.formatted(summary);
+    }
+
+    static String followUpBody(int satisfactionScore) {
+        return """
+                {"method":"PHONE","contactedName":"张伟","result":"问题已解决",
+                 "satisfactionScore":%s,"comment":"集成测试回访","followedAt":"2026-12-18T10:00:00Z"}
+                """.formatted(satisfactionScore);
+    }
+
+    static String closeBody(String remark) {
+        return """
+                {"closeRemark":"%s"}
+                """.formatted(remark);
+    }
+
+    static String partBody(String materialCode, String materialName, double quantity) {
+        return """
+                {"materialCode":"%s","materialName":"%s","quantity":%s,"unit":"套",
+                 "warehouseId":"wh_demo_01","stockRef":"scm_stock_demo_001","unitPrice":800,
+                 "remark":"集成测试备件领用"}
+                """.formatted(materialCode, materialName, quantity);
+    }
+
+    // ---------------------------------------------------------------- 渠道与经销
+
+    static String dealerBody(String name, String level) {
+        return """
+                {"name":"%s","shortName":"集成测试经销","level":"%s","region":"华东",
+                 "contactName":"周涛","phone":"13800005101","email":"dealer-test@example.com",
+                 "taxNo":"91310000TESTDEALER","address":"上海市测试路 8 号",
+                 "qualificationNo":"DIST-TEST-0001","creditLimit":300000,
+                 "ownerId":"u_test_channel","ownerName":"测试渠道","remark":"集成测试经销商"}
+                """.formatted(name, level);
+    }
+
+    static String channelOrderBody(String dealerId, double totalAmount) {
+        return """
+                {"dealerId":"%s","orderDate":"2026-12-19","totalAmount":%s,
+                 "productSummary":"集成测试渠道订单","ownerId":"u_test_channel",
+                 "ownerName":"测试渠道","remark":"集成测试渠道订单"}
+                """.formatted(dealerId, totalAmount);
+    }
+
+    static String rebateRuleBody(String dealerLevel, double rebateRate, double minAmount) {
+        return """
+                {"name":"集成测试返利规则","dealerLevel":"%s","basis":"ORDER_AMOUNT",
+                 "rebateRate":%s,"minAmount":%s,"periodType":"MONTHLY",
+                 "startDate":"2026-01-01","endDate":"2026-12-31","status":"ACTIVE",
+                 "remark":"集成测试返利规则"}
+                """.formatted(dealerLevel, rebateRate, minAmount);
+    }
+
+    static String settlementBody(String dealerId, String ruleId) {
+        return """
+                {"dealerId":"%s","ruleId":"%s","periodStart":"2026-12-01",
+                 "periodEnd":"2026-12-31","remark":"集成测试返利结算"}
+                """.formatted(dealerId, ruleId);
+    }
+
+    static String inventoryBody(String dealerId) {
+        return """
+                {"dealerId":"%s","reportDate":"2026-12-19","items":[
+                 {"productCode":"PRD-WMS-001","productName":"智能仓储管理套件",
+                  "quantityOnHand":30,"quantityInTransit":5,"quantitySold":10,
+                  "warehouseName":"华东渠道仓","remark":"集成测试库存"}]}
+                """.formatted(dealerId);
     }
 
     static String readId(MvcResult result) throws Exception {

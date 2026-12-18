@@ -7,15 +7,16 @@ import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 客户域租户表 RLS 迁移契约：客户主数据、订单与履约、会员与营销全部业务表
- * 均按租户启用并强制行级安全。
+ * 客户域租户表 RLS 迁移契约：客户主数据、订单与履约、会员与营销、售后服务与工单、
+ * 渠道与经销全部业务表均按租户启用并强制行级安全。
  */
 class CrmRlsPolicyMigrationTest {
 
     @Test
     void postgresMigrationEnablesRowLevelSecurityForAllCrmTables() throws Exception {
         String sql = read("/db/postgresql/V100__crm_rls.sql")
-                + read("/db/postgresql/V101__crm_order_member_rls.sql");
+                + read("/db/postgresql/V101__crm_order_member_rls.sql")
+                + read("/db/postgresql/V102__crm_service_channel_rls.sql");
 
         for (String table : new String[]{"crm_account", "crm_contact", "crm_activity",
                 "crm_account_invoice_snapshot", "crm_account_order_snapshot", "crm_lead",
@@ -25,7 +26,13 @@ class CrmRlsPolicyMigrationTest {
                 "crm_order_return", "crm_order_return_line", "crm_order_payment",
                 "crm_order_invoice", "crm_member_level", "crm_member",
                 "crm_member_points_ledger", "crm_coupon", "crm_member_segment", "crm_campaign",
-                "crm_campaign_member", "crm_campaign_metric", "crm_marketing_event"}) {
+                "crm_campaign_member", "crm_campaign_metric", "crm_marketing_event",
+                "crm_service_engineer", "crm_service_contract", "crm_service_maintenance_plan",
+                "crm_service_request", "crm_service_request_log", "crm_service_part_usage",
+                "crm_service_follow_up", "crm_channel_dealer", "crm_channel_policy",
+                "crm_channel_policy_price", "crm_channel_rebate_rule",
+                "crm_channel_rebate_settlement", "crm_channel_order",
+                "crm_channel_inventory_report"}) {
             assertTrue(sql.contains("ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY"), table);
             assertTrue(sql.contains("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY"), table);
             assertTrue(sql.contains("ON " + table), table);
