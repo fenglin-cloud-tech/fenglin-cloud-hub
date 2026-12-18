@@ -1,0 +1,303 @@
+// 权限与控制视图：按 crm:account:* / crm:lead:* / crm:opportunity:* / crm:quote:* / crm:contract:* 收缩入口与动作
+// 支持三种授权写法：精确权限点、域通配（crm:quote:*）、全局通配（crm:* / *）
+import { CRM_PERMISSIONS, MODULES, PERSONAS } from './constants'
+
+export { CRM_PERMISSIONS }
+
+/** 演示视角解析：未知 key 回落到客户总监，保证 mock 始终有可操作角色 */
+export function findPersona(key) {
+  return PERSONAS.find(item => item.key === key) || PERSONAS[0]
+}
+
+/** 真实登录态反查最接近的演示视角，仅用于展示说明，不参与鉴权 */
+export function personaByPermissions(permissions = []) {
+  const values = new Set(permissions)
+  let best = PERSONAS[PERSONAS.length - 1]
+  let bestScore = -1
+  PERSONAS.forEach(persona => {
+    const score = persona.permissions.filter(item => values.has(item)).length
+    if (score > bestScore) {
+      best = persona
+      bestScore = score
+    }
+  })
+  return best
+}
+
+/**
+ * 权限集合：
+ * - has(permission)：精确命中，或命中域通配 crm:<domain>:*，或命中 crm:* / *
+ * - hasDomain(domain)：该域存在任意读权限入口
+ */
+export function createPermissionSet(permissions = []) {
+  const values = Array.isArray(permissions) ? permissions.filter(Boolean) : []
+  const set = new Set(values)
+  const wildcards = new Set(
+    values.filter(item => item === '*' || item.endsWith(':*')).map(item => item.replace(/\*$/, ''))
+  )
+
+  function has(permission) {
+    if (!permission) {
+      return false
+    }
+    if (set.has(permission)) {
+      return true
+    }
+    const parts = String(permission).split(':')
+    // crm:quote:read → 依次回退 crm:quote: / crm: / 全量通配
+    for (let index = parts.length - 1; index > 0; index -= 1) {
+      if (wildcards.has(`${parts.slice(0, index).join(':')}:`)) {
+        return true
+      }
+    }
+    return wildcards.has('')
+  }
+
+  return {
+    values: [...set],
+    has,
+    any: () => values.some(item => String(item).startsWith('crm:') || item === '*'),
+    readCount: () => MODULES.filter(module => has(module.permission)).length
+  }
+}
+
+/** denied：无任何 crm:* 权限；其余按模块读权限组合派生 */
+export function resolveViewMode(permissions = []) {
+  const can = createPermissionSet(permissions)
+  if (!can.any()) {
+    return 'denied'
+  }
+  const writes = can.values.some(item => /:(write|convert|close|approve|sign)$/.test(item) || item.endsWith(':*') || item === '*')
+  if (can.readCount() === MODULES.length && writes) {
+    return 'full'
+  }
+  if (writes) {
+    return 'operator'
+  }
+  return 'readonly'
+}
+
+/**
+ * 通用动作可用性：
+ * - 缺少权限点：visible=false（入口不渲染，配合权限说明条告知原因）
+ * - 状态不满足：visible=true, allowed=false（按钮禁用并展示原因）
+ */
+export function actionState({
+  can,
+  permission,
+  allowed = true,
+  missingReason = '',
+  denyReason = ''
+} = {}) {
+  const granted = typeof can === 'function' ? can(permission) : true
+  if (!granted) {
+    return { visible: false, allowed: false, reason: missingReason || `缺少权限 ${permission}` }
+  }
+  if (!allowed) {
+    return { visible: true, allowed: false, reason: denyReason }
+  }
+  return { visible: true, allowed: true, reason: '' }
+}
+
+function hasOf(permissionSet, can) {
+  return permission => (permissionSet ? permissionSet.has(permission) : Boolean(can?.(permission)))
+}
+
+/** 客户动作：新建/编辑档案、维护联系人、维护标签、记录活动 */
+export function accountActionStates(account, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = account?.status || 'ACTIVE'
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ACCOUNT_WRITE,
+      missingReason: '缺少客户维护权限 crm:account:write'
+    }),
+    edit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ACCOUNT_WRITE,
+      allowed: status !== 'CHURNED',
+      missingReason: '缺少客户维护权限 crm:account:write',
+      denyReason: '已流失客户需先恢复合作状态才能编辑'
+    }),
+    contact: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ACCOUNT_WRITE,
+      allowed: status !== 'CHURNED',
+      missingReason: '缺少客户维护权限 crm:account:write',
+      denyReason: '已流失客户不可新增联系人'
+    }),
+    activity: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ACCOUNT_WRITE,
+      missingReason: '缺少客户维护权限 crm:account:write'
+    })
+  }
+}
+
+/** 线索动作：新建/编辑、转客户、失效 */
+export function leadActionStates(lead, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = lead?.status || 'NEW'
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.LEAD_WRITE,
+      missingReason: '缺少线索维护权限 crm:lead:write'
+    }),
+    edit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.LEAD_WRITE,
+      allowed: !['CONVERTED', 'LOST'].includes(status),
+      missingReason: '缺少线索维护权限 crm:lead:write',
+      denyReason: '已转客户或已失效的线索不可编辑'
+    }),
+    convert: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.LEAD_CONVERT,
+      allowed: ['NEW', 'CONTACTED', 'QUALIFIED'].includes(status),
+      missingReason: '缺少线索转客户权限 crm:lead:convert',
+      denyReason: '仅新线索、已联系或已确认的线索可转为客户'
+    }),
+    close: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.LEAD_WRITE,
+      allowed: ['NEW', 'CONTACTED', 'QUALIFIED'].includes(status),
+      missingReason: '缺少线索维护权限 crm:lead:write',
+      denyReason: '当前线索状态不可标记失效'
+    })
+  }
+}
+
+/** 商机动作：新建/推进阶段、赢单/输单、维护竞争对手 */
+export function opportunityActionStates(opportunity, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const stage = opportunity?.stage || 'QUALIFY'
+  const open = !['WON', 'LOST'].includes(stage)
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.OPPORTUNITY_WRITE,
+      missingReason: '缺少商机维护权限 crm:opportunity:write'
+    }),
+    advance: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.OPPORTUNITY_WRITE,
+      allowed: open,
+      missingReason: '缺少商机维护权限 crm:opportunity:write',
+      denyReason: '已结束的商机不可再推进阶段'
+    }),
+    close: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.OPPORTUNITY_CLOSE,
+      allowed: open,
+      missingReason: '缺少赢输判定权限 crm:opportunity:close',
+      denyReason: '该商机已完成赢单/输单判定'
+    }),
+    competitor: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.OPPORTUNITY_WRITE,
+      allowed: open,
+      missingReason: '缺少商机维护权限 crm:opportunity:write',
+      denyReason: '已结束的商机不可维护竞争对手'
+    })
+  }
+}
+
+/** 报价动作：新建、新版本、提交审批、审批、转合同 */
+export function quoteActionStates(quote, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = quote?.status || 'DRAFT'
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.QUOTE_WRITE,
+      missingReason: '缺少报价维护权限 crm:quote:write'
+    }),
+    newVersion: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.QUOTE_WRITE,
+      allowed: ['DRAFT', 'APPROVED', 'REJECTED'].includes(status),
+      missingReason: '缺少报价维护权限 crm:quote:write',
+      denyReason: '待审批或已转合同的报价不可新建版本'
+    }),
+    submit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.QUOTE_WRITE,
+      allowed: status === 'DRAFT',
+      missingReason: '缺少报价维护权限 crm:quote:write',
+      denyReason: '仅草稿报价可提交审批'
+    }),
+    approve: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.QUOTE_APPROVE,
+      allowed: status === 'PENDING_APPROVAL',
+      missingReason: '缺少报价审批权限 crm:quote:approve',
+      denyReason: '仅待审批报价可执行审批'
+    }),
+    convert: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.QUOTE_WRITE,
+      allowed: status === 'APPROVED',
+      missingReason: '缺少报价维护权限 crm:quote:write',
+      denyReason: '仅已批准的报价可转销售合同'
+    })
+  }
+}
+
+/** 合同动作：新建、提交签署、签署、关闭 */
+export function contractActionStates(contract, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = contract?.status || 'DRAFT'
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CONTRACT_WRITE,
+      missingReason: '缺少合同维护权限 crm:contract:write'
+    }),
+    submit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CONTRACT_WRITE,
+      allowed: status === 'DRAFT',
+      missingReason: '缺少合同维护权限 crm:contract:write',
+      denyReason: '仅草稿合同可提交签署'
+    }),
+    sign: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CONTRACT_SIGN,
+      allowed: status === 'PENDING_SIGN',
+      missingReason: '缺少合同签署权限 crm:contract:sign',
+      denyReason: '仅待签署合同可办理签署'
+    }),
+    close: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CONTRACT_WRITE,
+      allowed: ['SIGNED', 'ACTIVE'].includes(status),
+      missingReason: '缺少合同维护权限 crm:contract:write',
+      denyReason: '仅已签署或履约中的合同可关闭'
+    })
+  }
+}
+
+/** 权限说明条：列出当前角色缺失的可写权限，解释入口为何隐藏/禁用 */
+const PERMISSION_LABEL_FALLBACK = {
+  'crm:account:write': '维护客户、联系人与标签',
+  'crm:lead:write': '维护线索',
+  'crm:lead:convert': '线索转客户',
+  'crm:opportunity:write': '维护商机与阶段推进',
+  'crm:opportunity:close': '商机赢单/输单判定',
+  'crm:quote:write': '创建报价与版本',
+  'crm:quote:approve': '报价审批',
+  'crm:contract:write': '维护销售合同',
+  'crm:contract:sign': '销售合同签署'
+}
+
+export function missingPermissionNotes(permissionSet, permissions = []) {
+  const has = hasOf(permissionSet)
+  return permissions
+    .filter(item => !has(item))
+    .map(item => ({
+      permission: item,
+      label: PERMISSION_LABEL_FALLBACK[item] || item
+    }))
+}

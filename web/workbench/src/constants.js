@@ -155,6 +155,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/scm?tab=supplier',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 客户域占位由前端接管为可启动的客户 360 微应用，客户 / 线索商机 / 报价合同并列入口
+  'fl-crm': {
+    name: '丰麟云客户·客户 360',
+    description: '客户档案、联系人与标签、活动时间线、商机 / 报价 / 合同 / 发票 360 聚合快照',
+    entryPath: '/apps/crm?tab=account',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -200,6 +208,29 @@ export const FIN_TAX_APP_ID = 'fl-fin-tax'
 
 export const SCM_PURCHASE_APP_ID = 'fl-scm-purchase'
 export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
+
+export const CRM_LEAD_APP_ID = 'fl-crm-lead'
+export const CRM_QUOTE_APP_ID = 'fl-crm-quote'
+
+const CRM_LEAD_ENTRY = {
+  appId: CRM_LEAD_APP_ID,
+  name: '丰麟云客户·线索与商机',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '线索培育与转客户、商机看板与阶段推进、金额概率加权预测、赢输原因与竞争对手',
+  initial: '线',
+  entryPath: '/apps/crm?tab=lead'
+}
+
+const CRM_QUOTE_ENTRY = {
+  appId: CRM_QUOTE_APP_ID,
+  name: '丰麟云客户·报价与销售合同',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '报价单多版本与行项目折扣、审批流转与转销售合同；销售合同签署与回款跟踪',
+  initial: '价',
+  entryPath: '/apps/crm?tab=quote'
+}
 
 const SCM_PURCHASE_ENTRY = {
   appId: SCM_PURCHASE_APP_ID,
@@ -269,8 +300,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -321,6 +352,14 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(SCM_INVENTORY_APP_ID)) {
         result.push({ ...app, ...SCM_INVENTORY_ENTRY, lastUsedAt: '' })
+      }
+    }
+    if (app?.appId === 'fl-crm' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(CRM_LEAD_APP_ID)) {
+        result.push({ ...app, ...CRM_LEAD_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(CRM_QUOTE_APP_ID)) {
+        result.push({ ...app, ...CRM_QUOTE_ENTRY, lastUsedAt: '' })
       }
     }
   })

@@ -1,0 +1,370 @@
+// 客户域应用数据访问：mock 开关、真实接口调用与集中适配层
+// mock 默认开启；显式切换：VITE_CRM_MOCK=0、?crmMock=0、界面右上角开关（localStorage fl.crm.mock）
+import { createMockTransport } from './mock/transport'
+import {
+  toAccount,
+  toAccountPage,
+  toAccountRequest,
+  toAggregate,
+  toContact,
+  toContactRequest,
+  toContract,
+  toContractPage,
+  toContractRequest,
+  toLead,
+  toLeadPage,
+  toLeadRequest,
+  toMeta,
+  toOpportunity,
+  toOpportunityPage,
+  toOpportunityRequest,
+  toQuote,
+  toQuotePage,
+  toQuoteRequest,
+  toTimeline
+} from './backend'
+
+const BASE = import.meta.env.VITE_API_BASE || ''
+const MOCK_STORAGE_KEY = 'fl.crm.mock'
+
+// 后端 /api/crm/meta 未就绪时的兜底选项，与契约枚举一致
+const REAL_META = {
+  owners: [],
+  industries: ['MANUFACTURE', 'IT', 'FINANCE', 'MEDICAL', 'EDUCATION', 'ENERGY', 'RETAIL', 'LOGISTICS', 'REAL_ESTATE', 'GOVERNMENT'],
+  taxRates: [0.13, 0.09, 0.06, 0.03]
+}
+
+export function isMockEnabled(hasToken = false) {
+  const env = import.meta.env.VITE_CRM_MOCK
+  if (env === '0' || env === 'false') {
+    return false
+  }
+  if (env === '1' || env === 'true') {
+    return true
+  }
+  if (typeof window === 'undefined') {
+    return true
+  }
+  try {
+    const search = new URLSearchParams(window.location.search)
+    const flag = search.get('crmMock') ?? search.get('mock')
+    if (flag === '0' || flag === 'false') {
+      return false
+    }
+    if (flag === '1' || flag === 'true') {
+      return true
+    }
+    const stored = window.localStorage.getItem(MOCK_STORAGE_KEY)
+    if (stored === '0') {
+      return false
+    }
+    if (stored === '1') {
+      return true
+    }
+  } catch {
+    return true
+  }
+  // 未显式指定时：工作台嵌入且已有登录态 → 真实接口；独立预览无令牌 → 演示数据
+  return !hasToken
+}
+
+export function persistMockEnabled(enabled) {
+  try {
+    window.localStorage.setItem(MOCK_STORAGE_KEY, enabled ? '1' : '0')
+  } catch {
+    // 隐私模式下忽略
+  }
+}
+
+function withQuery(path, params = {}) {
+  const search = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '' && value !== 'ALL') {
+      search.append(key, value)
+    }
+  })
+  const text = search.toString()
+  return text ? `${path}?${text}` : path
+}
+
+function unwrap(payload) {
+  if (payload && typeof payload === 'object' && 'data' in payload) {
+    return payload.data
+  }
+  return payload
+}
+
+export function createApi({
+  token,
+  tenantId,
+  userName = '',
+  apiBase = BASE,
+  mock = isMockEnabled(),
+  transport
+} = {}) {
+  const mockTransport = mock ? (transport || createMockTransport()) : null
+
+  async function request(path, { method = 'GET', body } = {}) {
+    if (mockTransport && mockTransport.handles(path)) {
+      return mockTransport.handle(path, { method, body, actor: userName })
+    }
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
+    }
+    if (tenantId) {
+      headers['X-FL-Tenant-Id'] = tenantId
+    }
+    const response = await fetch(`${apiBase}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    })
+    const text = await response.text()
+    let payload = null
+    try {
+      payload = text ? JSON.parse(text) : null
+    } catch {
+      payload = null
+    }
+    if (!response.ok) {
+      const error = new Error(payload?.message || `请求失败（HTTP ${response.status}）`)
+      error.code = payload?.code
+      error.status = response.status
+      throw error
+    }
+    if (payload === null && text) {
+      throw new Error('客户域接口返回非 JSON 数据，请确认网关与 /api/crm 服务已就绪')
+    }
+    return unwrap(payload)
+  }
+
+  // mock 传输层直接返回视图模型；真实模式统一经 backend.js 适配
+  async function call(path, options, adapter) {
+    const data = await request(path, options)
+    return mock ? data : (adapter ? adapter(data) : data)
+  }
+
+  /** 360 聚合：契约未提供 /360 时按 REST 约定回退为四域并行组装 */
+  async function realAggregate(accountId) {
+    try {
+      return toAggregate(await request(`/api/crm/accounts/${accountId}/360`))
+    } catch (error) {
+      if (![404, 405, 501].includes(error.status)) {
+        throw error
+      }
+    }
+    const [opportunities, quotes, contracts] = await Promise.all([
+      request(withQuery('/api/crm/opportunities', { accountId, pageSize: 100 })),
+      request(withQuery('/api/crm/quotes', { accountId, pageSize: 100 })),
+      request(withQuery('/api/crm/contracts', { accountId, pageSize: 100 }))
+    ])
+    const opportunityList = toOpportunityPage(opportunities).items
+    const quoteList = toQuotePage(quotes).items
+    const contractList = toContractPage(contracts).items
+    const open = opportunityList.filter(item => item.isOpen)
+    const round = value => Math.round(value * 100) / 100
+    return {
+      accountId,
+      summary: {
+        openOpportunityCount: open.length,
+        pipelineAmount: round(open.reduce((total, item) => total + item.amount, 0)),
+        weightedAmount: round(open.reduce((total, item) => total + item.weightedAmount, 0)),
+        quoteCount: quoteList.length,
+        quoteAmount: round(quoteList.reduce((total, item) => total + item.amount, 0)),
+        contractCount: contractList.length,
+        contractAmount: round(contractList.reduce((total, item) => total + item.amount, 0)),
+        invoiceCount: 0,
+        invoicedAmount: 0,
+        unpaidAmount: 0,
+        overdueCount: 0,
+        lastActivityAt: ''
+      },
+      opportunities: opportunityList.slice(0, 6),
+      quotes: quoteList.slice(0, 6),
+      contracts: contractList.slice(0, 6),
+      invoices: []
+    }
+  }
+
+  return {
+    mock,
+
+    meta: () => (mock
+      ? call('/api/crm/meta', {}, toMeta)
+      : request('/api/crm/meta').then(toMeta).catch(() => REAL_META)),
+
+    // 客户 360
+    accounts: params => call(
+      withQuery('/api/crm/accounts', params),
+      {},
+      toAccountPage
+    ),
+    account: id => call(`/api/crm/accounts/${id}`, {}, toAccount),
+    createAccount: body => call(
+      '/api/crm/accounts',
+      { method: 'POST', body: mock ? body : toAccountRequest(body) },
+      toAccount
+    ),
+    updateAccount: (id, body) => call(
+      `/api/crm/accounts/${id}`,
+      { method: 'PUT', body: mock ? body : toAccountRequest(body) },
+      toAccount
+    ),
+    contacts: accountId => call(
+      `/api/crm/accounts/${accountId}/contacts`,
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toContact)
+    ),
+    createContact: (accountId, body) => call(
+      `/api/crm/accounts/${accountId}/contacts`,
+      { method: 'POST', body: mock ? body : toContactRequest(body) },
+      toContact
+    ),
+    updateTags: (accountId, tags) => call(
+      `/api/crm/accounts/${accountId}/tags`,
+      { method: 'PUT', body: { tags } },
+      payload => payload || tags
+    ),
+    createActivity: (accountId, body) => call(
+      `/api/crm/accounts/${accountId}/activities`,
+      { method: 'POST', body },
+      payload => payload
+    ),
+    timeline: accountId => call(
+      `/api/crm/accounts/${accountId}/timeline`,
+      {},
+      toTimeline
+    ),
+    account360: accountId => (mock
+      ? call(`/api/crm/accounts/${accountId}/360`, {}, toAggregate)
+      : realAggregate(accountId)),
+    activities: params => call(
+      withQuery('/api/crm/activities', params),
+      {},
+      toTimeline
+    ),
+
+    // 线索与商机
+    leads: params => call(
+      withQuery('/api/crm/leads', params),
+      {},
+      toLeadPage
+    ),
+    lead: id => call(`/api/crm/leads/${id}`, {}, toLead),
+    createLead: body => call(
+      '/api/crm/leads',
+      { method: 'POST', body: mock ? body : toLeadRequest(body) },
+      toLead
+    ),
+    updateLead: (id, body) => call(
+      `/api/crm/leads/${id}`,
+      { method: 'PUT', body: mock ? body : toLeadRequest(body) },
+      toLead
+    ),
+    convertLead: (id, body) => call(
+      `/api/crm/leads/${id}/convert`,
+      { method: 'POST', body },
+      payload => ({
+        lead: toLead(payload.lead || {}),
+        account: toAccount(payload.account || {})
+      })
+    ),
+    closeLead: (id, body) => call(
+      `/api/crm/leads/${id}/close`,
+      { method: 'POST', body },
+      toLead
+    ),
+    opportunities: params => call(
+      withQuery('/api/crm/opportunities', params),
+      {},
+      toOpportunityPage
+    ),
+    opportunity: id => call(`/api/crm/opportunities/${id}`, {}, toOpportunity),
+    createOpportunity: body => call(
+      '/api/crm/opportunities',
+      { method: 'POST', body: mock ? body : toOpportunityRequest(body) },
+      toOpportunity
+    ),
+    updateOpportunity: (id, body) => call(
+      `/api/crm/opportunities/${id}`,
+      { method: 'PUT', body: mock ? body : toOpportunityRequest(body) },
+      toOpportunity
+    ),
+    advanceOpportunity: (id, body) => call(
+      `/api/crm/opportunities/${id}/advance`,
+      { method: 'POST', body },
+      toOpportunity
+    ),
+    closeOpportunity: (id, body) => call(
+      `/api/crm/opportunities/${id}/close`,
+      { method: 'POST', body },
+      toOpportunity
+    ),
+    addCompetitor: (id, body) => call(
+      `/api/crm/opportunities/${id}/competitors`,
+      { method: 'POST', body },
+      toOpportunity
+    ),
+
+    // 报价与销售合同
+    quotes: params => call(
+      withQuery('/api/crm/quotes', params),
+      {},
+      toQuotePage
+    ),
+    quote: id => call(`/api/crm/quotes/${id}`, {}, toQuote),
+    createQuote: body => call(
+      '/api/crm/quotes',
+      { method: 'POST', body: mock ? body : toQuoteRequest(body) },
+      toQuote
+    ),
+    createQuoteVersion: (id, body) => call(
+      `/api/crm/quotes/${id}/versions`,
+      { method: 'POST', body: mock ? body : toQuoteRequest(body) },
+      toQuote
+    ),
+    submitQuote: id => call(
+      `/api/crm/quotes/${id}/submit`,
+      { method: 'POST', body: {} },
+      toQuote
+    ),
+    approveQuote: (id, body) => call(
+      `/api/crm/quotes/${id}/approve`,
+      { method: 'POST', body },
+      toQuote
+    ),
+    convertQuote: (id, body) => call(
+      `/api/crm/quotes/${id}/convert`,
+      { method: 'POST', body },
+      toContract
+    ),
+    contracts: params => call(
+      withQuery('/api/crm/contracts', params),
+      {},
+      toContractPage
+    ),
+    contract: id => call(`/api/crm/contracts/${id}`, {}, toContract),
+    createContract: body => call(
+      '/api/crm/contracts',
+      { method: 'POST', body: mock ? body : toContractRequest(body) },
+      toContract
+    ),
+    submitContract: id => call(
+      `/api/crm/contracts/${id}/submit`,
+      { method: 'POST', body: {} },
+      toContract
+    ),
+    signContract: (id, body) => call(
+      `/api/crm/contracts/${id}/sign`,
+      { method: 'POST', body },
+      toContract
+    ),
+    closeContract: id => call(
+      `/api/crm/contracts/${id}/close`,
+      { method: 'POST', body: {} },
+      toContract
+    )
+  }
+}
+

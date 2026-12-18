@@ -226,4 +226,50 @@ describe('工作台应用清单接管', () => {
     expect(apps[2].name).toBe('丰麟云供应链·库存与仓储')
     expect(apps[2].entryPath).toBe('/apps/scm?tab=inventory')
   })
+
+  it('客户域占位接管为可启动的客户 360 入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-crm',
+      name: '丰麟云客户',
+      brand: '丰麟云客户',
+      domain: 'CRM',
+      description: '线索、商机、客户与服务工单',
+      subscription: 'SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云客户·客户 360')
+    expect(app.entryPath).toBe('/apps/crm?tab=account')
+    expect(app.availability).toBe('READY')
+  })
+
+  it('客户 360 之后展开线索与商机、报价与销售合同入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-crm', name: '丰麟云客户·客户 360', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-crm',
+      'fl-crm-lead',
+      'fl-crm-quote'
+    ])
+    expect(apps[1].name).toBe('丰麟云客户·线索与商机')
+    expect(apps[1].entryPath).toBe('/apps/crm?tab=lead')
+    expect(apps[2].name).toBe('丰麟云客户·报价与销售合同')
+    expect(apps[2].entryPath).toBe('/apps/crm?tab=quote')
+  })
+
+  it('客户域子入口不重复展开已存在的清单项，未订阅时不展开', () => {
+    const expanded = expandAppEntries([
+      { appId: 'fl-crm', name: '丰麟云客户·客户 360', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-crm-lead', name: '丰麟云客户·线索与商机', subscription: 'SUBSCRIBED' }
+    ])
+    expect(expanded.filter(item => item.appId === 'fl-crm-lead')).toHaveLength(1)
+    expect(expanded.filter(item => item.appId === 'fl-crm-quote')).toHaveLength(1)
+
+    const closed = expandAppEntries([
+      { appId: 'fl-crm', name: '丰麟云客户', subscription: 'NOT_SUBSCRIBED' }
+    ])
+    expect(closed.map(item => item.appId)).toEqual(['fl-crm'])
+  })
 })
