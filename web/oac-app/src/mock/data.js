@@ -954,6 +954,600 @@ export function createOacState() {
     { id: 'td_005', title: '复核等保三级自查结果汇总', type: 'TASK', priority: 'HIGH', status: 'PENDING', dueAt: at(1, '18:00'), relatedId: 'tk_005' }
   ]
 
+  // ---------------------------------------------------------------- 档案管理
+  const archiveCategories = [
+    { id: 'ac_hr', code: 'HR', name: '人力资源档案', description: '组织架构、岗位任职、招聘录用与员工关系材料' },
+    { id: 'ac_fin', code: 'FIN', name: '财务与会计档案', description: '决算报告、审计底稿、会计凭证与税务资料' },
+    { id: 'ac_legal', code: 'LEGAL', name: '法务与合同档案', description: '框架协议、补充协议、授权与用印文件' },
+    { id: 'ac_project', code: 'PRJ', name: '项目与交付档案', description: '立项、验收、交付物与项目复盘材料' },
+    { id: 'ac_admin', code: 'ADMIN', name: '行政与会议档案', description: '办公会纪要、公文流转与行政事项记录' }
+  ]
+
+  const archiveVolumes = [
+    {
+      id: 'ar_001',
+      code: 'HR·2026·YW-0142',
+      title: '2026 年度组织架构调整与岗位任职档案',
+      categoryId: 'ac_hr',
+      categoryName: '人力资源档案',
+      year: 2026,
+      department: '人力资源部',
+      securityLevel: 'INTERNAL',
+      retention: 'PERMANENT',
+      retentionEndAt: '',
+      retentionStatus: 'NORMAL',
+      status: 'CLOSED',
+      fileCount: 4,
+      pageCount: 186,
+      size: 8847360,
+      custodian: '苏见微',
+      custodianId: 'u_su',
+      location: 'A 区 12F 综合档案室 · 柜 A-03',
+      description: '收录 2027 年度组织架构调整方案、岗位任职批复、部门职责交接清单与员工签收记录，作为永久保管档案。',
+      keywords: ['组织架构', '岗位任职', '2027', '永久保管'],
+      updatedAt: at(-1, '16:40'),
+      createdAt: at(-40, '09:00'),
+      files: [
+        { id: 'af_001', archiveNo: 'HR·2026·YW-0142-001', title: '关于 2027 年度组织架构调整的通知（正式版）', docDate: d(-30), pageCount: 12, size: 1835008, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['组织架构', '正式发文'] },
+        { id: 'af_002', archiveNo: 'HR·2026·YW-0142-002', title: '关键岗位任职批复与任免呈批表', docDate: d(-28), pageCount: 46, size: 2310144, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['任职', '任免'] },
+        { id: 'af_003', archiveNo: 'HR·2026·YW-0142-003', title: '各部门职责交接清单（汇总）', docDate: d(-25), pageCount: 88, size: 3358720, format: 'XLSX', securityLevel: 'INTERNAL', status: '复制件', keywords: ['职责交接', '清单'] },
+        { id: 'af_004', archiveNo: 'HR·2026·YW-0142-004', title: '员工告知与签收记录扫描件', docDate: d(-22), pageCount: 40, size: 1343488, format: 'PDF', securityLevel: 'INTERNAL', status: '复制件', keywords: ['签收', '告知'] }
+      ],
+      versions: [
+        { version: 'v2.0', note: '补充岗位任职批复与员工签收记录', author: '苏见微', createdAt: at(-1, '16:40'), current: true },
+        { version: 'v1.0', note: '按年度立卷归档', author: '沈聿', createdAt: at(-40, '09:00'), current: false }
+      ],
+      accessLogs: [
+        { id: 'al_001', at: at(-1, '09:12'), user: '陈亦然', action: '查阅案卷', detail: '查阅卷内目录与岗位任职批复', ip: '10.20.31.42' },
+        { id: 'al_002', at: at(-3, '14:20'), user: '苏见微', action: '登记新版本', detail: 'v1.0 → v2.0，补充签收记录', ip: '10.20.18.7' },
+        { id: 'al_003', at: at(-9, '10:05'), user: '何知远', action: '密级复核', detail: '按等保三级要求复核内部级标识', ip: '10.20.9.61' }
+      ]
+    },
+    {
+      id: 'ar_002',
+      code: 'FIN·2021·CW-0087',
+      title: '2021 年度财务决算与审计报告档案',
+      categoryId: 'ac_fin',
+      categoryName: '财务与会计档案',
+      year: 2021,
+      department: '财务中心',
+      securityLevel: 'INTERNAL',
+      retention: '10Y',
+      retentionEndAt: d(-12),
+      retentionStatus: 'EXPIRED',
+      status: 'CLOSED',
+      fileCount: 3,
+      pageCount: 268,
+      size: 12582912,
+      custodian: '罗嘉禾',
+      custodianId: 'u_luo',
+      location: 'B 区 11F 财务档案室 · 柜 F-11',
+      description: '含年度决算报表、审计报告正本与审计调整底稿，保管期限 10 年，已到期待鉴定后处置。',
+      keywords: ['财务决算', '审计', '到期鉴定'],
+      updatedAt: at(-15, '11:20'),
+      createdAt: at(-1700, '09:30'),
+      files: [
+        { id: 'af_011', archiveNo: 'FIN·2021·CW-0087-001', title: '2021 年度财务决算报表（正本）', docDate: d(-1500), pageCount: 96, size: 5242880, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['决算', '报表'] },
+        { id: 'af_012', archiveNo: 'FIN·2021·CW-0087-002', title: '年度审计报告及管理建议书', docDate: d(-1480), pageCount: 112, size: 4194304, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['审计', '建议书'] },
+        { id: 'af_013', archiveNo: 'FIN·2021·CW-0087-003', title: '审计调整底稿与科目余额表', docDate: d(-1470), pageCount: 60, size: 3145728, format: 'XLSX', securityLevel: 'INTERNAL', status: '复制件', keywords: ['底稿', '科目余额'] }
+      ],
+      versions: [
+        { version: 'v1.0', note: '决算完成后立卷归档', author: '罗嘉禾', createdAt: at(-1700, '09:30'), current: true }
+      ],
+      accessLogs: [
+        { id: 'al_011', at: at(-15, '11:20'), user: '罗嘉禾', action: '查阅案卷', detail: '核对到期鉴定清单', ip: '10.20.12.31' },
+        { id: 'al_012', at: at(-40, '15:02'), user: '何知远', action: '到期核查', detail: '列入 2026 年到期档案鉴定批次', ip: '10.20.9.61' }
+      ]
+    },
+    {
+      id: 'ar_003',
+      code: 'LEGAL·2023·HT-0311',
+      title: '云枢平台私有化部署框架协议及补充协议',
+      categoryId: 'ac_legal',
+      categoryName: '法务与合同档案',
+      year: 2023,
+      department: '法务部',
+      securityLevel: 'SECRET',
+      retention: '30Y',
+      retentionEndAt: d(18),
+      retentionStatus: 'DUE_SOON',
+      status: 'ACTIVE',
+      fileCount: 3,
+      pageCount: 142,
+      size: 7025459,
+      custodian: '温故',
+      custodianId: 'u_wen',
+      location: 'A 区 12F 机要档案室 · 柜 S-02（双人双锁）',
+      description: '集团重点客户私有化部署框架协议、保密附件与两次补充协议，机密级，借阅须部门负责人与法务双重审批。',
+      keywords: ['私有化', '框架协议', '保密', '重点客户'],
+      updatedAt: at(-2, '15:30'),
+      createdAt: at(-900, '10:10'),
+      files: [
+        { id: 'af_021', archiveNo: 'LEGAL·2023·HT-0311-001', title: '私有化部署框架协议（签署正本）', docDate: d(-880), pageCount: 68, size: 3145728, format: 'PDF', securityLevel: 'SECRET', status: '原件', keywords: ['框架协议', '正本'] },
+        { id: 'af_022', archiveNo: 'LEGAL·2023·HT-0311-002', title: '保密与数据处理补充协议', docDate: d(-540), pageCount: 32, size: 1835008, format: 'PDF', securityLevel: 'SECRET', status: '原件', keywords: ['保密', '数据处理'] },
+        { id: 'af_023', archiveNo: 'LEGAL·2023·HT-0311-003', title: '第二次补充协议（交付范围调整）', docDate: d(-90), pageCount: 42, size: 2048000, format: 'PDF', securityLevel: 'SECRET', status: '复制件', keywords: ['补充协议', '交付范围'] }
+      ],
+      versions: [
+        { version: 'v1.2', note: '补录第二次补充协议并更新到期日', author: '温故', createdAt: at(-2, '15:30'), current: true },
+        { version: 'v1.1', note: '补录保密与数据处理补充协议', author: '温故', createdAt: at(-500, '14:00'), current: false },
+        { version: 'v1.0', note: '框架协议签署后立卷', author: '温故', createdAt: at(-900, '10:10'), current: false }
+      ],
+      accessLogs: [
+        { id: 'al_021', at: at(-2, '15:30'), user: '温故', action: '登记新版本', detail: 'v1.1 → v1.2，补录第二次补充协议', ip: '10.20.21.16' },
+        { id: 'al_022', at: at(-6, '10:45'), user: '林清越', action: '借阅审批通过', detail: '复制件借阅，用途：核对交付范围', ip: '10.20.33.28' },
+        { id: 'al_023', at: at(-7, '16:12'), user: '何知远', action: '查阅案卷', detail: '等保三级年度抽查', ip: '10.20.9.61' }
+      ]
+    },
+    {
+      id: 'ar_004',
+      code: 'PRJ·2025·XM-0206',
+      title: '丰麟云枢统一工作台 P30 交付档案',
+      categoryId: 'ac_project',
+      categoryName: '项目与交付档案',
+      year: 2025,
+      department: '平台研发部',
+      securityLevel: 'INTERNAL',
+      retention: '10Y',
+      retentionEndAt: d(1150),
+      retentionStatus: 'NORMAL',
+      status: 'ACTIVE',
+      fileCount: 4,
+      pageCount: 324,
+      size: 15728640,
+      custodian: '周予安',
+      custodianId: 'u_zhou',
+      location: 'C 区 10F 项目档案室 · 柜 P-08',
+      description: '统一工作台 P30 交付物、验收记录、性能压测报告与上线回滚预案，作为后续版本基线参考。',
+      keywords: ['P30', '统一工作台', '交付', '验收'],
+      updatedAt: at(-4, '17:05'),
+      createdAt: at(-300, '09:00'),
+      files: [
+        { id: 'af_031', archiveNo: 'PRJ·2025·XM-0206-001', title: 'P30 交付物清单与版本基线说明', docDate: d(-280), pageCount: 54, size: 2097152, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['交付物', '基线'] },
+        { id: 'af_032', archiveNo: 'PRJ·2025·XM-0206-002', title: '验收测试报告与缺陷闭环记录', docDate: d(-260), pageCount: 128, size: 5242880, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['验收', '缺陷'] },
+        { id: 'af_033', archiveNo: 'PRJ·2025·XM-0206-003', title: '性能压测与容量评估报告', docDate: d(-250), pageCount: 76, size: 4194304, format: 'PDF', securityLevel: 'INTERNAL', status: '复制件', keywords: ['压测', '容量'] },
+        { id: 'af_034', archiveNo: 'PRJ·2025·XM-0206-004', title: '上线回滚预案与演练记录', docDate: d(-240), pageCount: 66, size: 4194304, format: 'DOCX', securityLevel: 'INTERNAL', status: '复制件', keywords: ['回滚', '演练'] }
+      ],
+      versions: [
+        { version: 'v1.1', note: '补录上线回滚演练记录', author: '周予安', createdAt: at(-4, '17:05'), current: true },
+        { version: 'v1.0', note: '项目验收后立卷', author: '周予安', createdAt: at(-300, '09:00'), current: false }
+      ],
+      accessLogs: [
+        { id: 'al_031', at: at(-4, '17:05'), user: '周予安', action: '登记新版本', detail: 'v1.0 → v1.1，补录演练记录', ip: '10.20.44.19' },
+        { id: 'al_032', at: at(-11, '11:30'), user: '江以宁', action: '查阅案卷', detail: '参考性能压测口径', ip: '10.20.44.52' }
+      ]
+    },
+    {
+      id: 'ar_005',
+      code: 'ADMIN·2022·HY-0451',
+      title: '2022 年度总经理办公会会议纪要档案',
+      categoryId: 'ac_admin',
+      categoryName: '行政与会议档案',
+      year: 2022,
+      department: '综合管理部',
+      securityLevel: 'INTERNAL',
+      retention: '5Y',
+      retentionEndAt: d(-40),
+      retentionStatus: 'EXPIRED',
+      status: 'CLOSED',
+      fileCount: 2,
+      pageCount: 96,
+      size: 4194304,
+      custodian: '沈聿',
+      custodianId: 'u_shen',
+      location: 'A 区 12F 综合档案室 · 柜 M-05',
+      description: '2022 年度总经理办公会纪要汇编与决议事项跟踪表，保管期限 5 年，已到期待鉴定。',
+      keywords: ['办公会', '纪要', '到期鉴定'],
+      updatedAt: at(-22, '10:00'),
+      createdAt: at(-1400, '09:00'),
+      files: [
+        { id: 'af_041', archiveNo: 'ADMIN·2022·HY-0451-001', title: '总经理办公会纪要汇编（2022 年度）', docDate: d(-1300), pageCount: 64, size: 2621440, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['纪要', '汇编'] },
+        { id: 'af_042', archiveNo: 'ADMIN·2022·HY-0451-002', title: '决议事项跟踪与销项表', docDate: d(-1280), pageCount: 32, size: 1572864, format: 'XLSX', securityLevel: 'INTERNAL', status: '复制件', keywords: ['决议', '跟踪'] }
+      ],
+      versions: [
+        { version: 'v1.0', note: '年度终了后立卷', author: '沈聿', createdAt: at(-1400, '09:00'), current: true }
+      ],
+      accessLogs: [
+        { id: 'al_041', at: at(-22, '10:00'), user: '沈聿', action: '到期核查', detail: '发起到期档案鉴定流程', ip: '10.20.15.8' }
+      ]
+    },
+    {
+      id: 'ar_006',
+      code: 'HR·2024·ZP-0129',
+      title: '2024 届校园招聘与录用档案',
+      categoryId: 'ac_hr',
+      categoryName: '人力资源档案',
+      year: 2024,
+      department: '人力资源部',
+      securityLevel: 'INTERNAL',
+      retention: '5Y',
+      retentionEndAt: d(25),
+      retentionStatus: 'DUE_SOON',
+      status: 'CLOSED',
+      fileCount: 3,
+      pageCount: 210,
+      size: 6291456,
+      custodian: '苏见微',
+      custodianId: 'u_su',
+      location: 'A 区 12F 综合档案室 · 柜 A-07',
+      description: '2024 届校园招聘计划、面试评价与录用审批材料，临期提醒中，需确认是否延长保管期限。',
+      keywords: ['校园招聘', '录用', '临期提醒'],
+      updatedAt: at(-8, '14:15'),
+      createdAt: at(-620, '09:30'),
+      files: [
+        { id: 'af_051', archiveNo: 'HR·2024·ZP-0129-001', title: '2024 届校园招聘计划与宣讲方案', docDate: d(-600), pageCount: 58, size: 2097152, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['招聘计划', '宣讲'] },
+        { id: 'af_052', archiveNo: 'HR·2024·ZP-0129-002', title: '面试评价表与录用审批单', docDate: d(-580), pageCount: 112, size: 3145728, format: 'PDF', securityLevel: 'INTERNAL', status: '原件', keywords: ['面试', '录用审批'] },
+        { id: 'af_053', archiveNo: 'HR·2024·ZP-0129-003', title: '录用人员报到与背景核验记录', docDate: d(-560), pageCount: 40, size: 1048576, format: 'PDF', securityLevel: 'INTERNAL', status: '复制件', keywords: ['报到', '背调'] }
+      ],
+      versions: [
+        { version: 'v1.0', note: '招聘项目结束后立卷', author: '苏见微', createdAt: at(-620, '09:30'), current: true }
+      ],
+      accessLogs: [
+        { id: 'al_051', at: at(-8, '14:15'), user: '苏见微', action: '查阅案卷', detail: '核对临期档案保管期限', ip: '10.20.18.7' }
+      ]
+    }
+  ]
+
+  const archiveBorrows = [
+    {
+      id: 'br_001',
+      code: 'JY-2026-0031',
+      volumeId: 'ar_003',
+      volumeCode: 'LEGAL·2023·HT-0311',
+      volumeTitle: '云枢平台私有化部署框架协议及补充协议',
+      fileId: 'af_023',
+      fileTitle: '第二次补充协议（交付范围调整）',
+      applicant: '林清越',
+      applicantId: 'u_lin',
+      department: '产品研发部',
+      purpose: '核对私有化部署交付范围与补充协议条款，用于 P34 需求评审',
+      borrowType: 'COPY',
+      status: 'PENDING',
+      submittedAt: at(-1, '10:20'),
+      days: 7,
+      dueAt: '',
+      approvedAt: '',
+      approver: '',
+      approverId: '',
+      comment: ''
+    },
+    {
+      id: 'br_002',
+      code: 'JY-2026-0028',
+      volumeId: 'ar_004',
+      volumeCode: 'PRJ·2025·XM-0206',
+      volumeTitle: '丰麟云枢统一工作台 P30 交付档案',
+      fileId: 'af_032',
+      fileTitle: '验收测试报告与缺陷闭环记录',
+      applicant: '陈亦然',
+      applicantId: 'u_chen',
+      department: '数字化中心',
+      purpose: '复核 P30 验收缺陷闭环情况，作为 P34 基线对照',
+      borrowType: 'VIEW',
+      status: 'APPROVED',
+      submittedAt: at(-4, '09:40'),
+      days: 5,
+      dueAt: d(2),
+      approvedAt: at(-3, '10:00'),
+      approver: '沈聿',
+      approverId: 'u_shen',
+      comment: '同意查阅，请在档案室终端查看，不得拍照外传。'
+    },
+    {
+      id: 'br_003',
+      code: 'JY-2026-0019',
+      volumeId: 'ar_001',
+      volumeCode: 'HR·2026·YW-0142',
+      volumeTitle: '2026 年度组织架构调整与岗位任职档案',
+      fileId: 'af_003',
+      fileTitle: '各部门职责交接清单（汇总）',
+      applicant: '陈亦然',
+      applicantId: 'u_chen',
+      department: '数字化中心',
+      purpose: '确认数字化中心并入后的职责交接范围',
+      borrowType: 'COPY',
+      status: 'RETURNED',
+      submittedAt: at(-14, '11:00'),
+      days: 3,
+      dueAt: at(-9, '11:00'),
+      approvedAt: at(-13, '09:20'),
+      approver: '苏见微',
+      approverId: 'u_su',
+      comment: '同意复制，用后请删除本地副本。',
+      returnedAt: at(-10, '15:30')
+    },
+    {
+      id: 'br_004',
+      code: 'JY-2026-0012',
+      volumeId: 'ar_002',
+      volumeCode: 'FIN·2021·CW-0087',
+      volumeTitle: '2021 年度财务决算与审计报告档案',
+      fileId: 'af_011',
+      fileTitle: '2021 年度财务决算报表（正本）',
+      applicant: '祁南',
+      applicantId: 'u_qi',
+      department: '品牌市场部',
+      purpose: '市场材料引用历史营收数据',
+      borrowType: 'ORIGINAL',
+      status: 'REJECTED',
+      submittedAt: at(-20, '14:00'),
+      days: 10,
+      dueAt: '',
+      approvedAt: at(-19, '09:10'),
+      approver: '罗嘉禾',
+      approverId: 'u_luo',
+      comment: '原件不可外借，请改为申请财务中心出具数据证明。'
+    }
+  ]
+
+  // ---------------------------------------------------------------- 知识库
+  const knowledgeSpaces = [
+    { id: 'ks_policy', name: '制度与流程', description: '公司制度、流程规范与操作指引', icon: '制' },
+    { id: 'ks_product', name: '产品与研发', description: '产品设计、研发规范与技术方案', icon: '研' },
+    { id: 'ks_delivery', name: '客户与交付', description: '实施方法、验收模板与客户案例', icon: '交' },
+    { id: 'ks_growth', name: '新人成长', description: '入职指引、岗位地图与学习路径', icon: '新' }
+  ]
+
+  const knowledgeCategories = [
+    { id: 'kc_office', spaceId: 'ks_policy', name: '协同办公制度' },
+    { id: 'kc_security', spaceId: 'ks_policy', name: '信息安全' },
+    { id: 'kc_workbench', spaceId: 'ks_product', name: '统一工作台' },
+    { id: 'kc_data', spaceId: 'ks_product', name: '数据智能' },
+    { id: 'kc_impl', spaceId: 'ks_delivery', name: '实施方法' },
+    { id: 'kc_onboard', spaceId: 'ks_growth', name: '入职指引' }
+  ]
+
+  const knowledgeArticles = [
+    {
+      id: 'ka_001',
+      code: 'KB-2026-0142',
+      spaceId: 'ks_policy',
+      spaceName: '制度与流程',
+      categoryId: 'kc_office',
+      categoryName: '协同办公制度',
+      title: '协同办公公告与已读回执操作指引',
+      summary: '说明公告发布、置顶、撤回与已读回执的完整操作路径，覆盖管理员与普通员工两类角色。',
+      status: 'PUBLISHED',
+      visibility: 'PUBLIC',
+      author: '林清越',
+      authorId: 'u_lin',
+      department: '产品研发部',
+      version: 'v1.3',
+      versionNo: 3,
+      publishedAt: at(-12, '10:00'),
+      updatedAt: at(-6, '16:20'),
+      createdAt: at(-40, '09:30'),
+      viewCount: 326,
+      reviewer: '陈亦然',
+      reviewedAt: at(-12, '09:40'),
+      reviewComment: '内容与当前版本一致，同意发布。',
+      tags: ['公告', '已读回执', '操作指引'],
+      content: [
+        '本指引适用于丰麟云枢统一工作台内「协同办公」微应用的公告中心，帮助管理员与员工准确完成公告发布、阅读确认与回执跟踪。',
+        '一、发布公告。管理员进入公告中心后点击「发起公告」，选择公告类别与优先级，填写标题、摘要与正文，可勾选置顶并上传附件；保存草稿后可再次编辑，确认无误后发布。',
+        '二、阅读回执。公告发布后，员工在工作台首页或公告中心打开公告即自动生成阅读回执，回执包含阅读人与阅读时间，可在公告详情的「已读回执」区域查看。',
+        '三、撤回与留痕。已发布公告支持撤回，撤回后不再展示在首页，但历史阅读回执仍完整保留，便于审计追溯。',
+        '四、注意事项。涉及薪酬、组织调整等敏感公告建议设置为重要或紧急优先级，并在发布前完成法务与人力资源复核。'
+      ],
+      attachments: [
+        { id: 'att_001', name: '公告发布操作手册.pdf', size: 1258291, contentType: 'application/pdf', uploadedAt: at(-40, '09:30') },
+        { id: 'att_002', name: '已读回执导出模板.xlsx', size: 94208, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', uploadedAt: at(-20, '14:10') }
+      ],
+      versions: [
+        { version: 'v1.3', versionNo: 3, note: '补充撤回留痕与敏感公告复核要求', author: '林清越', createdAt: at(-6, '16:20'), current: true },
+        { version: 'v1.2', versionNo: 2, note: '补充回执查看路径与导出模板', author: '林清越', createdAt: at(-20, '14:10'), current: false },
+        { version: 'v1.0', versionNo: 1, note: '首次发布', author: '林清越', createdAt: at(-40, '09:30'), current: false }
+      ],
+      comments: [
+        { id: 'kc_001', author: '苏见微', at: at(-5, '09:20'), content: '建议补充组织调整类公告的复核责任人，避免口径不一致。' },
+        { id: 'kc_002', author: '林清越', at: at(-4, '11:05'), content: '已在第四节补充法务与人力资源复核要求，感谢反馈。' },
+        { id: 'kc_003', author: '周予安', at: at(-2, '15:40'), content: '回执导出模板已同步到最新字段，可直接使用。' }
+      ]
+    },
+    {
+      id: 'ka_002',
+      code: 'KB-2026-0139',
+      spaceId: 'ks_product',
+      spaceName: '产品与研发',
+      categoryId: 'kc_workbench',
+      categoryName: '统一工作台',
+      title: '统一工作台微前端接入规范（P34 修订）',
+      summary: '统一微应用的构建方式、挂载协议、令牌与租户透传、权限点命名与联调检查项。',
+      status: 'PUBLISHED',
+      visibility: 'DEPARTMENT',
+      author: '周予安',
+      authorId: 'u_zhou',
+      department: '平台研发部',
+      version: 'v2.1',
+      versionNo: 4,
+      publishedAt: at(-9, '11:00'),
+      updatedAt: at(-3, '17:40'),
+      createdAt: at(-90, '10:00'),
+      viewCount: 198,
+      reviewer: '陈亦然',
+      reviewedAt: at(-9, '10:20'),
+      reviewComment: '接入协议已与平台侧确认，同意发布。',
+      tags: ['微前端', '接入规范', 'ESM', 'P34'],
+      content: [
+        '统一工作台通过 ESM 方式按应用清单动态装载各业务微应用，微应用独立构建、独立部署，不得直接依赖工作台内部实现。',
+        '一、挂载协议。微应用需导出 mount(el, props) 与 unmount()，props 至少包含 token、apiBase、tenantId、tenantName、userName、employeeId、permissions 与 roles。',
+        '二、样式隔离。构建时将样式以 inline 方式注入并携带唯一 style id，避免与工作台样式相互污染；组件类名统一业务前缀。',
+        '三、权限点。权限点采用「域:资源:动作」三段式命名，例如 oac:archive:read、oac:knowledge:write；前端仅做入口隐藏与按钮禁用，最终鉴权以服务端为准。',
+        '四、真实与演示模式。数据默认使用演示数据，显式开关切换真实接口；真实接口统一以 /api/<域>/** 暴露，出参适配收敛在客户端单一适配层。',
+        '五、联调检查项。装载失败需给出可读错误、深链切换页签需保持登录态、窄屏下导航需可横向滚动、关键页面需覆盖加载态、空态与错误态。'
+      ],
+      attachments: [
+        { id: 'att_011', name: '微前端接入检查清单.xlsx', size: 61440, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', uploadedAt: at(-90, '10:00') }
+      ],
+      versions: [
+        { version: 'v2.1', versionNo: 4, note: '补充 P34 权限点命名与真实模式适配要求', author: '周予安', createdAt: at(-3, '17:40'), current: true },
+        { version: 'v2.0', versionNo: 3, note: '更新挂载协议与样式隔离方案', author: '周予安', createdAt: at(-30, '14:00'), current: false },
+        { version: 'v1.2', versionNo: 2, note: '补充深链与移动端检查项', author: '周予安', createdAt: at(-60, '10:30'), current: false },
+        { version: 'v1.0', versionNo: 1, note: '首次发布', author: '周予安', createdAt: at(-90, '10:00'), current: false }
+      ],
+      comments: [
+        { id: 'kc_011', author: '江以宁', at: at(-2, '10:15'), content: '建议补充网关超时与重试约定，后端联调时需要。' }
+      ]
+    },
+    {
+      id: 'ka_003',
+      code: 'KB-2026-0145',
+      spaceId: 'ks_delivery',
+      spaceName: '客户与交付',
+      categoryId: 'kc_impl',
+      categoryName: '实施方法',
+      title: '私有化部署项目验收检查清单',
+      summary: '面向交付经理的私有化项目验收清单，覆盖环境、迁移、等保与培训四类检查项。',
+      status: 'PENDING',
+      visibility: 'PUBLIC',
+      author: '许砚',
+      authorId: 'u_xu',
+      department: '客户成功部',
+      version: 'v1.0',
+      versionNo: 1,
+      publishedAt: '',
+      updatedAt: at(0, '09:30'),
+      createdAt: at(-2, '15:00'),
+      viewCount: 12,
+      reviewer: '',
+      reviewedAt: '',
+      reviewComment: '',
+      tags: ['私有化', '验收', '交付'],
+      content: [
+        '本清单用于私有化部署项目上线前的验收准备，交付经理需逐项确认并在验收会上留档。',
+        '一、环境检查。确认生产环境资源规格、网络策略、域名证书与备份策略符合方案要求，完成健康检查与告警接入。',
+        '二、数据迁移。核对组织、人员、权限与历史业务数据的迁移完整性，抽样比对关键报表数据，保留迁移日志。',
+        '三、等保与安全。确认等保三级要求的身份鉴别、访问控制、安全审计与数据备份策略已落地，输出自查报告。',
+        '四、培训与移交。完成管理员与关键用户培训，移交运维手册与应急联系人清单。'
+      ],
+      attachments: [
+        { id: 'att_021', name: '私有化验收检查表.xlsx', size: 108544, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', uploadedAt: at(-2, '15:00') }
+      ],
+      versions: [
+        { version: 'v1.0', versionNo: 1, note: '提交审核', author: '许砚', createdAt: at(-2, '15:00'), current: true }
+      ],
+      comments: []
+    },
+    {
+      id: 'ka_004',
+      code: 'KB-2025-0088',
+      spaceId: 'ks_growth',
+      spaceName: '新人成长',
+      categoryId: 'kc_onboard',
+      categoryName: '入职指引',
+      title: '新员工第一周上手指南',
+      summary: '入职第一周需要完成的账号开通、制度学习、导师沟通与工作台使用路径。',
+      status: 'PUBLISHED',
+      visibility: 'PUBLIC',
+      author: '苏见微',
+      authorId: 'u_su',
+      department: '人力资源部',
+      version: 'v1.2',
+      versionNo: 2,
+      publishedAt: at(-45, '09:00'),
+      updatedAt: at(-30, '10:20'),
+      createdAt: at(-120, '09:00'),
+      viewCount: 512,
+      reviewer: '陈亦然',
+      reviewedAt: at(-45, '08:40'),
+      reviewComment: '路径与当前工作台一致，同意发布。',
+      tags: ['新员工', '入职', '工作台'],
+      content: [
+        '欢迎加入丰麟云创。第一周的目标是完成账号与权限开通、了解公司与部门制度、并与导师建立固定沟通节奏。',
+        '第一天：领取工牌与设备，登录丰麟云枢统一工作台完成首次密码修改，确认所属租户与部门信息。',
+        '第二天至第三天：阅读《员工手册》《信息安全规范》，在知识库完成制度学习打卡；由导师介绍团队目标与协作方式。',
+        '第四天：在协同办公中确认待办与公告，加入部门日程；在应用中心熟悉已订阅应用，按需申请权限。',
+        '第五天：与导师完成第一周复盘，明确下一阶段目标，并在任务中登记个人学习计划。'
+      ],
+      attachments: [
+        { id: 'att_031', name: '新员工入职清单.pdf', size: 471859, contentType: 'application/pdf', uploadedAt: at(-120, '09:00') }
+      ],
+      versions: [
+        { version: 'v1.2', versionNo: 2, note: '更新工作台与应用中心路径', author: '苏见微', createdAt: at(-30, '10:20'), current: true },
+        { version: 'v1.0', versionNo: 1, note: '首次发布', author: '苏见微', createdAt: at(-120, '09:00'), current: false }
+      ],
+      comments: [
+        { id: 'kc_031', author: '祁南', at: at(-20, '09:50'), content: '第一周复盘模板很有用，建议在附件中一并提供。' }
+      ]
+    },
+    {
+      id: 'ka_005',
+      code: 'KB-2026-0141',
+      spaceId: 'ks_policy',
+      spaceName: '制度与流程',
+      categoryId: 'kc_security',
+      categoryName: '信息安全',
+      title: '终端数据外发审批流程（草案）',
+      summary: '规范终端敏感数据外发的申请、审批与留痕要求，待信息安全委员会评审。',
+      status: 'REJECTED',
+      visibility: 'DEPARTMENT',
+      author: '何知远',
+      authorId: 'u_he',
+      department: '安全合规部',
+      version: 'v0.9',
+      versionNo: 2,
+      publishedAt: '',
+      updatedAt: at(-5, '16:00'),
+      createdAt: at(-10, '10:00'),
+      viewCount: 24,
+      reviewer: '陈亦然',
+      reviewedAt: at(-5, '16:30'),
+      reviewComment: '与等保三级审计要求冲突，缺少二次审批层级，请补充后重新提交。',
+      tags: ['数据外发', '等保三级', '审批'],
+      content: [
+        '本草案定义终端敏感数据外发的申请、审批与留痕要求，适用于所有接入统一工作台的终端设备。',
+        '一、申请范围。涉及客户数据、财务数据与人事数据的外发均需提交申请，注明数据范围、接收方与用途。',
+        '二、审批层级。部门负责人初审，信息安全委员会复审，机密级数据需增加分管领导审批。',
+        '三、留痕要求。审批记录与数据外发日志保存不少于三年，支持按人员与时间检索。'
+      ],
+      attachments: [],
+      versions: [
+        { version: 'v0.9', versionNo: 2, note: '补充留痕要求后重新提交', author: '何知远', createdAt: at(-5, '16:00'), current: true },
+        { version: 'v0.5', versionNo: 1, note: '草案初稿', author: '何知远', createdAt: at(-10, '10:00'), current: false }
+      ],
+      comments: [
+        { id: 'kc_041', author: '陈亦然', at: at(-5, '16:30'), content: '请补充机密级数据的二次审批与审计留痕字段。' }
+      ]
+    },
+    {
+      id: 'ka_006',
+      code: 'KB-2026-0146',
+      spaceId: 'ks_product',
+      spaceName: '产品与研发',
+      categoryId: 'kc_data',
+      categoryName: '数据智能',
+      title: '经营分析指标口径速查',
+      summary: '收入、毛利、回款与续约率等核心指标的取数口径与责任部门速查。',
+      status: 'DRAFT',
+      visibility: 'PRIVATE',
+      author: '顾行舟',
+      authorId: 'u_gu',
+      department: '数字化中心',
+      version: 'v0.4',
+      versionNo: 1,
+      publishedAt: '',
+      updatedAt: at(0, '11:00'),
+      createdAt: at(-1, '11:00'),
+      viewCount: 0,
+      reviewer: '',
+      reviewedAt: '',
+      reviewComment: '',
+      tags: ['指标口径', '经营分析'],
+      content: [
+        '本速查用于统一经营分析中的指标口径，草稿阶段仅本人可见。',
+        '一、收入。按权责发生制确认，以验收或服务期间为准，不含税。',
+        '二、毛利。收入减去直接交付成本，直接成本含人工与采购外协。',
+        '三、回款。以银行到账为准，含预收款核销。',
+        '四、续约率。按期到期客户续约金额除以到期金额。'
+      ],
+      attachments: [],
+      versions: [
+        { version: 'v0.4', versionNo: 1, note: '补充续约率口径', author: '顾行舟', createdAt: at(0, '11:00'), current: true }
+      ],
+      comments: []
+    }
+  ]
+
+
   return {
     currentUser: { ...CURRENT_USER },
     announcements,
@@ -963,6 +1557,12 @@ export function createOacState() {
     schedules,
     tasks,
     todos,
+    archiveCategories,
+    archiveVolumes,
+    archiveBorrows,
+    knowledgeSpaces,
+    knowledgeCategories,
+    knowledgeArticles,
     createdAt: nowIso()
   }
 }

@@ -6,7 +6,13 @@ export const OAC_PERMISSIONS = {
   ANNOUNCEMENT_WRITE: 'oac:announcement:write',
   DOCUMENT_WRITE: 'oac:document:write',
   MEETING_WRITE: 'oac:meeting:write',
-  TASK_WRITE: 'oac:task:write'
+  TASK_WRITE: 'oac:task:write',
+  ARCHIVE_READ: 'oac:archive:read',
+  ARCHIVE_WRITE: 'oac:archive:write',
+  ARCHIVE_APPROVE: 'oac:archive:approve',
+  KNOWLEDGE_READ: 'oac:knowledge:read',
+  KNOWLEDGE_WRITE: 'oac:knowledge:write',
+  KNOWLEDGE_REVIEW: 'oac:knowledge:review'
 }
 
 export const ALL_OAC_PERMISSIONS = Object.values(OAC_PERMISSIONS)
@@ -16,7 +22,13 @@ export const PERMISSION_LABELS = {
   [OAC_PERMISSIONS.ANNOUNCEMENT_WRITE]: '公告发布',
   [OAC_PERMISSIONS.DOCUMENT_WRITE]: '文档维护',
   [OAC_PERMISSIONS.MEETING_WRITE]: '会议预约',
-  [OAC_PERMISSIONS.TASK_WRITE]: '任务协作'
+  [OAC_PERMISSIONS.TASK_WRITE]: '任务协作',
+  [OAC_PERMISSIONS.ARCHIVE_READ]: '档案查阅',
+  [OAC_PERMISSIONS.ARCHIVE_WRITE]: '档案著录与版本',
+  [OAC_PERMISSIONS.ARCHIVE_APPROVE]: '借阅审批',
+  [OAC_PERMISSIONS.KNOWLEDGE_READ]: '知识库访问',
+  [OAC_PERMISSIONS.KNOWLEDGE_WRITE]: '知识创作',
+  [OAC_PERMISSIONS.KNOWLEDGE_REVIEW]: '知识审核发布'
 }
 
 export const NAV_GROUPS = [
@@ -30,7 +42,9 @@ export const NAV_GROUPS = [
     label: '信息与知识',
     tabs: [
       { key: 'announcements', label: '公告中心', icon: '公', permission: OAC_PERMISSIONS.READ },
-      { key: 'documents', label: '文档库', icon: '档', permission: OAC_PERMISSIONS.READ }
+      { key: 'documents', label: '文档库', icon: '档', permission: OAC_PERMISSIONS.READ },
+      { key: 'archive', label: '档案管理', icon: '案', permission: OAC_PERMISSIONS.ARCHIVE_READ },
+      { key: 'knowledge', label: '知识库', icon: '知', permission: OAC_PERMISSIONS.KNOWLEDGE_READ }
     ]
   },
   {
@@ -58,20 +72,31 @@ export const PERSONAS = [
   {
     key: 'admin',
     label: '综合管理员视图',
-    hint: '行政与协同管理员：公告、文档、会议与任务全部可写',
+    hint: '行政与协同管理员：公告、文档、档案、知识、会议与任务全部可写',
     permissions: ALL_OAC_PERMISSIONS
   },
   {
     key: 'manager',
     label: '部门负责人视图',
-    hint: '部门负责人：可预约会议并推进团队任务，公告与文档只读',
-    permissions: [OAC_PERMISSIONS.READ, OAC_PERMISSIONS.MEETING_WRITE, OAC_PERMISSIONS.TASK_WRITE]
+    hint: '部门负责人：可预约会议、推进团队任务并创作知识，档案查阅与借阅审批受限',
+    permissions: [
+      OAC_PERMISSIONS.READ,
+      OAC_PERMISSIONS.MEETING_WRITE,
+      OAC_PERMISSIONS.TASK_WRITE,
+      OAC_PERMISSIONS.ARCHIVE_READ,
+      OAC_PERMISSIONS.KNOWLEDGE_READ,
+      OAC_PERMISSIONS.KNOWLEDGE_WRITE
+    ]
   },
   {
     key: 'staff',
     label: '普通员工视图',
-    hint: '普通员工：仅可查看公告、文档、会议与本人任务',
-    permissions: [OAC_PERMISSIONS.READ]
+    hint: '普通员工：可查看公告、文档、档案与知识，提交借阅申请，不可维护与审核',
+    permissions: [
+      OAC_PERMISSIONS.READ,
+      OAC_PERMISSIONS.ARCHIVE_READ,
+      OAC_PERMISSIONS.KNOWLEDGE_READ
+    ]
   }
 ]
 
@@ -220,5 +245,129 @@ export const TODO_TYPES = {
   ANNOUNCEMENT: '公告确认',
   TASK: '任务',
   MEETING: '会议',
-  DOCUMENT: '文档'
+  DOCUMENT: '文档',
+  ARCHIVE: '档案借阅',
+  KNOWLEDGE: '知识审核'
 }
+
+// ---------------------------------------------------------------- 档案管理
+// 密级沿用等保三级档案分级口径：公开 / 内部 / 机密
+export const ARCHIVE_SECURITY_LEVELS = [
+  { value: 'PUBLIC', label: '公开', tone: 'ok', mark: '公' },
+  { value: 'INTERNAL', label: '内部', tone: 'info', mark: '内' },
+  { value: 'SECRET', label: '机密', tone: 'danger', mark: '密' }
+]
+
+export const ARCHIVE_SECURITY_MAP = ARCHIVE_SECURITY_LEVELS.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const RETENTION_PERIODS = [
+  { value: 'PERMANENT', label: '永久保管', short: '永久', tone: 'copper' },
+  { value: '30Y', label: '30 年', short: '30年', tone: 'ok' },
+  { value: '10Y', label: '10 年', short: '10年', tone: 'info' },
+  { value: '5Y', label: '5 年', short: '5年', tone: 'warn' }
+]
+
+export const RETENTION_PERIOD_MAP = RETENTION_PERIODS.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+// 到期提醒阈值：到期前 30 天进入临期提醒
+export const RETENTION_DUE_SOON_DAYS = 30
+
+export const RETENTION_STATUSES = [
+  { value: 'NORMAL', label: '保管正常', tone: 'ok' },
+  { value: 'DUE_SOON', label: '临期提醒', tone: 'warn' },
+  { value: 'EXPIRED', label: '已到期', tone: 'danger' }
+]
+
+export const RETENTION_STATUS_MAP = RETENTION_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const ARCHIVE_VOLUME_STATUSES = [
+  { value: 'ACTIVE', label: '在库', tone: 'ok' },
+  { value: 'CLOSED', label: '已立卷', tone: 'info' },
+  { value: 'TRANSFERRED', label: '已移交', tone: 'gray' },
+  { value: 'DESTROYED', label: '已销毁', tone: 'danger' }
+]
+
+export const ARCHIVE_VOLUME_STATUS_MAP = ARCHIVE_VOLUME_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const BORROW_TYPES = [
+  { value: 'VIEW', label: '查阅', hint: '在档案室或授权终端查阅，不可带走' },
+  { value: 'COPY', label: '复制', hint: '复制纸质或电子件，需登记用途' },
+  { value: 'ORIGINAL', label: '借出原件', hint: '原件借出，须按期归还并登记归还状态' }
+]
+
+export const BORROW_TYPE_MAP = BORROW_TYPES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const BORROW_STATUSES = [
+  { value: 'PENDING', label: '待审批', tone: 'warn' },
+  { value: 'APPROVED', label: '借阅中', tone: 'info' },
+  { value: 'RETURNED', label: '已归还', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+]
+
+export const BORROW_STATUS_MAP = BORROW_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const BORROW_ACTION_STATUSES = [
+  { value: 'ALL', label: '全部借阅' },
+  { value: 'PENDING', label: '待审批' },
+  { value: 'APPROVED', label: '借阅中' },
+  { value: 'RETURNED', label: '已归还' }
+]
+
+// ---------------------------------------------------------------- 知识库
+export const KNOWLEDGE_STATUSES = [
+  { value: 'DRAFT', label: '草稿', tone: 'gray' },
+  { value: 'PENDING', label: '待审核', tone: 'warn' },
+  { value: 'PUBLISHED', label: '已发布', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' },
+  { value: 'ARCHIVED', label: '已归档', tone: 'info' }
+]
+
+export const KNOWLEDGE_STATUS_MAP = KNOWLEDGE_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+// 可见性枚举与文档库一致：PUBLIC / DEPARTMENT / PRIVATE
+export const KNOWLEDGE_VISIBILITIES = [
+  { value: 'PUBLIC', label: '全员可见', tone: 'ok', mark: '全' },
+  { value: 'DEPARTMENT', label: '部门可见', tone: 'warn', mark: '部' },
+  { value: 'PRIVATE', label: '仅自己可见', tone: 'gray', mark: '私' }
+]
+
+export const KNOWLEDGE_VISIBILITY_MAP = KNOWLEDGE_VISIBILITIES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const KNOWLEDGE_STATUS_FILTERS = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'PUBLISHED', label: '已发布' },
+  { value: 'PENDING', label: '待审核' },
+  { value: 'DRAFT', label: '草稿' },
+  { value: 'REJECTED', label: '已驳回' }
+]
+
+export const KNOWLEDGE_SORTS = [
+  { value: 'updated', label: '最近更新' },
+  { value: 'published', label: '最近发布' },
+  { value: 'views', label: '最多浏览' }
+]
+

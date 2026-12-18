@@ -1,7 +1,7 @@
 // 协同办公演示数据服务：与真实接口 /api/oac/** 同一套路径、查询参数与出参形状
 import { createOacState } from './data'
 import { TASK_ACTIONS } from '../constants'
-import { todayISO } from '../format'
+import { addDays, todayISO } from '../format'
 
 const BASE = 'http://oac.mock'
 
@@ -471,6 +471,480 @@ export function createMockTransport(initialState = createOacState()) {
     return clone(taskDetail(item))
   }
 
+  // ---------------------------------------------------------------- 档案管理
+  function daysBetween(from, to) {
+    const start = new Date(`${from}T00:00:00`).getTime()
+    const end = new Date(`${to}T00:00:00`).getTime()
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      return null
+    }
+    return Math.round((end - start) / 86400000)
+  }
+
+  function withRetention(volume) {
+    const item = clone(volume)
+    const { versions, accessLogs, ...rest } = item
+    const days = item.retentionEndAt ? daysBetween(today(), item.retentionEndAt) : null
+    return {
+      ...rest,
+      daysToExpire: days,
+      retentionStatus: days === null
+        ? 'NORMAL'
+        : days < 0 ? 'EXPIRED' : days <= 30 ? 'DUE_SOON' : 'NORMAL'
+    }
+  }
+
+  function listArchiveCategories() {
+    const counts = state.archiveVolumes.reduce((result, item) => {
+      result[item.categoryId] = (result[item.categoryId] || 0) + 1
+      return result
+    }, {})
+    return state.archiveCategories.map(category => ({
+      ...category,
+      volumeCount: counts[category.id] || 0
+    }))
+  }
+
+  function listArchiveVolumes(query) {
+    const keyword = text(query.get('keyword'))
+    const categoryId = query.get('categoryId') || ''
+    const retention = query.get('retention') || ''
+    const retentionStatus = query.get('retentionStatus') || ''
+    const status = query.get('status') || ''
+    let items = state.archiveVolumes.slice()
+    if (categoryId && categoryId !== 'ALL') {
+      items = items.filter(item => item.categoryId === categoryId)
+    }
+    if (retention && retention !== 'ALL') {
+      items = items.filter(item => item.retention === retention)
+    }
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    let mapped = items.map(withRetention)
+    if (retentionStatus && retentionStatus !== 'ALL') {
+      mapped = mapped.filter(item => item.retentionStatus === retentionStatus)
+    }
+    if (keyword) {
+      mapped = mapped.filter(item =>
+        text(item.title).includes(keyword)
+        || text(item.code).includes(keyword)
+        || text(item.department).includes(keyword)
+        || text(item.description).includes(keyword)
+        || (item.keywords || []).some(tag => text(tag).includes(keyword)))
+    }
+    return pageOf(mapped, query.get('page'), query.get('size'))
+  }
+
+  function findArchiveVolume(id) {
+    const item = state.archiveVolumes.find(entry => entry.id === id)
+    if (!item) {
+      fail('案卷不存在或已移交档案室', 404)
+    }
+    return item
+  }
+
+  function recordArchiveAccess(volume, action, detail) {
+    volume.accessLogs = volume.accessLogs || []
+    const last = volume.accessLogs[0]
+    if (last && last.user === state.currentUser.name && last.action === action
+      && String(last.at).slice(0, 16) === nowIso().slice(0, 16)) {
+      return
+    }
+    volume.accessLogs.unshift({
+      id: `al_${Date.now()}`,
+      at: nowIso(),
+      user: state.currentUser.name,
+      action,
+      detail,
+      ip: '10.20.31.42'
+    })
+  }
+
+  function archiveVolumeDetail(id) {
+    const item = findArchiveVolume(id)
+    recordArchiveAccess(item, '查阅案卷', '查看案卷详情与卷内文件目录')
+    return withRetention(item)
+  }
+
+  function addArchiveVersion(id, body) {
+    const item = findArchiveVolume(id)
+    if (!body?.note) {
+      fail('版本变更说明不能为空', 422)
+    }
+    const current = String(item.versions[0]?.version || 'v1.0').replace('v', '')
+    const [major, minor = '0'] = current.split('.')
+    const version = `v${major}.${Number(minor) + 1}`
+    item.versions = item.versions.map(entry => ({ ...entry, current: false }))
+    item.versions.unshift({
+      version,
+      note: body.note,
+      author: state.currentUser.name,
+      createdAt: nowIso(),
+      current: true
+    })
+    item.updatedAt = nowIso()
+    recordArchiveAccess(item, '登记新版本', `新增版本 ${version}`)
+    return withRetention(item)
+  }
+
+  function findArchiveBorrow(id) {
+    const item = state.archiveBorrows.find(entry => entry.id === id)
+    if (!item) {
+      fail('借阅申请不存在', 404)
+    }
+    return item
+  }
+
+  function listArchiveBorrows(query) {
+    const status = query.get('status') || ''
+    const scope = query.get('scope') || 'all'
+    const volumeId = query.get('volumeId') || ''
+    let items = state.archiveBorrows.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (scope === 'mine') {
+      items = items.filter(item => item.applicantId === state.currentUser.id)
+    }
+    if (volumeId) {
+      items = items.filter(item => item.volumeId === volumeId)
+    }
+    items.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)))
+    return { items: clone(items), total: items.length }
+  }
+
+  function createArchiveBorrow(body) {
+    if (!body?.volumeId) {
+      fail('请选择借阅案卷', 422)
+    }
+    if (!body?.purpose) {
+      fail('借阅用途不能为空', 422)
+    }
+    const volume = findArchiveVolume(body.volumeId)
+    if (volume.status === 'DESTROYED' || volume.status === 'TRANSFERRED') {
+      fail('该案卷已销毁或移交，无法借阅', 409)
+    }
+    const duplicated = state.archiveBorrows.find(item =>
+      item.volumeId === body.volumeId
+      && item.applicantId === state.currentUser.id
+      && ['PENDING', 'APPROVED'].includes(item.status))
+    if (duplicated) {
+      fail('该案卷已有进行中的借阅申请，请勿重复提交', 409)
+    }
+    const days = Math.min(30, Math.max(1, Number(body.days) || 7))
+    const sequence = String(state.archiveBorrows.length + 32).padStart(4, '0')
+    const file = (volume.files || []).find(entry => entry.id === body.fileId)
+    const item = {
+      id: `br_${Date.now()}`,
+      code: `JY-${new Date().getFullYear()}-${sequence}`,
+      volumeId: volume.id,
+      volumeCode: volume.code,
+      volumeTitle: volume.title,
+      fileId: file ? file.id : '',
+      fileTitle: file ? file.title : '',
+      applicant: state.currentUser.name,
+      applicantId: state.currentUser.id,
+      department: state.currentUser.department,
+      purpose: body.purpose,
+      borrowType: body.borrowType || 'VIEW',
+      status: 'PENDING',
+      submittedAt: nowIso(),
+      days,
+      dueAt: '',
+      approvedAt: '',
+      approver: '',
+      approverId: '',
+      comment: ''
+    }
+    state.archiveBorrows.unshift(item)
+    recordArchiveAccess(volume, '提交借阅申请', `${item.code} · ${body.purpose}`)
+    return clone(item)
+  }
+
+  function reviewArchiveBorrow(id, body) {
+    const item = findArchiveBorrow(id)
+    if (item.status !== 'PENDING') {
+      fail('只有待审批的借阅申请可以审批', 409)
+    }
+    if (body?.approved) {
+      item.status = 'APPROVED'
+      item.approver = state.currentUser.name
+      item.approverId = state.currentUser.id
+      item.approvedAt = nowIso()
+      item.dueAt = addDays(today(), item.days)
+    } else {
+      item.status = 'REJECTED'
+      item.approver = state.currentUser.name
+      item.approverId = state.currentUser.id
+      item.approvedAt = nowIso()
+    }
+    item.comment = body?.comment || ''
+    const volume = state.archiveVolumes.find(entry => entry.id === item.volumeId)
+    if (volume) {
+      recordArchiveAccess(volume, body?.approved ? '借阅审批通过' : '借阅审批驳回',
+        `${item.code} · ${item.comment || '无附加说明'}`)
+    }
+    return clone(item)
+  }
+
+  function returnArchiveBorrow(id) {
+    const item = findArchiveBorrow(id)
+    if (item.status !== 'APPROVED') {
+      fail('只有借阅中的记录可以登记归还', 409)
+    }
+    item.status = 'RETURNED'
+    item.returnedAt = nowIso()
+    const volume = state.archiveVolumes.find(entry => entry.id === item.volumeId)
+    if (volume) {
+      recordArchiveAccess(volume, '登记归还', `${item.code} 已归还`)
+    }
+    return clone(item)
+  }
+
+  // ---------------------------------------------------------------- 知识库
+  function listKnowledgeSpaces() {
+    return state.knowledgeSpaces.map(space => {
+      const categories = state.knowledgeCategories
+        .filter(category => category.spaceId === space.id)
+        .map(category => ({
+          ...category,
+          articleCount: state.knowledgeArticles
+            .filter(article => article.categoryId === category.id).length
+        }))
+      return {
+        ...space,
+        categories,
+        articleCount: state.knowledgeArticles
+          .filter(article => article.spaceId === space.id).length
+      }
+    })
+  }
+
+  function listKnowledgeCategories(query) {
+    const spaceId = query.get('spaceId') || ''
+    return state.knowledgeCategories
+      .filter(category => !spaceId || category.spaceId === spaceId)
+      .map(category => ({
+        ...category,
+        articleCount: state.knowledgeArticles
+          .filter(article => article.categoryId === category.id).length
+      }))
+  }
+
+  function articleSummary(article) {
+    const { content, versions, comments, attachments, ...rest } = article
+    return {
+      ...rest,
+      attachmentCount: (attachments || []).length,
+      commentCount: (comments || []).length
+    }
+  }
+
+  function listKnowledgeArticles(query) {
+    const keyword = text(query.get('keyword'))
+    const spaceId = query.get('spaceId') || ''
+    const categoryId = query.get('categoryId') || ''
+    const status = query.get('status') || ''
+    const visibility = query.get('visibility') || ''
+    const sort = query.get('sort') || 'updated'
+    let items = state.knowledgeArticles.slice()
+    if (spaceId && spaceId !== 'ALL') {
+      items = items.filter(item => item.spaceId === spaceId)
+    }
+    if (categoryId && categoryId !== 'ALL') {
+      items = items.filter(item => item.categoryId === categoryId)
+    }
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (visibility && visibility !== 'ALL') {
+      items = items.filter(item => item.visibility === visibility)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.title).includes(keyword)
+        || text(item.summary).includes(keyword)
+        || text(item.code).includes(keyword)
+        || (item.tags || []).some(tag => text(tag).includes(keyword))
+        || (item.content || []).some(paragraph => text(paragraph).includes(keyword)))
+    }
+    if (sort === 'views') {
+      items.sort((a, b) => (b.viewCount || 0) - (a.viewCount || 0))
+    } else if (sort === 'published') {
+      items.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))
+    } else {
+      items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    }
+    return pageOf(items.map(articleSummary), query.get('page'), query.get('size'))
+  }
+
+  function findKnowledgeArticle(id) {
+    const item = state.knowledgeArticles.find(entry => entry.id === id)
+    if (!item) {
+      fail('文章不存在或已被删除', 404)
+    }
+    return item
+  }
+
+  function knowledgeArticleDetail(id) {
+    const item = findKnowledgeArticle(id)
+    item.viewCount = (item.viewCount || 0) + 1
+    return clone(item)
+  }
+
+  function createKnowledgeArticle(body) {
+    if (!body?.title) {
+      fail('文章标题不能为空', 422)
+    }
+    if (!body?.content) {
+      fail('文章正文不能为空', 422)
+    }
+    const space = state.knowledgeSpaces.find(entry => entry.id === body.spaceId)
+    const category = state.knowledgeCategories.find(entry => entry.id === body.categoryId)
+    const item = {
+      id: `ka_${Date.now()}`,
+      code: `KB-${new Date().getFullYear()}-${String(state.knowledgeArticles.length + 147).padStart(4, '0')}`,
+      spaceId: body.spaceId || space?.id || 'ks_policy',
+      spaceName: space?.name || '制度与流程',
+      categoryId: body.categoryId || category?.id || '',
+      categoryName: category?.name || '未分类',
+      title: body.title,
+      summary: body.summary || String(body.content).slice(0, 80),
+      status: 'DRAFT',
+      visibility: body.visibility || 'DEPARTMENT',
+      author: state.currentUser.name,
+      authorId: state.currentUser.id,
+      department: state.currentUser.department,
+      version: 'v1.0',
+      versionNo: 1,
+      publishedAt: '',
+      updatedAt: nowIso(),
+      createdAt: nowIso(),
+      viewCount: 0,
+      reviewer: '',
+      reviewedAt: '',
+      reviewComment: '',
+      tags: body.tags || [],
+      content: String(body.content)
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean),
+      attachments: body.attachments || [],
+      versions: [{
+        version: 'v1.0',
+        versionNo: 1,
+        note: body.changeNote || '创建文章',
+        author: state.currentUser.name,
+        createdAt: nowIso(),
+        current: true
+      }],
+      comments: []
+    }
+    state.knowledgeArticles.unshift(item)
+    return clone(item)
+  }
+
+  function updateKnowledgeArticle(id, body) {
+    const item = findKnowledgeArticle(id)
+    if (!body?.title) {
+      fail('文章标题不能为空', 422)
+    }
+    if (!body?.content) {
+      fail('文章正文不能为空', 422)
+    }
+    const versionNo = (item.versionNo || 1) + 1
+    const current = String(item.version || 'v1.0').replace('v', '').split('.')
+    const version = `v${current[0]}.${Number(current[1] || 0) + 1}`
+    if (body.title !== undefined) {
+      item.title = body.title
+    }
+    if (body.summary !== undefined) {
+      item.summary = body.summary
+    }
+    if (body.visibility) {
+      item.visibility = body.visibility
+    }
+    if (body.tags) {
+      item.tags = body.tags
+    }
+    if (body.categoryId) {
+      item.categoryId = body.categoryId
+      const category = state.knowledgeCategories.find(entry => entry.id === body.categoryId)
+      item.categoryName = category?.name || item.categoryName
+    }
+    item.content = String(body.content)
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean)
+    item.version = version
+    item.versionNo = versionNo
+    // 已发布或待审核的文章修改后回到草稿，需要重新提交审核
+    item.status = 'DRAFT'
+    item.updatedAt = nowIso()
+    item.versions = (item.versions || []).map(entry => ({ ...entry, current: false }))
+    item.versions.unshift({
+      version,
+      versionNo,
+      note: body.changeNote || '更新文章内容',
+      author: state.currentUser.name,
+      createdAt: nowIso(),
+      current: true
+    })
+    return clone(item)
+  }
+
+  function submitKnowledgeArticle(id) {
+    const item = findKnowledgeArticle(id)
+    if (!['DRAFT', 'REJECTED'].includes(item.status)) {
+      fail('只有草稿或已驳回的文章可以提交审核', 409)
+    }
+    if (!(item.content || []).length) {
+      fail('文章正文为空，无法提交审核', 422)
+    }
+    item.status = 'PENDING'
+    item.reviewComment = ''
+    item.updatedAt = nowIso()
+    return clone(item)
+  }
+
+  function reviewKnowledgeArticle(id, body) {
+    const item = findKnowledgeArticle(id)
+    if (item.status !== 'PENDING') {
+      fail('只有待审核的文章可以审核', 409)
+    }
+    if (body?.approved) {
+      item.status = 'PUBLISHED'
+      item.publishedAt = nowIso()
+      item.reviewer = state.currentUser.name
+      item.reviewedAt = nowIso()
+      item.reviewComment = body.comment || ''
+    } else {
+      item.status = 'REJECTED'
+      item.reviewer = state.currentUser.name
+      item.reviewedAt = nowIso()
+      item.reviewComment = body?.comment || '内容需要补充后重新提交'
+    }
+    item.updatedAt = nowIso()
+    return clone(item)
+  }
+
+  function addKnowledgeComment(id, body) {
+    if (!body?.content) {
+      fail('评论内容不能为空', 422)
+    }
+    const item = findKnowledgeArticle(id)
+    item.comments = item.comments || []
+    item.comments.push({
+      id: `kc_${Date.now()}`,
+      author: state.currentUser.name,
+      at: nowIso(),
+      content: body.content
+    })
+    return clone(item)
+  }
+
   function handle(rawPath, { method = 'GET', body } = {}) {
     const url = new URL(rawPath, BASE)
     const path = url.pathname
@@ -558,6 +1032,89 @@ export function createMockTransport(initialState = createOacState()) {
     const taskComment = path.match(/^\/api\/oac\/tasks\/([^/]+)\/comments$/)
     if (taskComment && upper === 'POST') {
       return addComment(taskComment[1], body)
+    }
+
+    // ---------- 档案管理 ----------
+    if (path === '/api/oac/archive/categories' && upper === 'GET') {
+      return clone(listArchiveCategories())
+    }
+    if (path === '/api/oac/archive/volumes' && upper === 'GET') {
+      return clone(listArchiveVolumes(query))
+    }
+    if (path === '/api/oac/archive/borrows' && upper === 'GET') {
+      return clone(listArchiveBorrows(query))
+    }
+    if (path === '/api/oac/archive/borrows' && upper === 'POST') {
+      return createArchiveBorrow(body)
+    }
+    const archiveVolumeMatch = path.match(/^\/api\/oac\/archive\/volumes\/([^/]+)$/)
+    if (archiveVolumeMatch && upper === 'GET') {
+      return clone(archiveVolumeDetail(archiveVolumeMatch[1]))
+    }
+    const archiveVersionMatch = path.match(/^\/api\/oac\/archive\/volumes\/([^/]+)\/versions$/)
+    if (archiveVersionMatch) {
+      if (upper === 'GET') {
+        return clone(findArchiveVolume(archiveVersionMatch[1]).versions || [])
+      }
+      if (upper === 'POST') {
+        return addArchiveVersion(archiveVersionMatch[1], body)
+      }
+    }
+    const archiveLogMatch = path.match(/^\/api\/oac\/archive\/volumes\/([^/]+)\/access-logs$/)
+    if (archiveLogMatch && upper === 'GET') {
+      return clone(findArchiveVolume(archiveLogMatch[1]).accessLogs || [])
+    }
+    const archiveReviewMatch = path.match(/^\/api\/oac\/archive\/borrows\/([^/]+)\/approve$/)
+    if (archiveReviewMatch && ['POST', 'PATCH'].includes(upper)) {
+      return reviewArchiveBorrow(archiveReviewMatch[1], body)
+    }
+    const archiveReturnMatch = path.match(/^\/api\/oac\/archive\/borrows\/([^/]+)\/return$/)
+    if (archiveReturnMatch && upper === 'POST') {
+      return returnArchiveBorrow(archiveReturnMatch[1])
+    }
+
+    // ---------- 知识库 ----------
+    if (path === '/api/oac/knowledge/spaces' && upper === 'GET') {
+      return clone(listKnowledgeSpaces())
+    }
+    if (path === '/api/oac/knowledge/categories' && upper === 'GET') {
+      return clone(listKnowledgeCategories(query))
+    }
+    if (path === '/api/oac/knowledge/articles' && upper === 'GET') {
+      return clone(listKnowledgeArticles(query))
+    }
+    if (path === '/api/oac/knowledge/articles' && upper === 'POST') {
+      return createKnowledgeArticle(body)
+    }
+    const knowledgeArticleMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)$/)
+    if (knowledgeArticleMatch) {
+      if (upper === 'GET') {
+        return knowledgeArticleDetail(knowledgeArticleMatch[1])
+      }
+      if (upper === 'PUT') {
+        return updateKnowledgeArticle(knowledgeArticleMatch[1], body)
+      }
+    }
+    const knowledgeVersionsMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)\/versions$/)
+    if (knowledgeVersionsMatch && upper === 'GET') {
+      return clone(findKnowledgeArticle(knowledgeVersionsMatch[1]).versions || [])
+    }
+    const knowledgeCommentsMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)\/comments$/)
+    if (knowledgeCommentsMatch) {
+      if (upper === 'GET') {
+        return clone(findKnowledgeArticle(knowledgeCommentsMatch[1]).comments || [])
+      }
+      if (upper === 'POST') {
+        return addKnowledgeComment(knowledgeCommentsMatch[1], body)
+      }
+    }
+    const knowledgeSubmitMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)\/submit$/)
+    if (knowledgeSubmitMatch && upper === 'POST') {
+      return submitKnowledgeArticle(knowledgeSubmitMatch[1])
+    }
+    const knowledgeReviewMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)\/review$/)
+    if (knowledgeReviewMatch && upper === 'POST') {
+      return reviewKnowledgeArticle(knowledgeReviewMatch[1], body)
     }
 
     fail(`演示服务未实现的接口：${upper} ${path}`, 404)

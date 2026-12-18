@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendBiEntries, expandAppEntries, normalizeAppManifest } from '../constants'
+import { appendBiEntries, appendOacEntries, expandAppEntries, normalizeAppManifest } from '../constants'
 
 describe('工作台应用清单接管', () => {
   it('资产占位在后端未订阅时也接管为可启动的固定资产入口', () => {
@@ -352,5 +352,32 @@ describe('工作台应用清单接管', () => {
 
     const searched = appendBiEntries([], '指标')
     expect(searched.map(item => item.appId)).toEqual(['fl-bi-metric'])
+  })
+
+  it('协同办公之后并列展开档案管理与知识库入口', () => {
+    const apps = appendOacEntries([
+      { appId: 'fl-oa', name: '丰麟云协同·协同办公', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-oa',
+      'fl-oac-archive',
+      'fl-oac-knowledge'
+    ])
+    expect(apps[1].name).toBe('丰麟云协同·档案管理')
+    expect(apps[1].entryPath).toBe('/apps/oac?tab=archive')
+    expect(apps[2].name).toBe('丰麟云协同·知识库')
+    expect(apps[2].entryPath).toBe('/apps/oac?tab=knowledge')
+    expect(apps.slice(1).every(item => item.subscription === 'SUBSCRIBED')).toBe(true)
+  })
+
+  it('档案与知识库入口不重复追加，关键词搜索只保留匹配入口', () => {
+    const existing = appendOacEntries([
+      { appId: 'fl-oac-archive', name: '丰麟云协同·档案管理', subscription: 'SUBSCRIBED' }
+    ])
+    expect(existing.filter(item => item.appId === 'fl-oac-archive')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-oac-knowledge')).toHaveLength(1)
+
+    const searched = appendOacEntries([], '知识')
+    expect(searched.map(item => item.appId)).toEqual(['fl-oac-knowledge'])
   })
 })

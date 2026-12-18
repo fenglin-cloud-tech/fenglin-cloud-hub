@@ -46,6 +46,10 @@ export function permissionSummary(permissions = []) {
     announcement: set.has(OAC_PERMISSIONS.ANNOUNCEMENT_WRITE),
     document: set.has(OAC_PERMISSIONS.DOCUMENT_WRITE),
     meeting: set.has(OAC_PERMISSIONS.MEETING_WRITE),
-    task: set.has(OAC_PERMISSIONS.TASK_WRITE)
+    task: set.has(OAC_PERMISSIONS.TASK_WRITE),
+    archiveWrite: set.has(OAC_PERMISSIONS.ARCHIVE_WRITE),
+    archiveApprove: set.has(OAC_PERMISSIONS.ARCHIVE_APPROVE),
+    knowledgeWrite: set.has(OAC_PERMISSIONS.KNOWLEDGE_WRITE),
+    knowledgeReview: set.has(OAC_PERMISSIONS.KNOWLEDGE_REVIEW)
   }
 }
