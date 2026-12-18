@@ -6,6 +6,9 @@ info:
     财务会计 P0 接口：科目表、币种与汇率、会计期间、核算维度、期初余额、
     凭证（录入/提交/审核/记账/红冲）、期末结转关账与财务报表。
 
+    P1 应收应付接口：往来单位主数据、销售/采购发票、收入确认、收款/付款、核销、
+    账龄、信用额度与催收提醒。
+
     统一约定：
     - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
       域内按 `@RequirePermission` 二次校验（纵深防御）。
@@ -16,7 +19,10 @@ info:
     - 关账后禁止在已关账期间录入或记账；跨期费用按期间规则落入之后最早的开放期间，
       并在凭证 `crossPeriod=true` 与 `memo` 中标记。
     - 权限点：`fin:read`、`fin:account:write`、`fin:voucher:write`、`fin:voucher:review`、
-      `fin:voucher:post`、`fin:period:close`、`fin:report:read`。
+      `fin:voucher:post`、`fin:period:close`、`fin:report:read`；
+      `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`。
+    - 往来单位当前为 P1 财务侧主数据（`sourceSystem=FIN`），后续由 CRM/SCM 主数据接管，
+      可按 `code` 迁移；财务单据保留编码与名称快照，历史单据不随主数据变更。
 servers:
   - url: http://localhost:8080
     description: 本地用户端网关
@@ -27,6 +33,9 @@ tags:
   - name: 报表
   - name: 基础资料
   - name: 元数据
+  - name: 往来单位
+  - name: 应收
+  - name: 应付
 
 paths:
   /api/fin/accounts/tree:
@@ -781,6 +790,907 @@ paths:
                       data: { $ref: '#/components/schemas/OpeningBalancePage' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  # ---------------------------------------------------------------- 往来单位
+
+  /api/fin/partners:
+    get:
+      tags: [往来单位]
+      summary: 往来单位列表
+      description: 按类型（客户/供应商）、状态与关键字查询；`x-permission` 为 `fin:ar:read` 或 `fin:ap:read` 任一。
+      operationId: listPartners
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string, enum: [CUSTOMER, SUPPLIER, BOTH] }
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按编码、名称或税号模糊匹配
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, DISABLED] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 往来单位分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PartnerPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [往来单位]
+      summary: 新增往来单位
+      description: |
+        客户需要 `fin:ar:write`，供应商需要 `fin:ap:write`，`BOTH` 需同时具备；
+        编码在同一租户内唯一。P1 阶段由财务维护，后续由 CRM/SCM 主数据接管。
+      operationId: createPartner
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePartnerRequest' }
+      responses:
+        '200':
+          description: 新增后的往来单位
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Partner' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/partners/{partnerId}:
+    get:
+      tags: [往来单位]
+      summary: 往来单位详情
+      operationId: getPartner
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: partnerId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 往来单位
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Partner' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [往来单位]
+      summary: 修改往来单位
+      description: 类型与编码不可修改；可调整名称、税号、信用额度、账期、联系人与状态。
+      operationId: updatePartner
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      parameters:
+        - name: partnerId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePartnerRequest' }
+      responses:
+        '200':
+          description: 修改后的往来单位
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Partner' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- 应收
+
+  /api/fin/ar/invoices:
+    get:
+      tags: [应收]
+      summary: 销售发票列表
+      operationId: listArInvoices
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: customerId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ArInvoiceStatus' }
+        - name: source
+          in: query
+          schema: { $ref: '#/components/schemas/ArInvoiceSource' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 销售发票分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoicePage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [应收]
+      summary: 新建销售发票
+      description: 客户必须为启用状态；到期日缺省按客户账期计算。新建后为草稿，需开具或收入确认。
+      operationId: createArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateArInvoiceRequest' }
+      responses:
+        '200':
+          description: 新建后的销售发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/ar/invoices/{invoiceId}:
+    get:
+      tags: [应收]
+      summary: 销售发票详情
+      operationId: getArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      responses:
+        '200':
+          description: 销售发票（含核销明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [应收]
+      summary: 修改销售发票
+      description: 仅草稿且未确认收入可修改。
+      operationId: updateArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateArInvoiceRequest' }
+      responses:
+        '200':
+          description: 修改后的销售发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ar/invoices/{invoiceId}/issue:
+    post:
+      tags: [应收]
+      summary: 开具销售发票
+      description: |
+        DRAFT → ISSUED，未确认收入时自动完成收入确认，生成“借应收账款、贷主营业务收入及应交税费”凭证。
+        开具前按客户信用额度校验敞口，超额默认 422；显式 `overrideCreditLimit=true` 时放行并标记
+        `creditOverridden=true`。成功发布 `fl.fin.ar.invoice.issued.v1`。
+      operationId: issueArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:issue
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueInvoiceRequest' }
+      responses:
+        '200':
+          description: 开具后的销售发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/ar/invoices/{invoiceId}/recognize:
+    post:
+      tags: [应收]
+      summary: 收入确认
+      description: 对合同来源发票可在开具前确认收入；同一发票只生成一张收入确认凭证，重复调用返回 409。
+      operationId: recognizeArRevenue
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:issue
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecognizeRevenueRequest' }
+      responses:
+        '200':
+          description: 收入确认后的销售发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ar/invoices/{invoiceId}/cancel:
+    post:
+      tags: [应收]
+      summary: 取消销售发票
+      description: 仅草稿且未确认收入可取消。
+      operationId: cancelArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 取消后的销售发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ar/invoices/{invoiceId}/dunning:
+    post:
+      tags: [应收]
+      summary: 记录催收提醒
+      description: 对未结清发票记录电话/邮件/短信/函件催收，返回催收记录。
+      operationId: remindArInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:write
+      parameters:
+        - $ref: '#/components/parameters/ArInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DunningRequest' }
+      responses:
+        '200':
+          description: 催收记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DunningRecord' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ar/receipts:
+    get:
+      tags: [应收]
+      summary: 收款单列表
+      operationId: listArReceipts
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: customerId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ArReceiptStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 收款单分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArReceiptPage' }
+    post:
+      tags: [应收]
+      summary: 新建收款单
+      operationId: createArReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:receipt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateArReceiptRequest' }
+      responses:
+        '200':
+          description: 新建后的收款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/fin/ar/receipts/{receiptId}:
+    get:
+      tags: [应收]
+      summary: 收款单详情
+      operationId: getArReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - $ref: '#/components/parameters/ArReceiptId'
+      responses:
+        '200':
+          description: 收款单（含核销明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArReceipt' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/ar/receipts/{receiptId}/confirm:
+    post:
+      tags: [应收]
+      summary: 收款登记
+      description: |
+        DRAFT → CONFIRMED，生成“借银行存款、贷应收账款”凭证并发布
+        `fl.fin.ar.receipt.registered.v1`。重复登记返回 409，不会重复生成凭证或事件。
+      operationId: confirmArReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:receipt
+      parameters:
+        - $ref: '#/components/parameters/ArReceiptId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 已登记收款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArReceipt' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ar/receipts/{receiptId}/allocations:
+    post:
+      tags: [应收]
+      summary: 收款核销
+      description: 按发票分摊收款金额；核销只影响子账，不重复生成总账凭证。
+      operationId: allocateArReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:receipt
+      parameters:
+        - $ref: '#/components/parameters/ArReceiptId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllocationRequest' }
+      responses:
+        '200':
+          description: 核销后的收款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArReceipt' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/ar/aging:
+    get:
+      tags: [应收]
+      summary: 应收账龄
+      description: 按未结清发票到期日划分未到期、1-30、31-60、61-90、90 天以上五档。
+      operationId: getArAging
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: customerId
+          in: query
+          schema: { type: string }
+        - name: asOf
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 应收账龄
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgingReport' }
+
+  /api/fin/ar/dunning:
+    get:
+      tags: [应收]
+      summary: 催收提醒清单
+      description: 列出逾期未结清发票，按逾期天数给出 LEVEL_1..LEVEL_4 催收等级与最近催收时间。
+      operationId: listArDunning
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ar:read
+      parameters:
+        - name: asOf
+          in: query
+          schema: { type: string, format: date }
+        - name: level
+          in: query
+          schema: { $ref: '#/components/schemas/DunningLevel' }
+        - name: minDaysOverdue
+          in: query
+          schema: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: 催收清单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DunningReport' }
+
+  # ---------------------------------------------------------------- 应付
+
+  /api/fin/ap/invoices:
+    get:
+      tags: [应付]
+      summary: 采购发票列表
+      operationId: listApInvoices
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:read
+      parameters:
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ApInvoiceStatus' }
+        - name: source
+          in: query
+          schema: { $ref: '#/components/schemas/ApInvoiceSource' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 采购发票分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoicePage' }
+    post:
+      tags: [应付]
+      summary: 新建采购发票
+      description: 供应商必须为启用状态；来源为 CONTRACT/EXPENSE 时必须提供来源单号。
+      operationId: createApInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApInvoiceRequest' }
+      responses:
+        '200':
+          description: 新建后的采购发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/ap/invoices/{invoiceId}:
+    get:
+      tags: [应付]
+      summary: 采购发票详情
+      operationId: getApInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:read
+      parameters:
+        - $ref: '#/components/parameters/ApInvoiceId'
+      responses:
+        '200':
+          description: 采购发票（含核销明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoice' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [应付]
+      summary: 修改采购发票
+      description: 仅草稿可修改。
+      operationId: updateApInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:write
+      parameters:
+        - $ref: '#/components/parameters/ApInvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApInvoiceRequest' }
+      responses:
+        '200':
+          description: 修改后的采购发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ap/invoices/{invoiceId}/register:
+    post:
+      tags: [应付]
+      summary: 采购发票登记
+      description: |
+        DRAFT → REGISTERED，生成“借费用/存货及进项税、贷应付账款”凭证并发布
+        `fl.fin.ap.invoice.registered.v1`；重复登记返回 409。
+      operationId: registerApInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:register
+      parameters:
+        - $ref: '#/components/parameters/ApInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 已登记采购发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ap/invoices/{invoiceId}/cancel:
+    post:
+      tags: [应付]
+      summary: 取消采购发票
+      description: 仅草稿可取消。
+      operationId: cancelApInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:write
+      parameters:
+        - $ref: '#/components/parameters/ApInvoiceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 取消后的采购发票
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApInvoice' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ap/payments:
+    get:
+      tags: [应付]
+      summary: 付款单列表
+      operationId: listApPayments
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:read
+      parameters:
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ApPaymentStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 付款单分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApPaymentPage' }
+    post:
+      tags: [应付]
+      summary: 新建付款单
+      description: 'paymentType=PREPAYMENT 表示预付款，确认时借记预付账款。'
+      operationId: createApPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApPaymentRequest' }
+      responses:
+        '200':
+          description: 新建后的付款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApPayment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/fin/ap/payments/{paymentId}:
+    get:
+      tags: [应付]
+      summary: 付款单详情
+      operationId: getApPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:read
+      parameters:
+        - $ref: '#/components/parameters/ApPaymentId'
+      responses:
+        '200':
+          description: 付款单（含核销明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApPayment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/fin/ap/payments/{paymentId}/confirm:
+    post:
+      tags: [应付]
+      summary: 付款完成
+      description: |
+        DRAFT → CONFIRMED，普通付款生成“借应付账款、贷银行存款”，预付款生成
+        “借预付账款、贷银行存款”凭证，并发布 `fl.fin.ap.payment.completed.v1`。
+      operationId: confirmApPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:payment
+      parameters:
+        - $ref: '#/components/parameters/ApPaymentId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 已确认付款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApPayment' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/fin/ap/payments/{paymentId}/allocations:
+    post:
+      tags: [应付]
+      summary: 付款核销
+      description: |
+        按采购发票分摊付款。普通付款只做子账分摊；预付款核销时补记
+        “借应付账款、贷预付账款”结转凭证（按核销明细幂等）。
+      operationId: allocateApPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:payment
+      parameters:
+        - $ref: '#/components/parameters/ApPaymentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllocationRequest' }
+      responses:
+        '200':
+          description: 核销后的付款单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ApPayment' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/fin/ap/aging:
+    get:
+      tags: [应付]
+      summary: 应付账龄
+      operationId: getApAging
+      security: [{ bearerAuth: [] }]
+      x-permission: fin:ap:read
+      parameters:
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: asOf
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 应付账龄
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgingReport' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -804,6 +1714,26 @@ components:
       in: query
       schema: { type: string, example: '2026-12' }
       description: 会计期间 YYYY-MM
+    ArInvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema: { type: string }
+    ArReceiptId:
+      name: receiptId
+      in: path
+      required: true
+      schema: { type: string }
+    ApInvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema: { type: string }
+    ApPaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string }
 
   responses:
     Unauthorized:
@@ -1386,6 +2316,452 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ExpenseCategoryMapping' }
 
+    # ---------------------------------------------------------------- 往来单位
+
+    PartnerType:
+      type: string
+      enum: [CUSTOMER, SUPPLIER, BOTH]
+    PartnerStatus:
+      type: string
+      enum: [ACTIVE, DISABLED]
+    Partner:
+      type: object
+      properties:
+        id: { type: string }
+        type: { $ref: '#/components/schemas/PartnerType' }
+        code: { type: string, example: CUST-001 }
+        name: { type: string }
+        taxNo: { type: string, nullable: true }
+        creditLimit: { type: number, nullable: true, description: '信用额度；null 表示不控制' }
+        creditDays: { type: integer, example: 30 }
+        contactName: { type: string, nullable: true }
+        contactPhone: { type: string, nullable: true }
+        contactEmail: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/PartnerStatus' }
+        sourceSystem: { type: string, enum: [FIN, CRM, SCM], description: '主数据来源；P1 为 FIN' }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PartnerPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Partner' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    CreatePartnerRequest:
+      type: object
+      required: [type, code, name]
+      properties:
+        type: { $ref: '#/components/schemas/PartnerType' }
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 128 }
+        taxNo: { type: string, maxLength: 40 }
+        creditLimit: { type: number }
+        creditDays: { type: integer, minimum: 0, maximum: 365, default: 30 }
+        contactName: { type: string, maxLength: 64 }
+        contactPhone: { type: string, maxLength: 32 }
+        contactEmail: { type: string, maxLength: 128 }
+        status: { $ref: '#/components/schemas/PartnerStatus' }
+        remark: { type: string, maxLength: 500 }
+    UpdatePartnerRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 128 }
+        taxNo: { type: string, maxLength: 40 }
+        creditLimit: { type: number }
+        creditDays: { type: integer, minimum: 0, maximum: 365 }
+        contactName: { type: string, maxLength: 64 }
+        contactPhone: { type: string, maxLength: 32 }
+        contactEmail: { type: string, maxLength: 128 }
+        status: { $ref: '#/components/schemas/PartnerStatus' }
+        remark: { type: string, maxLength: 500 }
+
+    # ---------------------------------------------------------------- 应收
+
+    ArInvoiceStatus:
+      type: string
+      enum: [DRAFT, ISSUED, PARTIALLY_RECEIVED, SETTLED, CANCELLED]
+    ArInvoiceSource:
+      type: string
+      enum: [MANUAL, CONTRACT]
+    ArRevenueStatus:
+      type: string
+      enum: [UNRECOGNIZED, RECOGNIZED]
+    ArCreditSummary:
+      type: object
+      properties:
+        customerId: { type: string }
+        creditLimit: { type: number, nullable: true }
+        exposure: { type: number, description: '已用敞口（未收金额合计）' }
+        available: { type: number, nullable: true }
+        exceeded: { type: boolean }
+    ArInvoice:
+      type: object
+      properties:
+        id: { type: string }
+        invoiceNo: { type: string, example: AR-202612-0001 }
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        customerId: { type: string }
+        customerCode: { type: string }
+        customerName: { type: string }
+        source: { $ref: '#/components/schemas/ArInvoiceSource' }
+        sourceRef: { type: string, nullable: true }
+        contractNo: { type: string, nullable: true }
+        currency: { type: string, example: CNY }
+        amountNet: { type: number }
+        taxRate: { type: number, description: '税率 0-1，DECIMAL(10,6)' }
+        taxAmount: { type: number }
+        totalAmount: { type: number }
+        receivedAmount: { type: number }
+        outstandingAmount: { type: number }
+        status: { $ref: '#/components/schemas/ArInvoiceStatus' }
+        revenueStatus: { $ref: '#/components/schemas/ArRevenueStatus' }
+        revenueRecognizedAt: { type: string, format: date-time, nullable: true }
+        creditOverridden: { type: boolean, description: '是否信用额度超额放行' }
+        description: { type: string, nullable: true }
+        voucherId: { type: string, nullable: true, description: '收入确认凭证 ID' }
+        voucherNo: { type: string, nullable: true }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/ArAllocation' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ArInvoicePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArInvoice' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+        credit: { $ref: '#/components/schemas/ArCreditSummary' }
+    CreateArInvoiceRequest:
+      type: object
+      required: [customerId, amountNet]
+      properties:
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date, description: '缺省按客户账期计算' }
+        customerId: { type: string }
+        source: { $ref: '#/components/schemas/ArInvoiceSource' }
+        sourceRef: { type: string, maxLength: 64 }
+        contractNo: { type: string, maxLength: 64 }
+        currency: { type: string, default: CNY }
+        amountNet: { type: number, description: '不含税金额，必须大于 0' }
+        taxRate: { type: number, default: 0 }
+        taxAmount: { type: number, description: '显式税额；缺省按不含税金额×税率计算' }
+        description: { type: string, maxLength: 500 }
+    RecognizeRevenueRequest:
+      type: object
+      properties:
+        revenueDate: { type: string, format: date }
+        comment: { type: string, maxLength: 200 }
+    IssueInvoiceRequest:
+      type: object
+      properties:
+        overrideCreditLimit: { type: boolean, default: false }
+        comment: { type: string, maxLength: 200 }
+    ArReceiptStatus:
+      type: string
+      enum: [DRAFT, CONFIRMED, PARTIALLY_ALLOCATED, ALLOCATED]
+    ArReceiptMethod:
+      type: string
+      enum: [BANK, CASH, OTHER]
+    ArReceipt:
+      type: object
+      properties:
+        id: { type: string }
+        receiptNo: { type: string, example: SK-202612-0001 }
+        receiptDate: { type: string, format: date }
+        customerId: { type: string }
+        customerCode: { type: string }
+        customerName: { type: string }
+        currency: { type: string }
+        amount: { type: number }
+        allocatedAmount: { type: number }
+        unallocatedAmount: { type: number }
+        method: { $ref: '#/components/schemas/ArReceiptMethod' }
+        referenceNo: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ArReceiptStatus' }
+        voucherId: { type: string, nullable: true }
+        voucherNo: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/ArAllocation' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ArReceiptPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArReceipt' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    CreateArReceiptRequest:
+      type: object
+      required: [customerId, amount]
+      properties:
+        receiptDate: { type: string, format: date }
+        customerId: { type: string }
+        amount: { type: number, description: '必须大于 0' }
+        method: { $ref: '#/components/schemas/ArReceiptMethod' }
+        referenceNo: { type: string, maxLength: 64 }
+        currency: { type: string, default: CNY }
+        remark: { type: string, maxLength: 500 }
+    ArAllocation:
+      type: object
+      properties:
+        id: { type: string }
+        receiptId: { type: string }
+        receiptNo: { type: string }
+        invoiceId: { type: string }
+        invoiceNo: { type: string }
+        amount: { type: number }
+        allocatedBy: { type: string }
+        allocatedUserName: { type: string, nullable: true }
+        allocatedAt: { type: string, format: date-time }
+    AllocationLineRequest:
+      type: object
+      required: [invoiceId, amount]
+      properties:
+        invoiceId: { type: string }
+        amount: { type: number, description: '必须大于 0 且不超过发票未收/未付金额' }
+    AllocationRequest:
+      type: object
+      required: [allocations]
+      properties:
+        allocations:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/AllocationLineRequest' }
+        comment: { type: string, maxLength: 200 }
+
+    # ---------------------------------------------------------------- 账龄与催收
+
+    AgingBucket:
+      type: object
+      properties:
+        code: { type: string, enum: [NOT_DUE, D1_30, D31_60, D61_90, D90_PLUS] }
+        label: { type: string, example: 1-30 天 }
+        amount: { type: number }
+        count: { type: integer }
+    AgingPartnerRow:
+      type: object
+      properties:
+        partnerId: { type: string }
+        partnerCode: { type: string }
+        partnerName: { type: string }
+        notDue: { type: number }
+        days1To30: { type: number }
+        days31To60: { type: number }
+        days61To90: { type: number }
+        above90: { type: number }
+        total: { type: number }
+    AgingReport:
+      type: object
+      properties:
+        direction: { type: string, enum: [AR, AP] }
+        asOf: { type: string, format: date }
+        invoiceCount: { type: integer }
+        totalOutstanding: { type: number }
+        buckets:
+          type: array
+          items: { $ref: '#/components/schemas/AgingBucket' }
+        partners:
+          type: array
+          items: { $ref: '#/components/schemas/AgingPartnerRow' }
+    DunningLevel:
+      type: string
+      enum: [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4]
+      description: '逾期 1-30/31-60/61-90/90 天以上'
+    DunningItem:
+      type: object
+      properties:
+        invoiceId: { type: string }
+        invoiceNo: { type: string }
+        partnerId: { type: string }
+        partnerCode: { type: string }
+        partnerName: { type: string }
+        dueDate: { type: string, format: date }
+        daysOverdue: { type: integer }
+        outstandingAmount: { type: number }
+        level: { $ref: '#/components/schemas/DunningLevel' }
+        lastRemindedAt: { type: string, format: date-time, nullable: true }
+    DunningReport:
+      type: object
+      properties:
+        asOf: { type: string, format: date }
+        level: { $ref: '#/components/schemas/DunningLevel' }
+        count: { type: integer }
+        totalOverdue: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DunningItem' }
+    DunningRequest:
+      type: object
+      properties:
+        level: { $ref: '#/components/schemas/DunningLevel' }
+        channel: { type: string, enum: [PHONE, EMAIL, SMS, LETTER], default: PHONE }
+        note: { type: string, maxLength: 500 }
+    DunningRecord:
+      type: object
+      properties:
+        id: { type: string }
+        invoiceId: { type: string }
+        level: { $ref: '#/components/schemas/DunningLevel' }
+        channel: { type: string }
+        note: { type: string, nullable: true }
+        remindedBy: { type: string }
+        remindedByName: { type: string, nullable: true }
+        remindedAt: { type: string, format: date-time }
+
+    # ---------------------------------------------------------------- 应付
+
+    ApInvoiceStatus:
+      type: string
+      enum: [DRAFT, REGISTERED, PARTIALLY_PAID, SETTLED, CANCELLED]
+    ApInvoiceSource:
+      type: string
+      enum: [MANUAL, CONTRACT, EXPENSE]
+    ApInvoice:
+      type: object
+      properties:
+        id: { type: string }
+        invoiceNo: { type: string, example: AP-202612-0001 }
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        supplierId: { type: string }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        source: { $ref: '#/components/schemas/ApInvoiceSource' }
+        sourceRef: { type: string, nullable: true }
+        currency: { type: string }
+        amountNet: { type: number }
+        taxRate: { type: number }
+        taxAmount: { type: number }
+        totalAmount: { type: number }
+        paidAmount: { type: number }
+        outstandingAmount: { type: number }
+        expenseAccountCode: { type: string, description: '借方费用/存货科目编码' }
+        status: { $ref: '#/components/schemas/ApInvoiceStatus' }
+        description: { type: string, nullable: true }
+        voucherId: { type: string, nullable: true }
+        voucherNo: { type: string, nullable: true }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/ApAllocation' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ApInvoicePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ApInvoice' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    CreateApInvoiceRequest:
+      type: object
+      required: [supplierId, amountNet]
+      properties:
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        supplierId: { type: string }
+        source: { $ref: '#/components/schemas/ApInvoiceSource' }
+        sourceRef: { type: string, maxLength: 64 }
+        currency: { type: string, default: CNY }
+        amountNet: { type: number }
+        taxRate: { type: number, default: 0 }
+        taxAmount: { type: number }
+        expenseAccountCode: { type: string, description: '缺省按来源映射：EXPENSE/MANUAL=660204，CONTRACT=1403' }
+        description: { type: string, maxLength: 500 }
+    ApPaymentType:
+      type: string
+      enum: [NORMAL, PREPAYMENT]
+    ApPaymentStatus:
+      type: string
+      enum: [DRAFT, CONFIRMED, PARTIALLY_ALLOCATED, ALLOCATED]
+    ApPayment:
+      type: object
+      properties:
+        id: { type: string }
+        paymentNo: { type: string, example: FK-202612-0001 }
+        paymentDate: { type: string, format: date }
+        supplierId: { type: string }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        currency: { type: string }
+        amount: { type: number }
+        allocatedAmount: { type: number }
+        unallocatedAmount: { type: number }
+        paymentType: { $ref: '#/components/schemas/ApPaymentType' }
+        method: { $ref: '#/components/schemas/ArReceiptMethod' }
+        referenceNo: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ApPaymentStatus' }
+        voucherId: { type: string, nullable: true }
+        voucherNo: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/ApAllocation' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ApPaymentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ApPayment' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    CreateApPaymentRequest:
+      type: object
+      required: [supplierId, amount]
+      properties:
+        paymentDate: { type: string, format: date }
+        supplierId: { type: string }
+        amount: { type: number, description: '必须大于 0' }
+        paymentType: { $ref: '#/components/schemas/ApPaymentType' }
+        method: { $ref: '#/components/schemas/ArReceiptMethod' }
+        referenceNo: { type: string, maxLength: 64 }
+        currency: { type: string, default: CNY }
+        remark: { type: string, maxLength: 500 }
+    ApAllocation:
+      type: object
+      properties:
+        id: { type: string }
+        paymentId: { type: string }
+        paymentNo: { type: string }
+        invoiceId: { type: string }
+        invoiceNo: { type: string }
+        amount: { type: number }
+        offsetVoucherId: { type: string, nullable: true, description: '预付款结转凭证 ID' }
+        offsetVoucherNo: { type: string, nullable: true }
+        allocatedBy: { type: string }
+        allocatedUserName: { type: string, nullable: true }
+        allocatedAt: { type: string, format: date-time }
+
   x-events:
     consumed:
       - topic: fl.expense.report.approved
@@ -1396,3 +2772,11 @@ components:
         description: 凭证记账
       - topic: fl.fin.period.closed.v1
         description: 会计期间关账
+      - topic: fl.fin.ar.invoice.issued.v1
+        description: 销售发票开具（含收入确认凭证），Outbox 事务性投递，消费端按 eventId 幂等
+      - topic: fl.fin.ar.receipt.registered.v1
+        description: 收款登记（含收款凭证）
+      - topic: fl.fin.ap.invoice.registered.v1
+        description: 采购发票登记（含发票凭证）
+      - topic: fl.fin.ap.payment.completed.v1
+        description: 应付付款完成（含付款/预付款凭证）

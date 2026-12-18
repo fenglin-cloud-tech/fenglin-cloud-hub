@@ -65,6 +65,12 @@
 | `fl.oac.announcement.published` | v1 | `fl-biz-oac` | 公告首次发布事件 |
 | `fl.oac.meeting.created` | v1 | `fl-biz-oac` | 会议预约创建事件 |
 | `fl.oac.task.assigned` | v1 | `fl-biz-oac` | 任务首次指派或改派事件 |
+| `fl.fin.voucher.posted` | v1 | `fl-biz-fin` | 财务会计凭证记账事件 |
+| `fl.fin.period.closed` | v1 | `fl-biz-fin` | 财务会计期间关账事件 |
+| `fl.fin.ar.invoice.issued` | v1 | `fl-biz-fin` | 应收销售发票开具（含收入确认凭证） |
+| `fl.fin.ar.receipt.registered` | v1 | `fl-biz-fin` | 应收收款登记（含收款凭证） |
+| `fl.fin.ap.invoice.registered` | v1 | `fl-biz-fin` | 应付采购发票登记（含发票凭证） |
+| `fl.fin.ap.payment.completed` | v1 | `fl-biz-fin` | 应付付款完成（含付款/预付款凭证） |
 
 ## 5. 变更流程
 
