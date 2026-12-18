@@ -8,7 +8,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 final class GrcTestSupport {
 
     static final String ALL_PERMISSIONS = "grc:read,grc:contract:write,grc:contract:approve,"
-            + "grc:contract:sign,grc:contract:archive";
+            + "grc:contract:sign,grc:contract:archive,"
+            + "grc:legal:read,grc:legal:write,grc:legal:close,"
+            + "grc:audit:read,grc:audit:write,grc:audit:execute";
+
+    static final String LEGAL_AUDIT_PERMISSIONS = "grc:legal:read,grc:legal:write,grc:legal:close,"
+            + "grc:audit:read,grc:audit:write,grc:audit:execute";
+
 
     private GrcTestSupport() {
     }

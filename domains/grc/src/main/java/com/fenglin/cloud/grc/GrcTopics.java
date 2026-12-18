@@ -20,6 +20,12 @@ final class GrcTopics {
     /** 合同终止。 */
     static final String CONTRACT_TERMINATED = "fl.grc.contract.terminated.v1";
 
+    /** 法务案件结案（GRC-02）：下游可冲销预计负债、释放风险敞口或触发回款核销。 */
+    static final String LEGAL_CASE_CLOSED = "fl.grc.legal.case.closed.v1";
+
+    /** 审计问题提出（GRC-03）：下游可创建整改待办、通知责任部门并纳入考核。 */
+    static final String AUDIT_FINDING_RAISED = "fl.grc.audit.finding.raised.v1";
+
     private GrcTopics() {
     }
 }

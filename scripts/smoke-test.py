@@ -139,7 +139,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 38
+          and summary.get('subscribedAppCount') == 43
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -181,10 +181,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 38 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 38
+    check('应用清单 43 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 43
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 40,
+          and len(apps.get('items', [])) == 45,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -257,6 +257,18 @@ def main():
           and contract_app.get('availability') == 'READY'
           and contract_app.get('entryPath') == '/apps/grc',
           str(contract_app))
+    legal_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-grc-legal'), {})
+    check('法务与诉讼应用已上线并返回 /apps/grc?tab=legal',
+          legal_app.get('name') == '法务与诉讼'
+          and legal_app.get('availability') == 'READY'
+          and legal_app.get('entryPath') == '/apps/grc?tab=legal',
+          str(legal_app))
+    audit_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-grc-audit'), {})
+    check('内控与审计应用已上线并返回 /apps/grc?tab=audit',
+          audit_app.get('name') == '内控与审计'
+          and audit_app.get('availability') == 'READY'
+          and audit_app.get('entryPath') == '/apps/grc?tab=audit',
+          str(audit_app))
     pay_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-pay'), {})
     check('薪酬与个税应用已上线并返回 /apps/pay',
           pay_app.get('name') == '薪酬与个税' and pay_app.get('availability') == 'READY'
