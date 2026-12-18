@@ -106,6 +106,16 @@ const APP_MANIFEST_OVERRIDES = {
     description: '供应商主数据、采购发票、付款核销、账龄分析、预付款与结算',
     entryPath: '/apps/fin?tab=ap'
   },
+  'fl-fin-budget': {
+    name: '丰麟云财务·全面预算',
+    description: '预算模型与版本、按维度编制、提交审批锁定、执行数与差异分析、预算检查',
+    entryPath: '/apps/fin?tab=budget'
+  },
+  'fl-fin-tax': {
+    name: '丰麟云财务·税务与发票',
+    description: '税率税码、销项/进项发票池、查验登记、增值税与附加税、企业所得税、税款缴纳与税务台账',
+    entryPath: '/apps/fin?tab=tax'
+  },
   // 资产域占位由前端接管为可启动的固定资产微应用：后端清单仍为 PLANNED / 未订阅时也允许进入
   'fl-asset': {
     name: '丰麟云资产·固定资产',
@@ -177,6 +187,8 @@ const HCM_PERF_ENTRY = {
 
 export const FIN_AR_APP_ID = 'fl-fin-ar'
 export const FIN_AP_APP_ID = 'fl-fin-ap'
+export const FIN_BUDGET_APP_ID = 'fl-fin-budget'
+export const FIN_TAX_APP_ID = 'fl-fin-tax'
 
 const FIN_AR_ENTRY = {
   appId: FIN_AR_APP_ID,
@@ -198,6 +210,26 @@ const FIN_AP_ENTRY = {
   entryPath: '/apps/fin?tab=ap'
 }
 
+const FIN_BUDGET_ENTRY = {
+  appId: FIN_BUDGET_APP_ID,
+  name: '丰麟云财务·全面预算',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '预算模型与版本、按维度编制、提交审批锁定、执行数与差异分析、预算检查',
+  initial: '预',
+  entryPath: '/apps/fin?tab=budget'
+}
+
+const FIN_TAX_ENTRY = {
+  appId: FIN_TAX_APP_ID,
+  name: '丰麟云财务·税务与发票',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '税率税码、销项/进项发票池、查验登记、增值税与附加税、企业所得税、税款缴纳与税务台账',
+  initial: '税',
+  entryPath: '/apps/fin?tab=tax'
+}
+
 export function normalizeAppManifest(app) {
   if (!app) {
     return app
@@ -206,8 +238,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -220,7 +252,7 @@ export function normalizeAppManifest(app) {
   }
 }
 
-// 已订阅清单展开：组织人事之后并列插入考勤、招聘、绩效入口；财务会计之后并列插入应收、应付入口
+// 已订阅清单展开：组织人事之后并列插入考勤、招聘、绩效入口；财务会计之后并列插入应收、应付、全面预算、税务与发票入口
 export function expandAppEntries(apps = []) {
   const result = []
   const list = Array.isArray(apps) ? apps : []
@@ -244,6 +276,12 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(FIN_AP_APP_ID)) {
         result.push({ ...app, ...FIN_AP_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_BUDGET_APP_ID)) {
+        result.push({ ...app, ...FIN_BUDGET_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_TAX_APP_ID)) {
+        result.push({ ...app, ...FIN_TAX_ENTRY, lastUsedAt: '' })
       }
     }
   })

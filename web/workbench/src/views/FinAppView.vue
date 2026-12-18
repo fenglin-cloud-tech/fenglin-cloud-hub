@@ -11,10 +11,12 @@ const error = ref('')
 const loading = ref(true)
 let moduleRef = null
 
-const currentTab = computed(() => (['ar', 'ap'].includes(route.query.tab) ? route.query.tab : ''))
+const currentTab = computed(() => (['ar', 'ap', 'budget', 'tax'].includes(route.query.tab) ? route.query.tab : ''))
 const pageTitle = computed(() => {
   if (currentTab.value === 'ar') return '丰麟云财务·应收与收入'
   if (currentTab.value === 'ap') return '丰麟云财务·应付与结算'
+  if (currentTab.value === 'budget') return '丰麟云财务·全面预算'
+  if (currentTab.value === 'tax') return '丰麟云财务·税务与发票'
   return '丰麟云财务·财务会计'
 })
 const pageSub = computed(() => {
@@ -23,6 +25,12 @@ const pageSub = computed(() => {
   }
   if (currentTab.value === 'ap') {
     return '供应商主数据、采购发票、付款核销、账龄分析、预付款与结算，共用统一登录态与权限点。'
+  }
+  if (currentTab.value === 'budget') {
+    return '预算模型与版本、按维度编制、提交审批锁定、执行数与差异分析、预算检查，共用统一登录态与权限点。'
+  }
+  if (currentTab.value === 'tax') {
+    return '税率税码、发票池与查验登记、增值税与附加税、企业所得税预缴、税款缴纳与税务台账，共用统一登录态与权限点。'
   }
   return '独立构建、独立部署的财务会计微应用，由工作台按应用清单装载；科目、凭证、期间与报表共用同一登录态、租户上下文与权限点，制单/审核/记账三权分离。'
 })

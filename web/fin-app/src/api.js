@@ -1,6 +1,34 @@
 import { createMockTransport } from './mock/transport'
 import { createArMockTransport } from './ar/mock'
 import { createApMockTransport } from './ap/mock'
+import { createBudgetMockTransport } from './budget/mock'
+import { createTaxMockTransport } from './tax/mock'
+import {
+  toBudgetChecks,
+  toBudgetDashboard,
+  toBudgetLinesRequest,
+  toBudgetModel,
+  toBudgetModels,
+  toBudgetVariance,
+  toBudgetVersion,
+  toBudgetVersions
+} from './budget/backend'
+import {
+  toTaxCit,
+  toTaxDashboard,
+  toTaxInvoice,
+  toTaxInvoices,
+  toTaxInvoiceRequest,
+  toTaxLedger,
+  toTaxPaymentRequest,
+  toTaxPayments,
+  toTaxRate,
+  toTaxRates,
+  toTaxRateRequest,
+  toTaxRateUpdate,
+  toTaxSurtax,
+  toTaxVatSummary
+} from './tax/backend'
 import {
   toAging as toArAging,
   toCollectionList as toArCollectionList,
@@ -152,13 +180,23 @@ export function createApi({
   mock = isMockEnabled(),
   transport,
   arTransport,
-  apTransport
+  apTransport,
+  budgetTransport,
+  taxTransport
 } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
   const arMock = mock ? (arTransport || createArMockTransport()) : null
   const apMock = mock ? (apTransport || createApMockTransport()) : null
+  const budgetMock = mock ? (budgetTransport || createBudgetMockTransport()) : null
+  const taxMock = mock ? (taxTransport || createTaxMockTransport()) : null
 
   async function request(path, { method = 'GET', body } = {}) {
+    if (budgetMock && budgetMock.handles(path)) {
+      return budgetMock.handle(path, { method, body, actor: userName })
+    }
+    if (taxMock && taxMock.handles(path)) {
+      return taxMock.handle(path, { method, body, actor: userName })
+    }
     if (arMock && arMock.handles(path)) {
       return arMock.handle(path, { method, body, actor: userName })
     }
@@ -258,7 +296,44 @@ export function createApi({
       createApPrepayment: body => request('/api/fin/ap/prepayments', { method: 'POST', body }),
       applyApPrepayment: (id, body) =>
         request(`/api/fin/ap/prepayments/${id}/apply`, { method: 'POST', body }),
-      apAging: () => request('/api/fin/ap/aging')
+      apAging: () => request('/api/fin/ap/aging'),
+      // 全面预算（mock 传输层直接返回视图模型）
+      budgetDashboard: () => request('/api/fin/budget/dashboard'),
+      budgetModels: params => request(withQuery('/api/fin/budget/models', params)),
+      budgetModel: id => request(`/api/fin/budget/models/${id}`),
+      budgetVersions: params => request(withQuery('/api/fin/budget/versions', params)),
+      budgetVersion: id => request(`/api/fin/budget/versions/${id}`),
+      saveBudgetLines: (id, body) =>
+        request(`/api/fin/budget/versions/${id}/lines`, { method: 'PUT', body }),
+      submitBudgetVersion: id =>
+        request(`/api/fin/budget/versions/${id}/submit`, { method: 'POST', body: {} }),
+      approveBudgetVersion: id =>
+        request(`/api/fin/budget/versions/${id}/approve`, { method: 'POST', body: {} }),
+      rejectBudgetVersion: (id, body) =>
+        request(`/api/fin/budget/versions/${id}/reject`, { method: 'POST', body }),
+      lockBudgetVersion: id =>
+        request(`/api/fin/budget/versions/${id}/lock`, { method: 'POST', body: {} }),
+      budgetVariance: id => request(`/api/fin/budget/versions/${id}/variance`),
+      budgetChecks: id => request(`/api/fin/budget/versions/${id}/checks`),
+      // 税务与发票
+      taxDashboard: () => request('/api/fin/tax/dashboard'),
+      taxPeriods: () => request('/api/fin/tax/periods'),
+      taxRates: params => request(withQuery('/api/fin/tax/rates', params)),
+      createTaxRate: body => request('/api/fin/tax/rates', { method: 'POST', body }),
+      updateTaxRate: (id, body) => request(`/api/fin/tax/rates/${id}`, { method: 'PUT', body }),
+      taxInvoices: params => request(withQuery('/api/fin/tax/invoices', params)),
+      verifyTaxInvoice: body => request('/api/fin/tax/invoices/verify', { method: 'POST', body }),
+      recheckTaxInvoice: id =>
+        request(`/api/fin/tax/invoices/${id}/verify`, { method: 'POST', body: {} }),
+      registerTaxInvoice: id =>
+        request(`/api/fin/tax/invoices/${id}/register`, { method: 'POST', body: {} }),
+      taxVatSummary: params => request(withQuery('/api/fin/tax/vat-summary', params)),
+      taxSurtax: params => request(withQuery('/api/fin/tax/surtax', params)),
+      taxCit: params => request(withQuery('/api/fin/tax/cit', params)),
+      taxPayments: params => request(withQuery('/api/fin/tax/payments', params)),
+      payTax: (id, body) =>
+        request(`/api/fin/tax/payments/${id}/pay`, { method: 'POST', body }),
+      taxLedger: params => request(withQuery('/api/fin/tax/ledger', params))
     }
   }
 
@@ -585,6 +660,91 @@ export function createApi({
         fetchAll('/api/fin/ap/invoices')
       ])
       return toApAging({ aging, invoices })
-    }
+    },
+    // 全面预算：真实模式按 /api/fin/budget/** 调用，经 budget/backend.js 适配
+    budgetDashboard: async () =>
+      toBudgetDashboard(await request('/api/fin/budget/dashboard')),
+    budgetModels: async params =>
+      toBudgetModels(await request(withQuery('/api/fin/budget/models', params))),
+    budgetModel: async id =>
+      toBudgetModel(await request(`/api/fin/budget/models/${id}`)),
+    budgetVersions: async params =>
+      toBudgetVersions(await request(withQuery('/api/fin/budget/versions', params))),
+    budgetVersion: async id =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}`)),
+    saveBudgetLines: async (id, body) =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/lines`, {
+        method: 'PUT',
+        body: toBudgetLinesRequest(body)
+      })),
+    submitBudgetVersion: async id =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/submit`, {
+        method: 'POST',
+        body: {}
+      })),
+    approveBudgetVersion: async id =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/approve`, {
+        method: 'POST',
+        body: {}
+      })),
+    rejectBudgetVersion: async (id, body) =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/reject`, {
+        method: 'POST',
+        body: { comment: body?.comment || '' }
+      })),
+    lockBudgetVersion: async id =>
+      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/lock`, {
+        method: 'POST',
+        body: {}
+      })),
+    budgetVariance: async id =>
+      toBudgetVariance(await request(`/api/fin/budget/versions/${id}/variance`)),
+    budgetChecks: async id =>
+      toBudgetChecks(await request(`/api/fin/budget/versions/${id}/checks`)),
+    // 税务与发票：真实模式按 /api/fin/tax/** 调用，经 tax/backend.js 适配
+    taxDashboard: async () =>
+      toTaxDashboard(await request('/api/fin/tax/dashboard')),
+    taxPeriods: async () => {
+      const payload = await request('/api/fin/tax/periods')
+      const rows = Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload) ? payload : [])
+      return {
+        items: rows.map(item => ({
+          id: String(item.id || item.period || item),
+          name: item.name || item.period || String(item)
+        }))
+      }
+    },
+    taxRates: async params =>
+      toTaxRates(await request(withQuery('/api/fin/tax/rates', params))),
+    createTaxRate: async body =>
+      toTaxRate(await request('/api/fin/tax/rates', { method: 'POST', body: toTaxRateRequest(body) })),
+    updateTaxRate: async (id, body) =>
+      toTaxRate(await request(`/api/fin/tax/rates/${id}`, { method: 'PUT', body: toTaxRateUpdate(body) })),
+    taxInvoices: async params =>
+      toTaxInvoices(await request(withQuery('/api/fin/tax/invoices', params))),
+    verifyTaxInvoice: async body =>
+      toTaxInvoice(await request('/api/fin/tax/invoices/verify', {
+        method: 'POST',
+        body: toTaxInvoiceRequest(body)
+      })),
+    recheckTaxInvoice: async id =>
+      toTaxInvoice(await request(`/api/fin/tax/invoices/${id}/verify`, { method: 'POST', body: {} })),
+    registerTaxInvoice: async id =>
+      toTaxInvoice(await request(`/api/fin/tax/invoices/${id}/register`, { method: 'POST', body: {} })),
+    taxVatSummary: async params =>
+      toTaxVatSummary(await request(withQuery('/api/fin/tax/vat-summary', params))),
+    taxSurtax: async params =>
+      toTaxSurtax(await request(withQuery('/api/fin/tax/surtax', params))),
+    taxCit: async params =>
+      toTaxCit(await request(withQuery('/api/fin/tax/cit', params))),
+    taxPayments: async params =>
+      toTaxPayments(await request(withQuery('/api/fin/tax/payments', params))),
+    payTax: async (id, body) =>
+      toTaxPayments({ items: [await request(`/api/fin/tax/payments/${id}/pay`, {
+        method: 'POST',
+        body: toTaxPaymentRequest(body)
+      })] }).items[0],
+    taxLedger: async params =>
+      toTaxLedger(await request(withQuery('/api/fin/tax/ledger', params)))
   }
 }

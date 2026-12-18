@@ -23,7 +23,13 @@ mount('#app', {
     'fin:ap:read',
     'fin:ap:write',
     'fin:ap:register',
-    'fin:ap:payment'
+    'fin:ap:payment',
+    'fin:budget:read',
+    'fin:budget:write',
+    'fin:budget:approve',
+    'fin:tax:read',
+    'fin:tax:write',
+    'fin:tax:file'
   ],
   roles: ['FIN_MANAGER'],
   // 默认演示数据；?finMock=0 / VITE_FIN_MOCK=0 显式切换真实接口
