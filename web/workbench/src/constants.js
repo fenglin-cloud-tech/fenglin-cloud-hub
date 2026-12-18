@@ -356,6 +356,7 @@ export const BI_METRIC_APP_ID = 'fl-bi-metric'
 
 export const OAC_ARCHIVE_APP_ID = 'fl-oac-archive'
 export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
+export const OAC_ADMIN_APP_ID = 'fl-oac-admin'
 
 export const MOM_BOM_APP_ID = 'fl-mom-bom'
 // appId 与制造域 wb_app 清单（domains/workbench V21__mom_apps.sql）保持一致，避免应用中心重复入口
@@ -436,6 +437,16 @@ const OAC_KNOWLEDGE_ENTRY = {
   description: '知识空间与分类、文章与版本历史、评论、附件元数据、全文检索、发布审核与可见性标识',
   initial: '知',
   entryPath: '/apps/oac?tab=knowledge'
+}
+
+const OAC_ADMIN_ENTRY = {
+  appId: OAC_ADMIN_APP_ID,
+  name: '丰麟云协同·行政服务',
+  brand: '丰麟云协同',
+  domain: 'OA',
+  description: '用车申请与派车归还、办公用品领用与库存、食堂订餐、宿舍分配、行政费用申请与行政服务台',
+  initial: '行',
+  entryPath: '/apps/oac?tab=admin'
 }
 
 const MOM_BOM_ENTRY = {
@@ -816,12 +827,12 @@ export function appendBiEntries(apps = [], keyword = '') {
   return [...list, ...entries]
 }
 
-// 协同域档案管理与知识库复用协同办公微应用，按页签深链，后端清单未提供时也并列展示
+// 协同域档案管理、知识库与行政服务复用协同办公微应用，按页签深链，后端清单未提供时也并列展示
 export function appendOacEntries(apps = [], keyword = '') {
   const list = Array.isArray(apps) ? apps : []
   const existing = new Set(list.map(app => app?.appId))
   const text = String(keyword || '').trim().toLowerCase()
-  const entries = [OAC_ARCHIVE_ENTRY, OAC_KNOWLEDGE_ENTRY]
+  const entries = [OAC_ARCHIVE_ENTRY, OAC_KNOWLEDGE_ENTRY, OAC_ADMIN_ENTRY]
     .filter(entry => !text || [entry.name, entry.brand, entry.domain]
       .some(value => String(value).toLowerCase().includes(text)))
     .filter(entry => !existing.has(entry.appId))

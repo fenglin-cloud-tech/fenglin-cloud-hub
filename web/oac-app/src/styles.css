@@ -3818,3 +3818,596 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- 行政服务 ---------- */
+
+.oac-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.oac-admin-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 18px 20px;
+  border-left: 3px solid var(--oac-brass);
+  background:
+    linear-gradient(102deg, rgba(171, 127, 48, 0.08), rgba(255, 255, 255, 0) 46%),
+    var(--oac-card);
+}
+
+.oac-admin-hero h2 {
+  margin: 4px 0 6px;
+  color: var(--oac-ink);
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: 19px;
+  letter-spacing: 0.6px;
+}
+
+.oac-admin-hero p {
+  max-width: 720px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.oac-admin-role {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 240px;
+  padding: 12px 14px;
+  border: 1px solid var(--oac-line);
+  border-radius: 4px;
+  background: #fbfaf7;
+}
+
+.oac-admin-role strong {
+  color: var(--oac-ink);
+  font-size: 14px;
+}
+
+.oac-admin-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.oac-admin-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.oac-admin-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--oac-line);
+  border-radius: 4px;
+  background: var(--oac-card);
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.oac-admin-tab:hover {
+  border-color: rgba(47, 111, 143, 0.45);
+}
+
+.oac-admin-tab.active {
+  border-color: var(--oac-azure);
+  background: linear-gradient(180deg, #f7fbfc, #eef5f7);
+  box-shadow: inset 0 -2px 0 var(--oac-azure);
+}
+
+.oac-admin-tab-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--oac-line);
+  border-radius: 3px;
+  background: #fff;
+  color: var(--oac-azure);
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: 15px;
+}
+
+.oac-admin-tab.active .oac-admin-tab-icon {
+  border-color: var(--oac-azure);
+  background: var(--oac-azure);
+  color: #fff;
+}
+
+.oac-admin-tab-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oac-admin-tab-text strong {
+  color: var(--oac-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oac-admin-tab-text small {
+  color: var(--oac-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.oac-admin-panel {
+  padding: 16px 18px 18px;
+}
+
+.oac-admin-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--oac-line-soft);
+}
+
+.oac-admin-toolbar .oac-filters {
+  flex: 1;
+}
+
+.oac-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.oac-admin-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border: 1px solid var(--oac-line-soft);
+  border-left: 2px solid var(--oac-line);
+  background: #fbfcfb;
+}
+
+.oac-admin-stat span {
+  color: var(--oac-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.4px;
+}
+
+.oac-admin-stat strong {
+  color: var(--oac-ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.oac-admin-stat.is-warn {
+  border-left-color: var(--oac-warn);
+  background: var(--oac-warn-soft);
+}
+
+.oac-admin-stat.is-info {
+  border-left-color: var(--oac-info);
+  background: var(--oac-info-soft);
+}
+
+.oac-admin-stat.is-ok {
+  border-left-color: var(--oac-ok);
+  background: var(--oac-ok-soft);
+}
+
+.oac-admin-stat.is-danger {
+  border-left-color: var(--oac-danger);
+  background: var(--oac-danger-soft);
+}
+
+.oac-admin-stat.is-brass {
+  border-left-color: var(--oac-brass);
+  background: var(--oac-brass-soft);
+}
+
+.oac-admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.oac-admin-table {
+  min-width: 860px;
+}
+
+.oac-admin-split .oac-admin-table {
+  min-width: 520px;
+}
+
+.oac-admin-table th.is-actions,
+.oac-admin-table td.is-actions {
+  width: 118px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.oac-admin-table td.is-actions .oac-btn + .oac-btn {
+  margin-left: 4px;
+}
+
+.oac-admin-table td strong {
+  color: var(--oac-ink);
+  font-weight: 600;
+}
+
+.oac-admin-table td .oac-muted {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.oac-admin-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.oac-admin-subpanel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--oac-line-soft);
+  border-radius: 4px;
+  background: #fdfefd;
+}
+
+.oac-admin-split .oac-admin-subpanel {
+  margin-top: 0;
+}
+
+.oac-admin-subhead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.oac-admin-subhead h3 {
+  margin-top: 2px;
+  color: var(--oac-ink);
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: 15px;
+}
+
+.oac-admin-week {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.oac-admin-week strong {
+  display: block;
+  color: var(--oac-ink);
+  font-size: 12.5px;
+}
+
+.oac-admin-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.oac-admin-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border: 1px solid var(--oac-line);
+  border-radius: 3px;
+  background: #fff;
+}
+
+.oac-admin-day span,
+.oac-admin-day small {
+  color: var(--oac-muted);
+  font-size: 10.5px;
+}
+
+.oac-admin-day strong {
+  color: var(--oac-ink);
+  font-size: 13px;
+}
+
+.oac-admin-day:hover {
+  border-color: rgba(47, 111, 143, 0.45);
+}
+
+.oac-admin-day.active {
+  border-color: var(--oac-azure);
+  background: var(--oac-azure-soft);
+}
+
+.oac-admin-day.today {
+  box-shadow: inset 0 0 0 1px var(--oac-brass);
+}
+
+.oac-meal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.oac-meal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--oac-line);
+  border-top: 2px solid var(--oac-azure);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.oac-meal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.oac-meal-head h3 {
+  color: var(--oac-ink);
+  font-size: 15px;
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+}
+
+.oac-meal-title {
+  color: var(--oac-azure);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.oac-meal-dishes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.oac-meal-dishes li {
+  padding: 2px 7px;
+  border: 1px solid var(--oac-line-soft);
+  border-radius: 2px;
+  background: #f7f9f8;
+  color: var(--oac-body);
+  font-size: 11px;
+}
+
+.oac-meal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--oac-line);
+  color: var(--oac-brass);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.oac-dorm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.oac-dorm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border: 1px solid var(--oac-line);
+  border-left: 3px solid var(--oac-ok);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.oac-dorm-card.is-full {
+  border-left-color: var(--oac-warn);
+  background: #fdfbf6;
+}
+
+.oac-dorm-card.is-maintenance {
+  border-left-color: var(--oac-danger);
+  background: #fdf8f7;
+}
+
+.oac-dorm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.oac-dorm-head h3 {
+  color: var(--oac-ink);
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.oac-dorm-bar {
+  height: 5px;
+  border-radius: 2px;
+  background: var(--oac-line-soft);
+  overflow: hidden;
+}
+
+.oac-dorm-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--oac-azure), var(--oac-brass));
+}
+
+.oac-dorm-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.oac-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.oac-catalog-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--oac-line);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.oac-catalog-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid rgba(171, 127, 48, 0.4);
+  border-radius: 3px;
+  background: var(--oac-brass-soft);
+  color: var(--oac-brass);
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: 16px;
+}
+
+.oac-catalog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.oac-catalog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oac-catalog-head strong {
+  color: var(--oac-ink);
+  font-size: 13px;
+}
+
+.oac-catalog-body p {
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.oac-catalog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--oac-muted);
+  font-size: 10.5px;
+}
+
+.oac-admin-solution {
+  max-width: 240px;
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 1180px) {
+  .oac-admin-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .oac-admin-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .oac-admin-hero {
+    flex-direction: column;
+  }
+
+  .oac-admin-role {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .oac-meal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oac-admin-days {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .oac-admin-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .oac-admin-panel {
+    padding: 12px;
+  }
+
+  .oac-admin-days {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .oac-admin-table th.is-actions,
+  .oac-admin-table td.is-actions {
+    width: auto;
+  }
+}
+
+@container (max-width: 1080px) {
+  .oac-admin-split,
+  .oac-meal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 1180px) {
+  .oac-admin-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 880px) {
+  .oac-admin-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 760px) {
+  .oac-admin-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

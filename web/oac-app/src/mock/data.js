@@ -2,6 +2,9 @@
 import { addDays, isoAt, todayISO } from '../format'
 
 const TODAY = todayISO()
+const TODAY_DATE = new Date(`${TODAY}T00:00:00`)
+// 演示食堂菜单按本周一至周五铺排，周六日回落到下周一
+const WEEK_START = addDays(TODAY, TODAY_DATE.getDay() === 0 ? 1 : 1 - TODAY_DATE.getDay())
 
 function d(offset) {
   return addDays(TODAY, offset)
@@ -1548,6 +1551,293 @@ export function createOacState() {
   ]
 
 
+  // ---------------------------------------------------------------- 行政服务
+  const adminVehicles = [
+    {
+      id: 'veh_a8', name: '丰麟 A8', plateNo: '京A·8F216', type: 'SEDAN', seats: 4,
+      driverId: 'd_zhouli', driverName: '周立', status: 'AVAILABLE'
+    },
+    {
+      id: 'veh_gl8', name: '别克 GL8', plateNo: '京A·6K903', type: 'MPV', seats: 7,
+      driverId: 'd_liqiang', driverName: '李强', status: 'DISPATCHED'
+    },
+    {
+      id: 'veh_bus', name: '丰田考斯特', plateNo: '京A·2D117', type: 'BUS', seats: 19,
+      driverId: 'd_wangjj', driverName: '王建军', status: 'AVAILABLE'
+    },
+    {
+      id: 'veh_van', name: '依维柯货车', plateNo: '京A·5T608', type: 'CARGO', seats: 3,
+      driverId: 'd_zhaolei', driverName: '赵磊', status: 'MAINTENANCE'
+    }
+  ]
+
+  const adminVehicleRequests = [
+    {
+      id: 'car_001', code: 'CAR-2026-0132', purpose: '客户方案汇报',
+      destination: '中关村软件园 6 号楼', passengerCount: 3, vehicleType: 'MPV',
+      startAt: at(0, '09:00'), endAt: at(0, '12:00'),
+      applicant: '林清越', department: '产品研发部', status: 'DISPATCHED',
+      vehicleId: 'veh_gl8', vehicleName: '别克 GL8', plateNo: '京A·6K903',
+      driverId: 'd_liqiang', driverName: '李强', dispatchNote: '已安排商务车，司机提前 15 分钟到位',
+      dispatchedAt: at(0, '08:20'), returnedAt: '', mileage: null, returnNote: '',
+      note: '需携带演示设备与样册', createdAt: at(-1, '16:40')
+    },
+    {
+      id: 'car_002', code: 'CAR-2026-0133', purpose: '机场接机',
+      destination: '首都机场 T3 航站楼', passengerCount: 2, vehicleType: 'MPV',
+      startAt: at(1, '14:00'), endAt: at(1, '17:30'),
+      applicant: '许砚', department: '客户成功部', status: 'PENDING',
+      vehicleId: '', vehicleName: '', plateNo: '', driverId: '', driverName: '',
+      dispatchNote: '', dispatchedAt: '', returnedAt: '', mileage: null, returnNote: '',
+      note: '客户航班 CA1832，预计 15:10 落地', createdAt: at(0, '08:05')
+    },
+    {
+      id: 'car_003', code: 'CAR-2026-0134', purpose: '园区物资搬运',
+      destination: '亦庄仓储中心', passengerCount: 1, vehicleType: 'CARGO',
+      startAt: at(0, '15:00'), endAt: at(0, '18:00'),
+      applicant: '沈聿', department: '综合管理部', status: 'PENDING',
+      vehicleId: '', vehicleName: '', plateNo: '', driverId: '', driverName: '',
+      dispatchNote: '', dispatchedAt: '', returnedAt: '', mileage: null, returnNote: '',
+      note: '搬运 12 箱办公用品，需尾板车', createdAt: at(0, '09:20')
+    },
+    {
+      id: 'car_004', code: 'CAR-2026-0128', purpose: '财务审计外出',
+      destination: '东城区审计局', passengerCount: 2, vehicleType: 'SEDAN',
+      startAt: at(-1, '09:00'), endAt: at(-1, '17:00'),
+      applicant: '罗嘉禾', department: '财务中心', status: 'RETURNED',
+      vehicleId: 'veh_a8', vehicleName: '丰麟 A8', plateNo: '京A·8F216',
+      driverId: 'd_zhouli', driverName: '周立', dispatchNote: '',
+      dispatchedAt: at(-1, '08:40'), returnedAt: at(-1, '17:26'), mileage: 68,
+      returnNote: '车辆已清洁并加满油', note: '', createdAt: at(-2, '10:10')
+    },
+    {
+      id: 'car_005', code: 'CAR-2026-0131', purpose: '客户参观接待',
+      destination: '丰麟云创展厅与亦庄数据中心', passengerCount: 8, vehicleType: 'BUS',
+      startAt: at(2, '10:00'), endAt: at(2, '16:30'),
+      applicant: '陈亦然', department: '数字化中心', status: 'PENDING',
+      vehicleId: '', vehicleName: '', plateNo: '', driverId: '', driverName: '',
+      dispatchNote: '', dispatchedAt: '', returnedAt: '', mileage: null, returnNote: '',
+      note: '随行讲解 2 人，需准备车载饮用水', createdAt: at(0, '10:30')
+    }
+  ]
+
+  const adminSupplyItems = [
+    { id: 'sup_001', code: 'ITEM-001', name: 'A4 复印纸 70g', category: 'PRINT', unit: '包', stock: 42, safetyStock: 20, location: 'A-01-03', monthlyIssued: 88 },
+    { id: 'sup_002', code: 'ITEM-002', name: '中性签字笔 0.5mm', category: 'STATIONERY', unit: '支', stock: 180, safetyStock: 50, location: 'A-02-01', monthlyIssued: 126 },
+    { id: 'sup_003', code: 'ITEM-003', name: '硒鼓 CF280A', category: 'PRINT', unit: '个', stock: 6, safetyStock: 4, location: 'A-03-02', monthlyIssued: 5 },
+    { id: 'sup_004', code: 'ITEM-004', name: '抽取式面巾纸', category: 'LIFE', unit: '提', stock: 12, safetyStock: 15, location: 'B-01-02', monthlyIssued: 36 },
+    { id: 'sup_005', code: 'ITEM-005', name: '无线鼠标', category: 'IT', unit: '个', stock: 0, safetyStock: 5, location: 'B-02-04', monthlyIssued: 4 },
+    { id: 'sup_006', code: 'ITEM-006', name: '牛皮纸笔记本 A5', category: 'STATIONERY', unit: '本', stock: 64, safetyStock: 20, location: 'A-02-03', monthlyIssued: 28 }
+  ]
+
+  const adminSupplyRequests = [
+    {
+      id: 'sup_req_001', code: 'SUP-2026-0311', itemId: 'sup_001', itemName: 'A4 复印纸 70g',
+      unit: '包', quantity: 10, reason: '部门月度打印补充', neededBy: d(2),
+      applicant: '林清越', department: '产品研发部', status: 'PENDING',
+      issuedQuantity: null, issuedAt: '', note: '', createdAt: at(0, '08:30')
+    },
+    {
+      id: 'sup_req_002', code: 'SUP-2026-0312', itemId: 'sup_004', itemName: '抽取式面巾纸',
+      unit: '提', quantity: 20, reason: '办公区与洽谈室补充', neededBy: d(1),
+      applicant: '苏见微', department: '人力资源部', status: 'PENDING',
+      issuedQuantity: null, issuedAt: '', note: '', createdAt: at(0, '09:05')
+    },
+    {
+      id: 'sup_req_003', code: 'SUP-2026-0308', itemId: 'sup_002', itemName: '中性签字笔 0.5mm',
+      unit: '支', quantity: 50, reason: '新人入职礼包', neededBy: d(-1),
+      applicant: '周予安', department: '平台研发部', status: 'ISSUED',
+      issuedQuantity: 50, issuedAt: at(-1, '10:20'), note: '已按整盒发放', createdAt: at(-2, '16:10')
+    },
+    {
+      id: 'sup_req_004', code: 'SUP-2026-0307', itemId: 'sup_005', itemName: '无线鼠标',
+      unit: '个', quantity: 2, reason: '外设更换', neededBy: d(-2),
+      applicant: '祁南', department: '品牌市场部', status: 'REJECTED',
+      issuedQuantity: null, issuedAt: '', note: '库存为零，待补货后重新申请', createdAt: at(-3, '11:40')
+    },
+    {
+      id: 'sup_req_005', code: 'SUP-2026-0313', itemId: 'sup_003', itemName: '硒鼓 CF280A',
+      unit: '个', quantity: 2, reason: '12F 打印间耗材更换', neededBy: d(3),
+      applicant: '江以宁', department: '平台研发部', status: 'PENDING',
+      issuedQuantity: null, issuedAt: '', note: '', createdAt: at(0, '10:05')
+    }
+  ]
+
+  const mealTemplates = [
+    {
+      mealType: 'BREAKFAST', title: '元气早餐', price: 8, quota: 80, ordered: 52,
+      dishes: ['小米粥 / 豆浆', '鲜肉包', '茶叶蛋', '凉拌时蔬']
+    },
+    {
+      mealType: 'LUNCH', title: '本周精选午餐', price: 22, quota: 160, ordered: 118,
+      dishes: ['黑椒牛柳', '清蒸鲈鱼', '蒜蓉西兰花', '紫菜蛋花汤']
+    },
+    {
+      mealType: 'DINNER', title: '轻食晚餐', price: 18, quota: 90, ordered: 36,
+      dishes: ['香菇滑鸡', '上汤娃娃菜', '杂粮饭', '时令水果']
+    }
+  ]
+
+  const adminMealMenus = Array.from({ length: 5 }).flatMap((_, dayIndex) =>
+    mealTemplates.map((template, mealIndex) => ({
+      id: `menu_${dayIndex + 1}_${mealIndex + 1}`,
+      date: addDays(WEEK_START, dayIndex),
+      mealType: template.mealType,
+      title: `${template.title} · 周${'一二三四五'[dayIndex]}`,
+      dishes: template.dishes,
+      price: template.price,
+      quota: template.quota,
+      ordered: Math.max(0, template.ordered - dayIndex * 6 + mealIndex * 3)
+    })))
+
+  const adminMealOrders = [
+    {
+      id: 'meal_001', code: 'MEAL-2026-0781', date: addDays(WEEK_START, 0), mealType: 'LUNCH',
+      menuId: 'menu_1_2', menuTitle: '本周精选午餐 · 周一', applicant: '林清越',
+      department: '产品研发部', status: 'SERVED', note: '', createdAt: at(-2, '09:10')
+    },
+    {
+      id: 'meal_002', code: 'MEAL-2026-0782', date: addDays(WEEK_START, 0), mealType: 'LUNCH',
+      menuId: 'menu_1_2', menuTitle: '本周精选午餐 · 周一', applicant: '周予安',
+      department: '平台研发部', status: 'SERVED', note: '少辣', createdAt: at(-2, '09:12')
+    },
+    {
+      id: 'meal_003', code: 'MEAL-2026-0786', date: addDays(WEEK_START, 1), mealType: 'LUNCH',
+      menuId: 'menu_2_2', menuTitle: '本周精选午餐 · 周二', applicant: '苏见微',
+      department: '人力资源部', status: 'RESERVED', note: '清真餐', createdAt: at(-1, '08:50')
+    },
+    {
+      id: 'meal_004', code: 'MEAL-2026-0788', date: addDays(WEEK_START, 1), mealType: 'DINNER',
+      menuId: 'menu_2_3', menuTitle: '轻食晚餐 · 周二', applicant: '江以宁',
+      department: '平台研发部', status: 'RESERVED', note: '加班餐', createdAt: at(-1, '10:05')
+    },
+    {
+      id: 'meal_005', code: 'MEAL-2026-0790', date: addDays(WEEK_START, 2), mealType: 'LUNCH',
+      menuId: 'menu_3_2', menuTitle: '本周精选午餐 · 周三', applicant: '祁南',
+      department: '品牌市场部', status: 'RESERVED', note: '', createdAt: at(0, '08:42')
+    },
+    {
+      id: 'meal_006', code: 'MEAL-2026-0791', date: addDays(WEEK_START, 2), mealType: 'BREAKFAST',
+      menuId: 'menu_3_1', menuTitle: '元气早餐 · 周三', applicant: '沈聿',
+      department: '综合管理部', status: 'RESERVED', note: '', createdAt: at(0, '08:12')
+    },
+    {
+      id: 'meal_007', code: 'MEAL-2026-0775', date: addDays(WEEK_START, -1), mealType: 'LUNCH',
+      menuId: 'menu_0_2', menuTitle: '本周精选午餐', applicant: '许砚',
+      department: '客户成功部', status: 'CANCELLED', note: '临时外出', createdAt: at(-3, '09:00')
+    }
+  ]
+
+  const adminDormRooms = [
+    { id: 'dorm_a301', building: 'A 栋', floor: 3, roomNo: '301', capacity: 4, occupied: 3, gender: 'MALE', monthlyFee: 600, status: 'AVAILABLE' },
+    { id: 'dorm_a302', building: 'A 栋', floor: 3, roomNo: '302', capacity: 4, occupied: 4, gender: 'MALE', monthlyFee: 600, status: 'FULL' },
+    { id: 'dorm_b201', building: 'B 栋', floor: 2, roomNo: '201', capacity: 2, occupied: 1, gender: 'FEMALE', monthlyFee: 750, status: 'AVAILABLE' },
+    { id: 'dorm_b202', building: 'B 栋', floor: 2, roomNo: '202', capacity: 2, occupied: 2, gender: 'FEMALE', monthlyFee: 750, status: 'FULL' },
+    { id: 'dorm_c101', building: 'C 栋', floor: 1, roomNo: '101', capacity: 6, occupied: 2, gender: 'MALE', monthlyFee: 450, status: 'AVAILABLE' },
+    { id: 'dorm_b305', building: 'B 栋', floor: 3, roomNo: '305', capacity: 1, occupied: 0, gender: 'FEMALE', monthlyFee: 900, status: 'MAINTENANCE' }
+  ]
+
+  const adminDormAssignments = [
+    { id: 'dorm_as_001', employeeId: 'u_zhou', employeeName: '周予安', department: '平台研发部', roomId: 'dorm_a301', building: 'A 栋', roomNo: '301', checkInDate: d(-120), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-120, '10:00') },
+    { id: 'dorm_as_002', employeeId: 'u_jiang', employeeName: '江以宁', department: '平台研发部', roomId: 'dorm_a301', building: 'A 栋', roomNo: '301', checkInDate: d(-88), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-88, '14:00') },
+    { id: 'dorm_as_003', employeeId: 'u_gu', employeeName: '顾行舟', department: '数字化中心', roomId: 'dorm_a302', building: 'A 栋', roomNo: '302', checkInDate: d(-200), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-200, '09:30') },
+    { id: 'dorm_as_004', employeeId: 'u_qi', employeeName: '祁南', department: '品牌市场部', roomId: 'dorm_b201', building: 'B 栋', roomNo: '201', checkInDate: d(-64), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-64, '16:20') },
+    { id: 'dorm_as_005', employeeId: 'u_su', employeeName: '苏见微', department: '人力资源部', roomId: 'dorm_b202', building: 'B 栋', roomNo: '202', checkInDate: d(-150), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-150, '11:00') },
+    { id: 'dorm_as_006', employeeId: 'u_he', employeeName: '何知远', department: '安全合规部', roomId: 'dorm_c101', building: 'C 栋', roomNo: '101', checkInDate: d(-30), checkOutDate: '', status: 'ACTIVE', note: '', createdAt: at(-30, '13:40') },
+    { id: 'dorm_as_007', employeeId: 'u_lin', employeeName: '林清越', department: '产品研发部', roomId: 'dorm_b305', building: 'B 栋', roomNo: '305', checkInDate: d(-240), checkOutDate: d(-20), status: 'CHECKED_OUT', note: '已购房退宿', createdAt: at(-240, '09:00') }
+  ]
+
+  const adminExpenses = [
+    {
+      id: 'exp_001', code: 'EXP-2026-0215', category: 'MEETING', amount: 4860,
+      reason: '年度供应商大会场地与设备租赁', occurredAt: d(-2), applicant: '沈聿',
+      department: '综合管理部', status: 'PENDING', approver: '', approvedAt: '',
+      comment: '', note: '附场地合同与发票', createdAt: at(-1, '15:20')
+    },
+    {
+      id: 'exp_002', code: 'EXP-2026-0216', category: 'OFFICE', amount: 1260,
+      reason: '办公区绿植租摆季度费用', occurredAt: d(-6), applicant: '沈聿',
+      department: '综合管理部', status: 'APPROVED', approver: '罗嘉禾',
+      approvedAt: at(-4, '10:30'), comment: '预算内，同意报销', note: '', createdAt: at(-5, '09:40')
+    },
+    {
+      id: 'exp_003', code: 'EXP-2026-0217', category: 'RECEPTION', amount: 3280,
+      reason: '重点客户方案评审接待晚餐', occurredAt: d(-1), applicant: '许砚',
+      department: '客户成功部', status: 'PENDING', approver: '', approvedAt: '',
+      comment: '', note: '随行 5 人，人均 656 元', createdAt: at(0, '09:00')
+    },
+    {
+      id: 'exp_004', code: 'EXP-2026-0218', category: 'TRAVEL', amount: 1680,
+      reason: '上海分部巡检高铁与住宿', occurredAt: d(-9), applicant: '何知远',
+      department: '安全合规部', status: 'APPROVED', approver: '罗嘉禾',
+      approvedAt: at(-8, '14:10'), comment: '', note: '', createdAt: at(-8, '11:20')
+    },
+    {
+      id: 'exp_005', code: 'EXP-2026-0219', category: 'WELFARE', amount: 5200,
+      reason: '季度团建茶歇与场地', occurredAt: d(-12), applicant: '苏见微',
+      department: '人力资源部', status: 'REJECTED', approver: '罗嘉禾',
+      approvedAt: at(-10, '16:00'), comment: '超出部门季度福利预算，请压缩后重新提交', note: '', createdAt: at(-11, '10:00')
+    },
+    {
+      id: 'exp_006', code: 'EXP-2026-0220', category: 'OFFICE', amount: 890,
+      reason: '打印间耗材紧急补充', occurredAt: d(0), applicant: '林清越',
+      department: '产品研发部', status: 'PENDING', approver: '', approvedAt: '',
+      comment: '', note: '硒鼓 2 个、复印纸 10 包', createdAt: at(0, '10:15')
+    }
+  ]
+
+  const adminServiceCatalog = [
+    { id: 'cat_001', code: 'ADM-01', name: '工位调整', category: '办公空间', description: '工位增减、座位调整与桌面铭牌更新', sla: '2 个工作日', owner: '沈聿', icon: '位' },
+    { id: 'cat_002', code: 'ADM-02', name: '门禁权限', category: '安全通行', description: '办公区、机房与访客通道门禁开通与回收', sla: '4 小时', owner: '何知远', icon: '门' },
+    { id: 'cat_003', code: 'ADM-03', name: '办公设备报修', category: '设施维修', description: '打印机、投影、饮水机与办公家具报修', sla: '1 个工作日', owner: '沈聿', icon: '修' },
+    { id: 'cat_004', code: 'ADM-04', name: '会议室布置', category: '会议支持', description: '客户评审、培训与全员会的场地布置与茶歇', sla: '1 个工作日', owner: '沈聿', icon: '会' },
+    { id: 'cat_005', code: 'ADM-05', name: '名片印制', category: '品牌物料', description: '员工名片、桌牌与宣传物料印制', sla: '3 个工作日', owner: '祁南', icon: '卡' },
+    { id: 'cat_006', code: 'ADM-06', name: '快递代收', category: '日常服务', description: '到付件代收、寄件登记与批量发运', sla: '当日', owner: '沈聿', icon: '递' },
+    { id: 'cat_007', code: 'ADM-07', name: '访客接待', category: '会议支持', description: '访客预约、临时门禁与接待引导', sla: '2 小时', owner: '苏见微', icon: '访' },
+    { id: 'cat_008', code: 'ADM-08', name: '饮用水补给', category: '日常服务', description: '楼层饮水机换水、纸杯与耗材补给', sla: '当日', owner: '沈聿', icon: '水' }
+  ]
+
+  const adminServiceTickets = [
+    {
+      id: 'tkt_001', code: 'TKT-2026-0451', catalogId: 'cat_002', catalogName: '门禁权限',
+      title: '新增访客通道临时权限', description: '下周二客户参观，需为 6 位访客开通 10:00-16:00 访客通道权限。',
+      priority: 'HIGH', status: 'OPEN', requester: '何知远', department: '安全合规部',
+      assignee: '', solution: '', createdAt: at(0, '08:40'), resolvedAt: ''
+    },
+    {
+      id: 'tkt_002', code: 'TKT-2026-0452', catalogId: 'cat_003', catalogName: '办公设备报修',
+      title: '12F 打印机频繁卡纸', description: '12F 东侧复合机连续卡纸，已影响合同打印。',
+      priority: 'HIGH', status: 'ASSIGNED', requester: '林清越', department: '产品研发部',
+      assignee: '沈聿', solution: '', createdAt: at(0, '09:15'), resolvedAt: ''
+    },
+    {
+      id: 'tkt_003', code: 'TKT-2026-0448', catalogId: 'cat_001', catalogName: '工位调整',
+      title: '新员工工位与显示器准备', description: '下周一 2 位新员工入职，需准备 2 个工位与显示器。',
+      priority: 'MEDIUM', status: 'RESOLVED', requester: '苏见微', department: '人力资源部',
+      assignee: '沈聿', solution: '工位已调整至 12F B 区，显示器与 docking 已就位。',
+      createdAt: at(-3, '14:20'), resolvedAt: at(-2, '11:00')
+    },
+    {
+      id: 'tkt_004', code: 'TKT-2026-0453', catalogId: 'cat_004', catalogName: '会议室布置',
+      title: '客户评审会场地布置', description: '周四 14:00 云枢厅客户评审，需白板、投屏与 12 份茶歇。',
+      priority: 'MEDIUM', status: 'ASSIGNED', requester: '许砚', department: '客户成功部',
+      assignee: '沈聿', solution: '', createdAt: at(-1, '16:30'), resolvedAt: ''
+    },
+    {
+      id: 'tkt_005', code: 'TKT-2026-0445', catalogId: 'cat_006', catalogName: '快递代收',
+      title: '到付件代收与登记', description: '有一批到付合同文件，请代收并登记后通知法务部。',
+      priority: 'LOW', status: 'CLOSED', requester: '温故', department: '法务部',
+      assignee: '沈聿', solution: '已代收并转交法务部前台，签收单留存。',
+      createdAt: at(-5, '10:10'), resolvedAt: at(-5, '15:00')
+    },
+    {
+      id: 'tkt_006', code: 'TKT-2026-0454', catalogId: 'cat_008', catalogName: '饮用水补给',
+      title: '11F 饮水机换水', description: '11F 西侧饮水机缺水，请安排换水并补充纸杯。',
+      priority: 'MEDIUM', status: 'OPEN', requester: '周予安', department: '平台研发部',
+      assignee: '', solution: '', createdAt: at(0, '10:45'), resolvedAt: ''
+    }
+  ]
+
   return {
     currentUser: { ...CURRENT_USER },
     announcements,
@@ -1563,6 +1853,17 @@ export function createOacState() {
     knowledgeSpaces,
     knowledgeCategories,
     knowledgeArticles,
+    adminVehicles,
+    adminVehicleRequests,
+    adminSupplyItems,
+    adminSupplyRequests,
+    adminMealMenus,
+    adminMealOrders,
+    adminDormRooms,
+    adminDormAssignments,
+    adminExpenses,
+    adminServiceCatalog,
+    adminServiceTickets,
     createdAt: nowIso()
   }
 }

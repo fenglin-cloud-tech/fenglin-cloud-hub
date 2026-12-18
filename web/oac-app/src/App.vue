@@ -9,6 +9,7 @@ import ScheduleView from './components/ScheduleView.vue'
 import TaskView from './components/TaskView.vue'
 import ArchiveView from './components/ArchiveView.vue'
 import KnowledgeView from './components/KnowledgeView.vue'
+import AdminView from './components/AdminView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   MEETING_ROOMS,
@@ -17,9 +18,9 @@ import {
   TASK_ACTIONS
 } from './constants'
 import {
-  canAccessTab,
   createPermissionSet,
   findPersona,
+  granted,
   permissionSummary,
   personaByPermissions
 } from './permissions'
@@ -78,6 +79,11 @@ const PAGE_META = {
     kicker: 'KNOWLEDGE BASE',
     title: '知识库',
     desc: '按知识空间与分类沉淀制度、研发与交付经验，支持全文检索、版本历史、评论、附件元数据与发布审核。'
+  },
+  admin: {
+    kicker: 'ADMINISTRATIVE SERVICES',
+    title: '行政服务',
+    desc: '用车申请与派车归还、办公用品领用与库存、食堂订餐、宿舍分配、行政费用申请与行政服务台统一办理，申请、审批与资源维护按权限分离。'
   }
 }
 
@@ -124,7 +130,7 @@ const canWrite = computed(() => permissionSummary(effectivePermissions.value))
 const navGroups = computed(() =>
   NAV_GROUPS.map(group => ({
     ...group,
-    tabs: group.tabs.filter(tab => permissionSet.value.has(tab.permission))
+    tabs: group.tabs.filter(tab => granted(permissionSet.value, tab.permission))
   })).filter(group => group.tabs.length))
 
 const allowedTabs = computed(() => navGroups.value.flatMap(group => group.tabs.map(tab => tab.key)))
@@ -1166,7 +1172,8 @@ onBeforeUnmount(() => {
         <p class="oac-muted">
           当前账号未获得协同办公任一页签的读权限。查看公告、文档、会议、日程与任务需
           <code>oac:read</code>；查看档案管理需 <code>oac:archive:read</code>；
-          查看知识库需 <code>oac:knowledge:read</code>。
+          查看知识库需 <code>oac:knowledge:read</code>；进入行政服务需
+          <code>oac:admin:read</code>（可由 <code>oac:admin:*</code> 通配授予）。
           请联系租户管理员在角色中授予丰麟云协同·协同办公权限。
         </p>
         <button class="oac-btn primary" type="button" @click="refreshCurrent">重新检查权限</button>
@@ -1394,6 +1401,15 @@ onBeforeUnmount(() => {
           @submit-review="submitKnowledgeReview"
           @review="reviewKnowledgeArticle"
           @comment="addKnowledgeComment"
+        />
+
+        <AdminView
+          v-else-if="activeTab === 'admin'"
+          :client="client"
+          :permissions="effectivePermissions"
+          :user-name="userName"
+          :employee-id="employeeId"
+          @notify="showToast"
         />
       </main>
     </div>

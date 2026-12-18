@@ -14,7 +14,12 @@ export const OAC_PERMISSIONS = {
   KNOWLEDGE_READ: 'oac:knowledge:read',
   KNOWLEDGE_WRITE: 'oac:knowledge:write',
   // 与契约一致：知识发布/驳回共用 oac:knowledge:publish
-  KNOWLEDGE_REVIEW: 'oac:knowledge:publish'
+  KNOWLEDGE_REVIEW: 'oac:knowledge:publish',
+  // 行政服务：oac:admin:* 通配授予以下四个权限点，前端按通配展开判断
+  ADMIN_READ: 'oac:admin:read',
+  ADMIN_APPLY: 'oac:admin:apply',
+  ADMIN_APPROVE: 'oac:admin:approve',
+  ADMIN_MANAGE: 'oac:admin:manage'
 }
 
 export const ALL_OAC_PERMISSIONS = Object.values(OAC_PERMISSIONS)
@@ -30,7 +35,11 @@ export const PERMISSION_LABELS = {
   [OAC_PERMISSIONS.ARCHIVE_APPROVE]: '借阅审批',
   [OAC_PERMISSIONS.KNOWLEDGE_READ]: '知识库访问',
   [OAC_PERMISSIONS.KNOWLEDGE_WRITE]: '知识创作',
-  [OAC_PERMISSIONS.KNOWLEDGE_REVIEW]: '知识审核发布'
+  [OAC_PERMISSIONS.KNOWLEDGE_REVIEW]: '知识审核发布',
+  [OAC_PERMISSIONS.ADMIN_READ]: '行政服务访问',
+  [OAC_PERMISSIONS.ADMIN_APPLY]: '行政服务申请',
+  [OAC_PERMISSIONS.ADMIN_APPROVE]: '行政服务审批',
+  [OAC_PERMISSIONS.ADMIN_MANAGE]: '行政资源管理'
 }
 
 export const NAV_GROUPS = [
@@ -61,6 +70,11 @@ export const NAV_GROUPS = [
     key: 'work',
     label: '协作执行',
     tabs: [{ key: 'tasks', label: '任务', icon: '任', permission: OAC_PERMISSIONS.READ }]
+  },
+  {
+    key: 'admin',
+    label: '行政与后勤',
+    tabs: [{ key: 'admin', label: '行政服务', icon: '行', permission: OAC_PERMISSIONS.ADMIN_READ }]
   }
 ]
 
@@ -74,7 +88,7 @@ export const PERSONAS = [
   {
     key: 'admin',
     label: '综合管理员视图',
-    hint: '行政与协同管理员：公告、文档、档案、知识、会议与任务全部可写',
+    hint: '行政与协同管理员：公告、文档、档案、知识、会议与任务全部可写，行政服务全流程可审批与维护',
     permissions: ALL_OAC_PERMISSIONS
   },
   {
@@ -98,6 +112,15 @@ export const PERSONAS = [
       OAC_PERMISSIONS.READ,
       OAC_PERMISSIONS.ARCHIVE_READ,
       OAC_PERMISSIONS.KNOWLEDGE_READ
+    ]
+  },
+  {
+    key: 'adminops',
+    label: '行政专员视图',
+    hint: '行政专员：可进入行政服务并提交用车、用品、订餐、宿舍、费用与工单申请，审批与资源维护受限',
+    permissions: [
+      OAC_PERMISSIONS.ADMIN_READ,
+      OAC_PERMISSIONS.ADMIN_APPLY
     ]
   }
 ]
@@ -379,4 +402,169 @@ export const KNOWLEDGE_SORTS = [
   { value: 'published', label: '最近发布' },
   { value: 'views', label: '最多浏览' }
 ]
+
+// ---------------------------------------------------------------- 行政服务
+export const ADMIN_SECTIONS = [
+  { key: 'vehicle', label: '用车与派车', short: '用车', icon: '车', permission: OAC_PERMISSIONS.ADMIN_READ },
+  { key: 'supply', label: '办公用品', short: '用品', icon: '品', permission: OAC_PERMISSIONS.ADMIN_READ },
+  { key: 'meal', label: '食堂订餐', short: '订餐', icon: '餐', permission: OAC_PERMISSIONS.ADMIN_READ },
+  { key: 'dorm', label: '宿舍分配', short: '宿舍', icon: '舍', permission: OAC_PERMISSIONS.ADMIN_READ },
+  { key: 'expense', label: '行政费用', short: '费用', icon: '费', permission: OAC_PERMISSIONS.ADMIN_READ },
+  { key: 'desk', label: '行政服务台', short: '服务台', icon: '台', permission: OAC_PERMISSIONS.ADMIN_READ }
+]
+
+export const ADMIN_SECTION_MAP = ADMIN_SECTIONS.reduce((result, item) => {
+  result[item.key] = item
+  return result
+}, {})
+
+export const VEHICLE_TYPES = [
+  { value: 'SEDAN', label: '轿车' },
+  { value: 'MPV', label: '商务车' },
+  { value: 'BUS', label: '中巴车' },
+  { value: 'CARGO', label: '厢式货车' }
+]
+
+export const VEHICLE_TYPE_MAP = VEHICLE_TYPES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const VEHICLE_STATUSES = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'PENDING', label: '待派车', tone: 'warn' },
+  { value: 'DISPATCHED', label: '用车中', tone: 'info' },
+  { value: 'RETURNED', label: '已归还', tone: 'ok' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
+]
+
+export const VEHICLE_STATUS_MAP = VEHICLE_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const VEHICLE_RESOURCE_STATUSES = {
+  AVAILABLE: { label: '可派', tone: 'ok' },
+  DISPATCHED: { label: '出车中', tone: 'info' },
+  MAINTENANCE: { label: '维保中', tone: 'warn' }
+}
+
+export const SUPPLY_CATEGORIES = [
+  { value: 'ALL', label: '全部类别' },
+  { value: 'STATIONERY', label: '文具耗材' },
+  { value: 'PRINT', label: '打印耗材' },
+  { value: 'LIFE', label: '劳保生活' },
+  { value: 'IT', label: 'IT 配件' }
+]
+
+export const SUPPLY_CATEGORY_LABELS = SUPPLY_CATEGORIES
+  .filter(item => item.value !== 'ALL')
+  .reduce((result, item) => {
+    result[item.value] = item.label
+    return result
+  }, {})
+
+export const SUPPLY_REQUEST_STATUSES = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'PENDING', label: '待发放', tone: 'warn' },
+  { value: 'ISSUED', label: '已发放', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+]
+
+export const SUPPLY_REQUEST_STATUS_MAP = SUPPLY_REQUEST_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const MEAL_TYPES = [
+  { value: 'BREAKFAST', label: '早餐', time: '07:30 - 09:00' },
+  { value: 'LUNCH', label: '午餐', time: '11:30 - 13:00' },
+  { value: 'DINNER', label: '晚餐', time: '17:30 - 19:00' }
+]
+
+export const MEAL_TYPE_MAP = MEAL_TYPES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const MEAL_ORDER_STATUSES = [
+  { value: 'RESERVED', label: '已订餐', tone: 'ok' },
+  { value: 'SERVED', label: '已用餐', tone: 'info' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
+]
+
+export const MEAL_ORDER_STATUS_MAP = MEAL_ORDER_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const DORM_ASSIGNMENT_STATUSES = [
+  { value: 'ACTIVE', label: '在住', tone: 'ok' },
+  { value: 'CHECKED_OUT', label: '已退宿', tone: 'gray' }
+]
+
+export const DORM_ASSIGNMENT_STATUS_MAP = DORM_ASSIGNMENT_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const DORM_ROOM_STATUSES = {
+  AVAILABLE: { label: '可入住', tone: 'ok' },
+  FULL: { label: '已满员', tone: 'warn' },
+  MAINTENANCE: { label: '维修中', tone: 'danger' }
+}
+
+export const EXPENSE_CATEGORIES = [
+  { value: 'ALL', label: '全部类别' },
+  { value: 'OFFICE', label: '办公费' },
+  { value: 'TRAVEL', label: '差旅费' },
+  { value: 'RECEPTION', label: '业务招待' },
+  { value: 'MEETING', label: '会议费' },
+  { value: 'WELFARE', label: '员工福利' }
+]
+
+export const EXPENSE_CATEGORY_LABELS = EXPENSE_CATEGORIES
+  .filter(item => item.value !== 'ALL')
+  .reduce((result, item) => {
+    result[item.value] = item.label
+    return result
+  }, {})
+
+export const EXPENSE_STATUSES = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'PENDING', label: '待审批', tone: 'warn' },
+  { value: 'APPROVED', label: '已通过', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+]
+
+export const EXPENSE_STATUS_MAP = EXPENSE_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const TICKET_PRIORITIES = [
+  { value: 'HIGH', label: '高', tone: 'danger' },
+  { value: 'MEDIUM', label: '中', tone: 'warn' },
+  { value: 'LOW', label: '低', tone: 'gray' }
+]
+
+export const TICKET_PRIORITY_MAP = TICKET_PRIORITIES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const TICKET_STATUSES = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'OPEN', label: '待受理', tone: 'warn' },
+  { value: 'ASSIGNED', label: '处理中', tone: 'info' },
+  { value: 'RESOLVED', label: '已完成', tone: 'ok' },
+  { value: 'CLOSED', label: '已关闭', tone: 'gray' }
+]
+
+export const TICKET_STATUS_MAP = TICKET_STATUSES.reduce((result, item) => {
+  result[item.value] = item
+  return result
+}, {})
+
+export const ADMIN_ASSIGNEES = ['沈聿', '苏见微', '罗嘉禾', '何知远']
 
