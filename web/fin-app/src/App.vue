@@ -11,6 +11,9 @@ import ArView from './ar/ArView.vue'
 import ApView from './ap/ApView.vue'
 import BudgetView from './budget/BudgetView.vue'
 import TaxView from './tax/TaxView.vue'
+import TravelView from './travel/TravelView.vue'
+import TreasuryView from './treasury/TreasuryView.vue'
+import ConsolidationView from './consolidation/ConsolidationView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   FIN_PERMISSIONS,
@@ -93,10 +96,16 @@ const arKey = ref(0)
 const apKey = ref(0)
 const budgetKey = ref(0)
 const taxKey = ref(0)
+const travelKey = ref(0)
+const treasuryKey = ref(0)
+const consolidationKey = ref(0)
 const arSection = props.initialTab === 'ar' ? '' : readParam('asec')
 const apSection = props.initialTab === 'ap' ? '' : readParam('psec')
 const budgetSection = props.initialTab === 'budget' ? '' : readParam('bsec')
 const taxSection = props.initialTab === 'tax' ? '' : readParam('tsec')
+const travelSection = props.initialTab === 'travel' ? '' : readParam('tvsec')
+const treasurySection = props.initialTab === 'treasury' ? '' : readParam('tysec')
+const consolidationSection = props.initialTab === 'consolidation' ? '' : readParam('cnsec')
 
 const client = computed(() =>
   createApi({
@@ -142,12 +151,16 @@ const periods = reactive({ items: [], loading: false, error: '', selectedId: '',
 const editor = reactive({ open: false, mode: 'create', voucher: null, saving: false, error: '' })
 
 const tabs = computed(() => TABS.map(tab => ({ ...tab, locked: !canTab(tab) })))
-const isPartyTab = computed(() => ['ar', 'ap', 'budget', 'tax'].includes(activeTab.value))
+const isPartyTab = computed(() =>
+  ['ar', 'ap', 'budget', 'tax', 'travel', 'treasury', 'consolidation'].includes(activeTab.value))
 const headerTitle = computed(() => {
   if (activeTab.value === 'ar') return '应收与收入'
   if (activeTab.value === 'ap') return '应付与结算'
   if (activeTab.value === 'budget') return '全面预算'
   if (activeTab.value === 'tax') return '税务与发票'
+  if (activeTab.value === 'travel') return '商旅与差旅'
+  if (activeTab.value === 'treasury') return '资金与银企'
+  if (activeTab.value === 'consolidation') return '集团合并'
   return '财务会计'
 })
 const headerSubtitle = computed(() => {
@@ -162,6 +175,15 @@ const headerSubtitle = computed(() => {
   }
   if (activeTab.value === 'tax') {
     return '税率税码 · 发票池 · 查验登记 · 增值税与附加税 · 企业所得税 · 税款缴纳 · 税务台账'
+  }
+  if (activeTab.value === 'travel') {
+    return '出差申请与审批 · 差旅标准对照 · 机票酒店用车预订 · 改签取消 · 月度对账与回写报销'
+  }
+  if (activeTab.value === 'treasury') {
+    return '银行账户 · 资金计划 · 收付款指令与执行 · 头寸与余额 · 票据管理 · 资金归集'
+  }
+  if (activeTab.value === 'consolidation') {
+    return '合并架构与持股 · 内部交易对账 · 抵消分录 · 合并三表 · 多口径披露'
   }
   return '会计科目 · 凭证处理 · 期间关账 · 法定报表'
 })
@@ -367,6 +389,15 @@ function refreshAll() {
   if (activeTab.value === 'tax') {
     taxKey.value += 1
   }
+  if (activeTab.value === 'travel') {
+    travelKey.value += 1
+  }
+  if (activeTab.value === 'treasury') {
+    treasuryKey.value += 1
+  }
+  if (activeTab.value === 'consolidation') {
+    consolidationKey.value += 1
+  }
 }
 
 function switchTab(key) {
@@ -399,6 +430,15 @@ function switchTab(key) {
   }
   if (key === 'tax') {
     taxKey.value += 1
+  }
+  if (key === 'travel') {
+    travelKey.value += 1
+  }
+  if (key === 'treasury') {
+    treasuryKey.value += 1
+  }
+  if (key === 'consolidation') {
+    consolidationKey.value += 1
   }
 }
 
@@ -586,6 +626,15 @@ function changePersona(key) {
   if (activeTab.value === 'tax') {
     taxKey.value += 1
   }
+  if (activeTab.value === 'travel') {
+    travelKey.value += 1
+  }
+  if (activeTab.value === 'treasury') {
+    treasuryKey.value += 1
+  }
+  if (activeTab.value === 'consolidation') {
+    consolidationKey.value += 1
+  }
   showToast(`已切换到「${persona.label}」视角（演示）`)
 }
 
@@ -629,6 +678,15 @@ function toggleMock() {
   }
   if (activeTab.value === 'tax') {
     taxKey.value += 1
+  }
+  if (activeTab.value === 'travel') {
+    travelKey.value += 1
+  }
+  if (activeTab.value === 'treasury') {
+    treasuryKey.value += 1
+  }
+  if (activeTab.value === 'consolidation') {
+    consolidationKey.value += 1
   }
   showToast(mockEnabled.value ? '已切换到演示数据' : '已切换到真实接口 /api/fin/**，请确认网关已就绪')
 }
@@ -790,6 +848,33 @@ onBeforeUnmount(() => {
           :permissions="effectivePermissions"
           :initial-section="taxSection"
           @open-voucher="openVoucherFromTax"
+        />
+
+        <TravelView
+          v-else-if="activeTab === 'travel'"
+          :key="`travel-${travelKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :user-name="activeUserName"
+          :initial-section="travelSection"
+        />
+
+        <TreasuryView
+          v-else-if="activeTab === 'treasury'"
+          :key="`treasury-${treasuryKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :user-name="activeUserName"
+          :initial-section="treasurySection"
+        />
+
+        <ConsolidationView
+          v-else-if="activeTab === 'consolidation'"
+          :key="`consolidation-${consolidationKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :user-name="activeUserName"
+          :initial-section="consolidationSection"
         />
 
         <PeriodsView

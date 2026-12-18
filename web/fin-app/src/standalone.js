@@ -29,7 +29,16 @@ mount('#app', {
     'fin:budget:approve',
     'fin:tax:read',
     'fin:tax:write',
-    'fin:tax:file'
+    'fin:tax:file',
+    'fin:travel:read',
+    'fin:travel:write',
+    'fin:travel:approve',
+    'fin:treasury:read',
+    'fin:treasury:write',
+    'fin:treasury:execute',
+    'fin:consolidation:read',
+    'fin:consolidation:write',
+    'fin:consolidation:approve'
   ],
   roles: ['FIN_MANAGER'],
   // 默认演示数据；?finMock=0 / VITE_FIN_MOCK=0 显式切换真实接口
