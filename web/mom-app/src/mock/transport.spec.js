@@ -178,3 +178,238 @@ describe('制造域 mock 传输层', () => {
     expect(capacity.summary.bottleneck).toBeTruthy()
   })
 })
+
+describe('车间执行 mock 传输层', () => {
+  it('待派工任务派工后才能报工，报工回写在制进度', async () => {
+    const api = transport()
+    const pending = await api.handle('/api/mom/execution/dispatches?status=PENDING', { method: 'GET' })
+    expect(pending.items.length).toBeGreaterThan(0)
+
+    await expect(api.handle('/api/mom/execution/reports', {
+      method: 'POST',
+      body: { dispatchId: 'disp_7002', goodQty: 10, defectQty: 0, workHours: 2 }
+    })).rejects.toThrow('请先完成派工再报工')
+
+    const dispatched = await api.handle('/api/mom/execution/dispatches/disp_7002/dispatch', {
+      method: 'POST',
+      body: { team: 'B-01', operator: '李芸', shift: 'B' },
+      actor: '车间主管'
+    })
+    expect(dispatched.status).toBe('DISPATCHED')
+    expect(dispatched.operator).toBe('李芸')
+
+    const report = await api.handle('/api/mom/execution/reports', {
+      method: 'POST',
+      body: { dispatchId: 'disp_7002', goodQty: 320, defectQty: 4, workHours: 8, defectReason: 'SOLDER' },
+      actor: '李芸'
+    })
+    expect(report.reportNo).toContain('RPT-')
+    expect(report.goodQty).toBe(320)
+
+    const tasks = await api.handle('/api/mom/execution/dispatches?keyword=WO-2026-1183', { method: 'GET' })
+    expect(tasks.items[0].status).toBe('IN_PROGRESS')
+    expect(tasks.items[0].reportedGood).toBe(320)
+
+    const wip = await api.handle('/api/mom/execution/wip?keyword=WO-2026-1183', { method: 'GET' })
+    expect(wip.items[0].progress).toBeGreaterThan(0)
+    expect(wip.items[0].status).toBe('IN_PROGRESS')
+  })
+
+  it('安灯异常可上报、响应与关闭，并统计响应时长', async () => {
+    const api = transport()
+    const created = await api.handle('/api/mom/execution/andons', {
+      method: 'POST',
+      body: {
+        type: 'MATERIAL',
+        level: 'HIGH',
+        workCenterCode: 'WC-SMT-01',
+        workCenterName: 'SMT 贴片一线',
+        orderNo: 'WO-2026-1182',
+        description: '主控 MCU 来料短缺，预计两小时到料'
+      },
+      actor: '王海'
+    })
+    expect(created.status).toBe('OPEN')
+    expect(created.andonNo).toContain('ANDON-')
+
+    const acked = await api.handle(`/api/mom/execution/andons/${created.id}/ack`, {
+      method: 'POST',
+      actor: '李芸'
+    })
+    expect(acked.status).toBe('ACK')
+    expect(acked.responseMinutes).toBeGreaterThanOrEqual(0)
+
+    const closed = await api.handle(`/api/mom/execution/andons/${created.id}/resolve`, {
+      method: 'POST',
+      body: { resolution: '紧急调拨 800 PCS 已到线，恢复生产' },
+      actor: '李芸'
+    })
+    expect(closed.status).toBe('CLOSED')
+    expect(closed.resolution).toContain('恢复生产')
+
+    const list = await api.handle('/api/mom/execution/andons', { method: 'GET' })
+    expect(list.summary.closed).toBeGreaterThan(0)
+  })
+
+  it('生产看板聚合计划、良品、工作中心与安灯摘要', async () => {
+    const api = transport()
+    const board = await api.handle('/api/mom/execution/dashboard', { method: 'GET' })
+    expect(board.summary.planQty).toBeGreaterThan(0)
+    expect(board.summary.yieldRate).toBeGreaterThan(0.9)
+    expect(board.hourly).toHaveLength(12)
+    expect(board.workCenters.length).toBeGreaterThan(2)
+    expect(board.defects.length).toBeGreaterThan(0)
+    expect(board.andons.every(item => item.status !== 'CLOSED')).toBe(true)
+  })
+})
+
+describe('质量管理 mock 传输层', () => {
+  it('检验单仅待判定可判定，判定写入合格数与判定时间', async () => {
+    const api = transport()
+    const pending = await api.handle('/api/mom/quality/inspections?status=PENDING', { method: 'GET' })
+    expect(pending.items.length).toBeGreaterThan(0)
+
+    const judged = await api.handle('/api/mom/quality/inspections/insp_9001/judge', {
+      method: 'POST',
+      body: { decision: 'PASS', rejectQty: 0, comment: '抽样全部合格' },
+      actor: '陈嘉禾'
+    })
+    expect(judged.status).toBe('PASS')
+    expect(judged.acceptQty).toBe(judged.sampleSize)
+    expect(judged.decidedAt).toBeTruthy()
+
+    await expect(api.handle('/api/mom/quality/inspections/insp_9001/judge', {
+      method: 'POST',
+      body: { decision: 'FAIL' }
+    })).rejects.toThrow('已完成判定')
+  })
+
+  it('NCR 可从检验单发起并推进 8D 阶段，D8 完成后关闭', async () => {
+    const api = transport()
+    const created = await api.handle('/api/mom/quality/ncrs', {
+      method: 'POST',
+      body: {
+        inspectionId: 'insp_9003',
+        title: '终端外观划伤与铭牌偏移',
+        severity: 'CRITICAL',
+        owner: '沈砚',
+        containment: '批次暂停出货并全检'
+      },
+      actor: '孙倩'
+    })
+    expect(created.status).toBe('OPEN')
+    expect(created.materialCode).toBe('FG-FLM-200')
+    expect(created.eightD).toHaveLength(8)
+
+    const advanced = await api.handle(`/api/mom/quality/ncrs/${created.id}/eightd`, {
+      method: 'POST',
+      body: { stage: 'D8', content: '完成标准化并纳入质量月会', owner: '沈砚', done: true }
+    })
+    expect(advanced.status).toBe('CLOSED')
+    expect(advanced.closedAt).toBeTruthy()
+  })
+
+  it('批次追溯可按批次返回工序、物料、检验与出货链路', async () => {
+    const api = transport()
+    const trace = await api.handle('/api/mom/quality/trace?batchNo=FG-20261215-02', { method: 'GET' })
+    expect(trace.materialCode).toBe('FG-FLM-200')
+    expect(trace.operations).toHaveLength(5)
+    expect(trace.materials.length).toBeGreaterThanOrEqual(3)
+    expect(trace.inspections.some(item => item.type === 'OQC')).toBe(true)
+    expect(trace.shipments).toHaveLength(1)
+
+    const batches = await api.handle('/api/mom/quality/trace/batches', { method: 'GET' })
+    expect(batches.items.length).toBe(3)
+  })
+
+  it('SPC 控制图返回规格线、控制线与越限点', async () => {
+    const api = transport()
+    const charts = await api.handle('/api/mom/quality/spc', { method: 'GET' })
+    expect(charts.items.length).toBe(3)
+    const torque = charts.items.find(item => item.key === 'torque')
+    expect(torque.points).toHaveLength(20)
+    expect(torque.points.filter(item => item.outOfControl).length).toBe(1)
+    expect(torque.ucl).toBeGreaterThan(torque.cl)
+  })
+})
+
+describe('设备与 TPM mock 传输层', () => {
+  it('点检异常自动生成维修工单并顺延下次到期日', async () => {
+    const api = transport()
+    const before = await api.handle('/api/mom/equipment/repairs', { method: 'GET' })
+    const plans = await api.handle('/api/mom/equipment/maintenance?keyword=PM-20261218-02', { method: 'GET' })
+    const originalDue = plans.items[0].nextDue
+    const executed = await api.handle('/api/mom/equipment/maintenance/mt_9502/execute', {
+      method: 'POST',
+      body: { result: 'NG', remark: '锡炉温控偏差 8℃', operator: '李芸' },
+      actor: '李芸'
+    })
+    expect(executed.status).toBe('DONE')
+    expect(executed.nextDue).not.toBe(originalDue)
+    expect(executed.lastResult).toBe('NG')
+
+    const after = await api.handle('/api/mom/equipment/repairs', { method: 'GET' })
+    expect(after.total).toBe(before.total + 1)
+    expect(after.items[0].faultType).toBe('点检异常')
+  })
+
+  it('备件领用扣减库存并拒绝超库存领用', async () => {
+    const api = transport()
+    const issued = await api.handle('/api/mom/equipment/spare-issues', {
+      method: 'POST',
+      body: {
+        partNo: 'SP-NOZZLE-503',
+        qty: 2,
+        equipmentCode: 'EQ-SMT-01',
+        repairNo: 'RO-20261218-02',
+        applicant: '张工'
+      }
+    })
+    expect(issued.partNo).toBe('SP-NOZZLE-503')
+    const parts = await api.handle('/api/mom/equipment/spares', { method: 'GET' })
+    expect(parts.items.find(item => item.partNo === 'SP-NOZZLE-503').stock).toBe(10)
+
+    await expect(api.handle('/api/mom/equipment/spare-issues', {
+      method: 'POST',
+      body: { partNo: 'SP-ORING-30', qty: 99 }
+    })).rejects.toThrow('库存不足')
+  })
+
+  it('维修工单可报修与完工，完工后设备恢复运行', async () => {
+    const api = transport()
+    const created = await api.handle('/api/mom/equipment/repairs', {
+      method: 'POST',
+      body: {
+        equipmentCode: 'EQ-ASM-02',
+        faultType: '供料异常',
+        level: 'URGENT',
+        description: '螺丝供料器连续卡料'
+      },
+      actor: '周敏'
+    })
+    expect(created.status).toBe('OPEN')
+
+    const closed = await api.handle(`/api/mom/equipment/repairs/${created.id}/close`, {
+      method: 'POST',
+      body: { solution: '更换供料导轨并试机 200 次', downMinutes: 35 },
+      actor: '张工'
+    })
+    expect(closed.status).toBe('DONE')
+    expect(closed.downMinutes).toBe(35)
+
+    const assets = await api.handle('/api/mom/equipment/assets?keyword=EQ-ASM-02', { method: 'GET' })
+    expect(assets.items[0].status).toBe('RUNNING')
+  })
+
+  it('OEE 与停机记录返回损失结构', async () => {
+    const api = transport()
+    const oee = await api.handle('/api/mom/equipment/oee', { method: 'GET' })
+    expect(oee.rows).toHaveLength(6)
+    expect(oee.summary.oee).toBeGreaterThan(0.7)
+    expect(oee.summary.worstEquipment).toBeTruthy()
+
+    const downtime = await api.handle('/api/mom/equipment/downtime', { method: 'GET' })
+    expect(downtime.items.length).toBeGreaterThan(0)
+    expect(downtime.summary.byReason.FAULT).toBeGreaterThan(0)
+  })
+})

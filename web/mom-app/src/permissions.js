@@ -6,10 +6,19 @@ export { MOM_PERMISSIONS }
 
 /** 真实登录态反查最接近的演示视角，仅用于展示说明，不参与鉴权 */
 export function personaByPermissions(permissions = []) {
-  const values = new Set(permissions)
-  const score = required => required.filter(item => values.has(item)).length
-  if (score(Object.values(MOM_PERMISSIONS)) === 6) {
+  const values = createPermissionSet(permissions)
+  const all = Object.values(MOM_PERMISSIONS)
+  if (all.every(item => values.has(item))) {
     return 'manager'
+  }
+  if (values.has(MOM_PERMISSIONS.QUALITY_WRITE)) {
+    return 'quality'
+  }
+  if (values.has(MOM_PERMISSIONS.EQUIPMENT_WRITE)) {
+    return 'equipment'
+  }
+  if (values.has(MOM_PERMISSIONS.EXEC_WRITE)) {
+    return 'shopfloor'
   }
   if (values.has(MOM_PERMISSIONS.BOM_RELEASE) && values.has(MOM_PERMISSIONS.PLAN_RUN)) {
     return 'manager'
@@ -20,7 +29,9 @@ export function personaByPermissions(permissions = []) {
   if (values.has(MOM_PERMISSIONS.PLAN_RUN)) {
     return 'planner'
   }
-  if (values.has(MOM_PERMISSIONS.BOM_READ) || values.has(MOM_PERMISSIONS.PLAN_READ)) {
+  if ([MOM_PERMISSIONS.BOM_READ, MOM_PERMISSIONS.PLAN_READ,
+    MOM_PERMISSIONS.EXEC_READ, MOM_PERMISSIONS.QUALITY_READ,
+    MOM_PERMISSIONS.EQUIPMENT_READ].some(item => values.has(item))) {
     return 'viewer'
   }
   return 'denied'
@@ -240,6 +251,114 @@ export function workOrderActionStates(order, { permissionSet } = {}) {
       allowed: status === 'PLANNED',
       missingReason: '缺少工单下达权限 mom:plan:write',
       denyReason: status === 'DONE' ? '已完工工单无需下达' : '该工单已下达'
+    })
+  }
+}
+
+/** 车间执行动作：派工、报工、安灯上报与处理 */
+export function executionActionStates(task, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = task?.status || 'PENDING'
+  return {
+    dispatch: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      allowed: status === 'PENDING',
+      missingReason: '缺少车间执行权限 mom:execution:write',
+      denyReason: status === 'DONE' ? '已完工任务无需派工' : '该任务已派工'
+    }),
+    report: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      allowed: ['DISPATCHED', 'IN_PROGRESS'].includes(status),
+      missingReason: '缺少车间报工权限 mom:execution:write',
+      denyReason: status === 'PENDING' ? '请先完成派工再报工' : '已完工任务不可继续报工'
+    }),
+    andon: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      missingReason: '缺少安灯上报权限 mom:execution:write'
+    })
+  }
+}
+
+/** 安灯动作：响应与关闭 */
+export function andonActionStates(andon, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = andon?.status || 'OPEN'
+  return {
+    ack: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      allowed: status === 'OPEN',
+      missingReason: '缺少安灯处理权限 mom:execution:write',
+      denyReason: '该异常已被响应'
+    }),
+    close: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      allowed: ['OPEN', 'ACK'].includes(status),
+      missingReason: '缺少安灯处理权限 mom:execution:write',
+      denyReason: '该异常已关闭'
+    })
+  }
+}
+
+/** 质量动作：检验判定与 NCR / 8D 推进 */
+export function qualityActionStates(row, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = row?.status || 'PENDING'
+  return {
+    judge: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.QUALITY_WRITE,
+      allowed: status === 'PENDING',
+      missingReason: '缺少质量判定权限 mom:quality:write',
+      denyReason: '该检验单已完成判定'
+    }),
+    createNcr: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.QUALITY_WRITE,
+      missingReason: '缺少 NCR 发起权限 mom:quality:write'
+    }),
+    advance: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.QUALITY_WRITE,
+      allowed: status !== 'CLOSED',
+      missingReason: '缺少 8D 推进权限 mom:quality:write',
+      denyReason: 'NCR 已关闭'
+    })
+  }
+}
+
+/** 设备与 TPM 动作：点检执行、报修、完工与备件领用 */
+export function equipmentActionStates(row, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = row?.status || 'PENDING'
+  return {
+    execute: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      allowed: ['PENDING', 'OVERDUE'].includes(status),
+      missingReason: '缺少设备维护权限 mom:equipment:write',
+      denyReason: '本期计划已完成'
+    }),
+    createRepair: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      missingReason: '缺少设备报修权限 mom:equipment:write'
+    }),
+    closeRepair: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      allowed: status !== 'DONE',
+      missingReason: '缺少维修完工权限 mom:equipment:write',
+      denyReason: '该维修工单已完工'
+    }),
+    issueSpare: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      missingReason: '缺少备件领用权限 mom:equipment:write'
     })
   }
 }

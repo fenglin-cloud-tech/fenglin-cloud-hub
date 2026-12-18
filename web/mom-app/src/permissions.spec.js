@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  andonActionStates,
   bomActionStates,
   createPermissionSet,
   ecnActionStates,
+  equipmentActionStates,
+  executionActionStates,
   missingPermissionNotes,
   mpsActionStates,
+  personaByPermissions,
+  qualityActionStates,
   resolveViewMode,
   routingActionStates,
   workOrderActionStates
@@ -25,7 +30,15 @@ describe('制造域权限与控制视图', () => {
 
     const all = createPermissionSet(['mom:*'])
     expect(all.has(MOM_PERMISSIONS.PLAN_RUN)).toBe(true)
-    expect(all.readCount()).toBe(2)
+    expect(all.has(MOM_PERMISSIONS.EXEC_WRITE)).toBe(true)
+    expect(all.has(MOM_PERMISSIONS.QUALITY_WRITE)).toBe(true)
+    expect(all.has(MOM_PERMISSIONS.EQUIPMENT_WRITE)).toBe(true)
+    expect(all.readCount()).toBe(5)
+
+    const executionOnly = createPermissionSet(['mom:execution:*'])
+    expect(executionOnly.has(MOM_PERMISSIONS.EXEC_READ)).toBe(true)
+    expect(executionOnly.has(MOM_PERMISSIONS.EXEC_WRITE)).toBe(true)
+    expect(executionOnly.has(MOM_PERMISSIONS.QUALITY_READ)).toBe(false)
   })
 
   it('按读写组合派生视图模式，无 mom 权限为 denied', () => {
@@ -38,8 +51,15 @@ describe('制造域权限与控制视图', () => {
       'mom:bom:release',
       'mom:plan:read',
       'mom:plan:write',
-      'mom:plan:run'
+      'mom:plan:run',
+      'mom:execution:read',
+      'mom:execution:write',
+      'mom:quality:read',
+      'mom:quality:write',
+      'mom:equipment:read',
+      'mom:equipment:write'
     ])).toBe('full')
+    expect(resolveViewMode(['mom:execution:read', 'mom:execution:write'])).toBe('operator')
   })
 
   it('BOM 发布仅草稿可用，已发布版本禁用并给出原因', () => {
@@ -82,6 +102,46 @@ describe('制造域权限与控制视图', () => {
 
     expect(workOrderActionStates({ status: 'PLANNED' }, { permissionSet }).release.allowed).toBe(true)
     expect(workOrderActionStates({ status: 'RELEASED' }, { permissionSet }).release.allowed).toBe(false)
+  })
+
+  it('车间执行、质量与设备动作按权限与状态收缩', () => {
+    const permissionSet = createPermissionSet(['mom:execution:*', 'mom:quality:*', 'mom:equipment:*'])
+    const pending = executionActionStates({ status: 'PENDING' }, { permissionSet })
+    expect(pending.dispatch.allowed).toBe(true)
+    expect(pending.report.allowed).toBe(false)
+    expect(pending.report.reason).toContain('先完成派工')
+
+    const dispatched = executionActionStates({ status: 'DISPATCHED' }, { permissionSet })
+    expect(dispatched.dispatch.allowed).toBe(false)
+    expect(dispatched.report.allowed).toBe(true)
+
+    const readonly = executionActionStates({ status: 'PENDING' }, { permissionSet: createPermissionSet(['mom:execution:read']) })
+    expect(readonly.dispatch.visible).toBe(false)
+    expect(readonly.dispatch.reason).toContain('mom:execution:write')
+
+    const andon = andonActionStates({ status: 'OPEN' }, { permissionSet })
+    expect(andon.ack.allowed).toBe(true)
+    expect(andon.close.allowed).toBe(true)
+    expect(andonActionStates({ status: 'CLOSED' }, { permissionSet }).close.allowed).toBe(false)
+
+    const quality = qualityActionStates({ status: 'PENDING' }, { permissionSet })
+    expect(quality.judge.allowed).toBe(true)
+    expect(qualityActionStates({ status: 'PASS' }, { permissionSet }).judge.allowed).toBe(false)
+    expect(qualityActionStates({ status: 'OPEN' }, { permissionSet: createPermissionSet(['mom:quality:read']) }).judge.visible).toBe(false)
+
+    const maintenance = equipmentActionStates({ status: 'OVERDUE' }, { permissionSet })
+    expect(maintenance.execute.allowed).toBe(true)
+    expect(equipmentActionStates({ status: 'DONE' }, { permissionSet }).execute.allowed).toBe(false)
+    expect(equipmentActionStates({ status: 'OPEN' }, { permissionSet: createPermissionSet(['mom:equipment:read']) }).createRepair.visible).toBe(false)
+  })
+
+  it('真实登录权限可反查演示视角', () => {
+    expect(personaByPermissions(['mom:*'])).toBe('manager')
+    expect(personaByPermissions(['mom:quality:read', 'mom:quality:write'])).toBe('quality')
+    expect(personaByPermissions(['mom:equipment:read', 'mom:equipment:write'])).toBe('equipment')
+    expect(personaByPermissions(['mom:execution:read', 'mom:execution:write'])).toBe('shopfloor')
+    expect(personaByPermissions(['mom:execution:read'])).toBe('viewer')
+    expect(personaByPermissions([])).toBe('denied')
   })
 
   it('权限说明条列出缺失权限的中文说明', () => {

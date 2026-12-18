@@ -322,6 +322,708 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     return { ...paginate(source, query), summary }
   }
 
+  // ------------------------------------------------ 车间执行
+  function listDispatches(query) {
+    const source = state.dispatches
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.workCenter ? item.workCenterCode === query.workCenter : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.orderNo, item.materialCode, item.materialName, item.operationName, item.workCenterName, item.operator, item.teamName]))
+      .slice()
+      .sort((left, right) => String(left.planStart).localeCompare(String(right.planStart)))
+    const planQty = state.dispatches.reduce((total, item) => total + item.planQty, 0)
+    const goodQty = state.dispatches.reduce((total, item) => total + item.reportedGood, 0)
+    const defectQty = state.dispatches.reduce((total, item) => total + item.reportedDefect, 0)
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.dispatches.length,
+        pending: state.dispatches.filter(item => item.status === 'PENDING').length,
+        dispatched: state.dispatches.filter(item => item.status === 'DISPATCHED').length,
+        inProgress: state.dispatches.filter(item => item.status === 'IN_PROGRESS').length,
+        done: state.dispatches.filter(item => item.status === 'DONE').length,
+        planQty,
+        goodQty,
+        defectQty,
+        yieldRate: goodQty ? round(goodQty / (goodQty + defectQty), 4) : 0
+      }
+    }
+  }
+
+  function dispatchOf(id) {
+    const item = state.dispatches.find(row => row.id === id)
+    if (!item) {
+      throw fail(404, 'FL404404', '派工任务不存在')
+    }
+    return item
+  }
+
+  function listReports(query) {
+    const source = state.reports
+      .slice()
+      .sort((left, right) => String(right.reportedAt).localeCompare(String(left.reportedAt)))
+      .filter(item => includesKeyword(query.keyword, [item.reportNo, item.orderNo, item.materialName, item.operator, item.workCenterName]))
+    const goodQty = source.reduce((total, item) => total + item.goodQty, 0)
+    const defectQty = source.reduce((total, item) => total + item.defectQty, 0)
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: source.length,
+        goodQty,
+        defectQty,
+        workHours: round(source.reduce((total, item) => total + item.workHours, 0), 1),
+        defectRate: goodQty + defectQty ? round(defectQty / (goodQty + defectQty), 4) : 0
+      }
+    }
+  }
+
+  function createReport(body, actor) {
+    const dispatch = dispatchOf(requireText(body.dispatchId, '请选择派工任务'))
+    if (dispatch.status === 'PENDING') {
+      throw fail(409, 'FL409201', '请先完成派工再报工')
+    }
+    if (dispatch.status === 'DONE') {
+      throw fail(409, 'FL409202', '该任务已完工，不可继续报工')
+    }
+    const goodQty = Number(body.goodQty || 0)
+    const defectQty = Number(body.defectQty || 0)
+    const workHours = Number(body.workHours || 0)
+    if (goodQty < 0 || defectQty < 0 || goodQty + defectQty <= 0) {
+      throw fail(400, 'FL400201', '良品与不良数量之和必须大于 0')
+    }
+    if (goodQty + defectQty > dispatch.planQty - dispatch.reportedGood - dispatch.reportedDefect) {
+      throw fail(400, 'FL400202', '报工数量超出剩余计划数量')
+    }
+    if (!(workHours > 0)) {
+      throw fail(400, 'FL400203', '请填写有效的工时')
+    }
+    const report = {
+      id: nextId('rep'),
+      reportNo: `RPT-${today().replace(/-/g, '')}-${String(state.reports.length + 1).padStart(2, '0')}`,
+      dispatchId: dispatch.id,
+      orderNo: dispatch.orderNo,
+      materialName: dispatch.materialName,
+      operationName: dispatch.operationName,
+      workCenterName: dispatch.workCenterName,
+      operator: body.operator || dispatch.operator || actor || '当前用户',
+      shift: dispatch.shift,
+      goodQty,
+      defectQty,
+      workHours: round(workHours, 1),
+      defectReason: body.defectReason || '',
+      reportedAt: nowText()
+    }
+    dispatch.reportedGood += goodQty
+    dispatch.reportedDefect += defectQty
+    dispatch.lastReportAt = report.reportedAt
+    const finished = dispatch.reportedGood + dispatch.reportedDefect >= dispatch.planQty
+    dispatch.status = finished ? 'DONE' : 'IN_PROGRESS'
+    const wipRow = state.wip.find(item => item.orderNo === dispatch.orderNo)
+    if (wipRow) {
+      wipRow.goodQty = dispatch.reportedGood
+      wipRow.defectQty = dispatch.reportedDefect
+      wipRow.progress = round((dispatch.reportedGood + dispatch.reportedDefect) / dispatch.planQty, 4)
+      wipRow.status = dispatch.status
+    }
+    state.reports.unshift(report)
+    return report
+  }
+
+  function listBarcodes(query) {
+    const source = state.barcodes
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.barcode, item.orderNo, item.materialCode, item.materialName, item.batchNo, item.workCenterName]))
+      .slice()
+      .sort((left, right) => String(right.printedAt).localeCompare(String(left.printedAt)))
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.barcodes.length,
+        inProcess: state.barcodes.filter(item => item.status === 'IN_PROCESS').length,
+        finished: state.barcodes.filter(item => item.status === 'FINISHED').length,
+        hold: state.barcodes.filter(item => item.status === 'HOLD').length,
+        qty: state.barcodes.reduce((total, item) => total + item.qty, 0)
+      }
+    }
+  }
+
+  function listWip(query) {
+    const source = state.wip
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.workCenter ? item.workCenterCode === query.workCenter : true))
+      .filter(item => includesKeyword(query.keyword, [item.orderNo, item.materialCode, item.materialName, item.operationName, item.workCenterName]))
+    const active = state.wip.filter(item => !['DONE'].includes(item.status))
+    return {
+      items: source,
+      total: source.length,
+      summary: {
+        orders: state.wip.length,
+        active: active.length,
+        inputQty: state.wip.reduce((total, item) => total + item.inputQty, 0),
+        goodQty: state.wip.reduce((total, item) => total + item.goodQty, 0),
+        defectQty: state.wip.reduce((total, item) => total + item.defectQty, 0),
+        avgProgress: active.length ? round(active.reduce((total, item) => total + item.progress, 0) / active.length, 4) : 0,
+        delayed: state.wip.filter(item => item.planEnd < today() && item.progress < 1).length
+      }
+    }
+  }
+
+  function andonOf(id) {
+    const item = state.andons.find(row => row.id === id)
+    if (!item) {
+      throw fail(404, 'FL404404', '安灯异常不存在')
+    }
+    return item
+  }
+
+  function listAndons(query) {
+    const source = state.andons
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.type ? item.type === query.type : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.andonNo, item.workCenterName, item.equipmentName, item.orderNo, item.description, item.raisedBy]))
+      .slice()
+      .sort((left, right) => String(right.raisedAt).localeCompare(String(left.raisedAt)))
+    const responded = state.andons.filter(item => Number.isFinite(item.responseMinutes))
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.andons.length,
+        open: state.andons.filter(item => item.status === 'OPEN').length,
+        ack: state.andons.filter(item => item.status === 'ACK').length,
+        closed: state.andons.filter(item => item.status === 'CLOSED').length,
+        high: state.andons.filter(item => item.level === 'HIGH' && item.status !== 'CLOSED').length,
+        avgResponseMinutes: responded.length
+          ? round(responded.reduce((total, item) => total + item.responseMinutes, 0) / responded.length, 0)
+          : 0
+      }
+    }
+  }
+
+  function createAndon(body, actor) {
+    const type = requireText(body.type, '请选择异常类型')
+    if (!['EQUIPMENT', 'MATERIAL', 'QUALITY', 'PROCESS', 'SAFETY'].includes(type)) {
+      throw fail(400, 'FL400204', '异常类型不合法')
+    }
+    const day = today().replace(/-/g, '')
+    const item = {
+      id: nextId('andon'),
+      andonNo: `ANDON-${day}-${String(state.andons.length + 1).padStart(2, '0')}`,
+      type,
+      level: body.level || 'MEDIUM',
+      workCenterCode: String(body.workCenterCode || ''),
+      workCenterName: String(body.workCenterName || body.workCenterCode || '未指定工作中心'),
+      equipmentCode: String(body.equipmentCode || ''),
+      equipmentName: String(body.equipmentName || ''),
+      orderNo: String(body.orderNo || ''),
+      description: requireText(body.description, '请填写异常描述'),
+      status: 'OPEN',
+      raisedBy: actor || '当前用户',
+      raisedAt: nowText(),
+      ackBy: '',
+      ackAt: '',
+      resolvedBy: '',
+      resolvedAt: '',
+      resolution: '',
+      responseMinutes: null
+    }
+    state.andons.unshift(item)
+    return item
+  }
+
+  function executionDashboard() {
+    const planQty = state.dispatches.reduce((total, item) => total + item.planQty, 0)
+    const goodQty = state.dispatches.reduce((total, item) => total + item.reportedGood, 0)
+    const defectQty = state.dispatches.reduce((total, item) => total + item.reportedDefect, 0)
+    const baseHours = [
+      { hour: '08', goodQty: 720, defectQty: 12 },
+      { hour: '09', goodQty: 860, defectQty: 16 },
+      { hour: '10', goodQty: 940, defectQty: 11 },
+      { hour: '11', goodQty: 880, defectQty: 14 },
+      { hour: '12', goodQty: 420, defectQty: 6 },
+      { hour: '13', goodQty: 760, defectQty: 10 },
+      { hour: '14', goodQty: 920, defectQty: 13 },
+      { hour: '15', goodQty: 980, defectQty: 9 },
+      { hour: '16', goodQty: 870, defectQty: 12 },
+      { hour: '17', goodQty: 640, defectQty: 8 },
+      { hour: '18', goodQty: 380, defectQty: 5 },
+      { hour: '19', goodQty: 210, defectQty: 3 }
+    ]
+    const centers = new Map()
+    state.dispatches.forEach(item => {
+      if (!centers.has(item.workCenterCode)) {
+        centers.set(item.workCenterCode, {
+          workCenterCode: item.workCenterCode,
+          workCenterName: item.workCenterName,
+          planQty: 0,
+          goodQty: 0,
+          defectQty: 0,
+          orders: 0
+        })
+      }
+      const center = centers.get(item.workCenterCode)
+      center.planQty += item.planQty
+      center.goodQty += item.reportedGood
+      center.defectQty += item.reportedDefect
+      center.orders += 1
+    })
+    const defects = new Map()
+    state.reports.forEach(item => {
+      const key = item.defectReason || 'OTHER'
+      defects.set(key, (defects.get(key) || 0) + item.defectQty)
+    })
+    return {
+      summary: {
+        planQty,
+        goodQty,
+        defectQty,
+        yieldRate: goodQty + defectQty ? round(goodQty / (goodQty + defectQty), 4) : 0,
+        completionRate: planQty ? round(goodQty / planQty, 4) : 0,
+        activeOrders: state.wip.filter(item => !['DONE'].includes(item.status)).length,
+        openAndons: state.andons.filter(item => item.status !== 'CLOSED').length,
+        highAndons: state.andons.filter(item => item.level === 'HIGH' && item.status !== 'CLOSED').length,
+        operators: new Set(state.dispatches.map(item => item.operator).filter(Boolean)).size
+      },
+      hourly: baseHours,
+      workCenters: [...centers.values()].map(item => ({
+        ...item,
+        progress: item.planQty ? round((item.goodQty + item.defectQty) / item.planQty, 4) : 0
+      })),
+      defects: [...defects.entries()]
+        .map(([reason, qty]) => ({ reason, qty }))
+        .sort((left, right) => right.qty - left.qty),
+      andons: state.andons
+        .filter(item => item.status !== 'CLOSED')
+        .slice()
+        .sort((left, right) => String(right.raisedAt).localeCompare(String(left.raisedAt)))
+        .slice(0, 5)
+    }
+  }
+
+  // ------------------------------------------------ 质量管理
+  function inspectionOf(id) {
+    const item = state.inspections.find(row => row.id === id)
+    if (!item) {
+      throw fail(404, 'FL404404', '检验单不存在')
+    }
+    return item
+  }
+
+  function listInspections(query) {
+    const source = state.inspections
+      .filter(item => (query.type ? item.type === query.type : true))
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.inspectionNo, item.materialCode, item.materialName, item.batchNo, item.supplier, item.orderNo, item.inspector]))
+      .slice()
+      .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))
+    const decided = state.inspections.filter(item => item.status !== 'PENDING')
+    const accepted = decided.filter(item => ['PASS', 'CONCESSION'].includes(item.status))
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.inspections.length,
+        pending: state.inspections.filter(item => item.status === 'PENDING').length,
+        pass: state.inspections.filter(item => item.status === 'PASS').length,
+        fail: state.inspections.filter(item => item.status === 'FAIL').length,
+        concession: state.inspections.filter(item => item.status === 'CONCESSION').length,
+        passRate: decided.length ? round(accepted.length / decided.length, 4) : 0,
+        samples: state.inspections.reduce((total, item) => total + item.sampleSize, 0)
+      }
+    }
+  }
+
+  function judgeInspection(id, body, actor) {
+    const item = inspectionOf(id)
+    if (item.status !== 'PENDING') {
+      throw fail(409, 'FL409301', '该检验单已完成判定')
+    }
+    const decision = String(body.decision || '').toUpperCase()
+    if (!['PASS', 'FAIL', 'CONCESSION'].includes(decision)) {
+      throw fail(400, 'FL400301', '请选择有效的判定结论')
+    }
+    const rejectQty = Number(body.rejectQty ?? item.rejectQty ?? 0)
+    if (rejectQty < 0 || rejectQty > item.sampleSize) {
+      throw fail(400, 'FL400302', '不良数需在 0 与抽样数之间')
+    }
+    item.status = decision
+    item.rejectQty = rejectQty
+    item.acceptQty = item.sampleSize - rejectQty
+    item.decidedAt = nowText()
+    item.comment = String(body.comment || '')
+    item.inspector = actor || item.inspector
+    return item
+  }
+
+  function ncrOf(id) {
+    const item = state.ncrs.find(row => row.id === id)
+    if (!item) {
+      throw fail(404, 'FL404404', 'NCR 不存在')
+    }
+    return item
+  }
+
+  function listNcrs(query) {
+    const source = state.ncrs
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.severity ? item.severity === query.severity : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.ncrNo, item.materialCode, item.materialName, item.batchNo, item.title, item.owner]))
+      .slice()
+      .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.ncrs.length,
+        open: state.ncrs.filter(item => item.status === 'OPEN').length,
+        analysis: state.ncrs.filter(item => item.status === 'ANALYSIS').length,
+        action: state.ncrs.filter(item => item.status === 'ACTION').length,
+        closed: state.ncrs.filter(item => item.status === 'CLOSED').length,
+        overdue: state.ncrs.filter(item => item.status !== 'CLOSED' && item.dueDate && item.dueDate < today()).length
+      }
+    }
+  }
+
+  function createNcr(body, actor) {
+    const inspection = body.inspectionId
+      ? state.inspections.find(item => item.id === body.inspectionId)
+      : null
+    const item = {
+      id: nextId('ncr'),
+      ncrNo: `NCR-2026-${String(42 + state.ncrs.length + 1).padStart(4, '0')}`,
+      source: body.source || inspection?.type || 'IPQC',
+      inspectionNo: inspection?.inspectionNo || String(body.inspectionNo || ''),
+      materialCode: inspection?.materialCode || String(body.materialCode || ''),
+      materialName: inspection?.materialName || String(body.materialName || ''),
+      batchNo: inspection?.batchNo || String(body.batchNo || ''),
+      defectQty: Number(body.defectQty || inspection?.rejectQty || 1),
+      lotQty: Number(body.lotQty || inspection?.sampleSize || 1),
+      severity: body.severity || 'MAJOR',
+      status: 'OPEN',
+      title: requireText(body.title, '请填写 NCR 标题'),
+      owner: body.owner || actor || '当前用户',
+      createdAt: nowText(),
+      dueDate: body.dueDate || '',
+      closedAt: '',
+      containment: String(body.containment || ''),
+      rootCause: '',
+      corrective: '',
+      preventive: '',
+      eightD: [
+        { stage: 'D1', title: '成立小组', content: '', owner: '', date: '', done: false },
+        { stage: 'D2', title: '描述问题', content: '', owner: '', date: '', done: false },
+        { stage: 'D3', title: '临时围堵', content: '', owner: '', date: '', done: false },
+        { stage: 'D4', title: '根本原因', content: '', owner: '', date: '', done: false },
+        { stage: 'D5', title: '纠正措施', content: '', owner: '', date: '', done: false },
+        { stage: 'D6', title: '实施验证', content: '', owner: '', date: '', done: false },
+        { stage: 'D7', title: '预防再发', content: '', owner: '', date: '', done: false },
+        { stage: 'D8', title: '总结表彰', content: '', owner: '', date: '', done: false }
+      ]
+    }
+    state.ncrs.unshift(item)
+    return item
+  }
+
+  function advanceEightD(id, body, actor) {
+    const item = ncrOf(id)
+    if (item.status === 'CLOSED') {
+      throw fail(409, 'FL409302', 'NCR 已关闭，不可继续推进 8D')
+    }
+    const stage = requireText(body.stage, '请选择 8D 阶段')
+    const target = item.eightD.find(row => row.stage === stage)
+    if (!target) {
+      throw fail(400, 'FL400303', '8D 阶段不存在')
+    }
+    target.content = String(body.content ?? target.content ?? '')
+    target.owner = String(body.owner ?? target.owner ?? actor ?? '')
+    target.done = body.done !== false
+    target.date = target.done ? (body.date || today()) : ''
+    if (stage === 'D8' && target.done) {
+      item.status = 'CLOSED'
+      item.closedAt = nowText()
+    } else if (['D5', 'D6', 'D7'].includes(stage)) {
+      item.status = 'ACTION'
+    } else if (['D2', 'D3', 'D4'].includes(stage)) {
+      item.status = 'ANALYSIS'
+    }
+    return item
+  }
+
+  function traceOf(query) {
+    const keyword = String(query.batchNo || query.keyword || '').trim()
+    const batches = state.traceBatches
+    if (!keyword) {
+      return batches[0]
+    }
+    const item = batches.find(row => row.batchNo === keyword)
+      || batches.find(row => includesKeyword(keyword, [row.batchNo, row.materialCode, row.materialName, row.orderNo]))
+    if (!item) {
+      throw fail(404, 'FL404404', `未找到批次 ${keyword} 的追溯记录`)
+    }
+    return item
+  }
+
+  function spcChartOf(key) {
+    const chart = state.spcCharts.find(item => item.key === key)
+    if (!chart) {
+      throw fail(404, 'FL404404', 'SPC 控制图不存在')
+    }
+    return chart
+  }
+
+  // ------------------------------------------------ 设备与 TPM
+  function listEquipment(query) {
+    const source = state.equipmentAssets
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.criticality ? item.criticality === query.criticality : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.code, item.name, item.model, item.category, item.workCenterName, item.vendor]))
+    return {
+      items: source,
+      total: source.length,
+      summary: {
+        total: state.equipmentAssets.length,
+        running: state.equipmentAssets.filter(item => item.status === 'RUNNING').length,
+        idle: state.equipmentAssets.filter(item => item.status === 'IDLE').length,
+        maintenance: state.equipmentAssets.filter(item => item.status === 'MAINTENANCE').length,
+        fault: state.equipmentAssets.filter(item => item.status === 'FAULT').length,
+        critical: state.equipmentAssets.filter(item => item.criticality === 'A').length,
+        avgOee: state.equipmentAssets.length
+          ? round(state.equipmentAssets.reduce((total, item) => total + item.oee, 0) / state.equipmentAssets.length, 4)
+          : 0
+      }
+    }
+  }
+
+  function listMaintenance(query) {
+    const source = state.maintenancePlans
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.type ? item.type === query.type : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.planNo, item.equipmentCode, item.equipmentName, item.workCenterName, item.owner]))
+      .slice()
+      .sort((left, right) => String(left.nextDue).localeCompare(String(right.nextDue)))
+    const total = state.maintenancePlans.length
+    return {
+      ...paginate(source, query),
+      summary: {
+        total,
+        pending: state.maintenancePlans.filter(item => item.status === 'PENDING').length,
+        overdue: state.maintenancePlans.filter(item => item.status === 'OVERDUE').length,
+        done: state.maintenancePlans.filter(item => item.status === 'DONE').length,
+        compliance: total
+          ? round(state.maintenancePlans.filter(item => item.status === 'DONE').length / total, 4)
+          : 0
+      }
+    }
+  }
+
+  function executeMaintenance(id, body, actor) {
+    const plan = state.maintenancePlans.find(item => item.id === id)
+    if (!plan) {
+      throw fail(404, 'FL404404', '保养计划不存在')
+    }
+    if (plan.status === 'DONE') {
+      throw fail(409, 'FL409401', '本期计划已完成')
+    }
+    const result = String(body.result || 'OK').toUpperCase()
+    plan.status = 'DONE'
+    plan.lastDoneAt = nowText()
+    plan.nextDue = addDays(today(), plan.cycleDays)
+    plan.lastResult = result
+    plan.lastRemark = String(body.remark || '')
+    plan.owner = body.operator || plan.owner || actor || '当前用户'
+    if (result === 'NG') {
+      const code = `RO-${today().replace(/-/g, '')}-${String(state.repairOrders.length + 1).padStart(2, '0')}`
+      state.repairOrders.unshift({
+        id: nextId('rp'),
+        repairNo: code,
+        equipmentCode: plan.equipmentCode,
+        equipmentName: plan.equipmentName,
+        workCenterName: plan.workCenterName,
+        faultType: '点检异常',
+        level: 'NORMAL',
+        description: `点检发现异常：${body.remark || '请补充异常现象'}`,
+        reportedBy: plan.owner,
+        reportedAt: nowText(),
+        status: 'OPEN',
+        assignee: '设备维修组',
+        downMinutes: 0,
+        solution: '',
+        closedAt: '',
+        partsUsed: []
+      })
+    }
+    return plan
+  }
+
+  function listRepairs(query) {
+    const source = state.repairOrders
+      .filter(item => (query.status ? item.status === query.status : true))
+      .filter(item => (query.level ? item.level === query.level : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.repairNo, item.equipmentCode, item.equipmentName, item.faultType, item.description, item.reportedBy, item.assignee]))
+      .slice()
+      .sort((left, right) => String(right.reportedAt).localeCompare(String(left.reportedAt)))
+    return {
+      ...paginate(source, query),
+      summary: {
+        total: state.repairOrders.length,
+        open: state.repairOrders.filter(item => item.status === 'OPEN').length,
+        processing: state.repairOrders.filter(item => item.status === 'PROCESSING').length,
+        waitingParts: state.repairOrders.filter(item => item.status === 'WAITING_PARTS').length,
+        done: state.repairOrders.filter(item => item.status === 'DONE').length,
+        downMinutes: state.repairOrders.reduce((total, item) => total + item.downMinutes, 0)
+      }
+    }
+  }
+
+  function createRepair(body, actor) {
+    const equipment = state.equipmentAssets.find(item => item.code === body.equipmentCode)
+    if (!equipment) {
+      throw fail(404, 'FL404404', '设备不存在')
+    }
+    const item = {
+      id: nextId('rp'),
+      repairNo: `RO-${today().replace(/-/g, '')}-${String(state.repairOrders.length + 1).padStart(2, '0')}`,
+      equipmentCode: equipment.code,
+      equipmentName: equipment.name,
+      workCenterName: equipment.workCenterName,
+      faultType: body.faultType || '设备故障',
+      level: body.level || 'NORMAL',
+      description: requireText(body.description, '请填写故障描述'),
+      reportedBy: actor || '当前用户',
+      reportedAt: nowText(),
+      status: 'OPEN',
+      assignee: body.assignee || '设备维修组',
+      downMinutes: 0,
+      solution: '',
+      closedAt: '',
+      partsUsed: []
+    }
+    equipment.status = 'FAULT'
+    state.repairOrders.unshift(item)
+    return item
+  }
+
+  function closeRepair(id, body, actor) {
+    const item = state.repairOrders.find(row => row.id === id)
+    if (!item) {
+      throw fail(404, 'FL404404', '维修工单不存在')
+    }
+    if (item.status === 'DONE') {
+      throw fail(409, 'FL409402', '该维修工单已完工')
+    }
+    item.status = 'DONE'
+    item.solution = requireText(body.solution, '请填写维修处理说明')
+    item.downMinutes = Number(body.downMinutes ?? item.downMinutes ?? 0)
+    item.closedAt = nowText()
+    item.assignee = body.assignee || item.assignee || actor || '设备维修组'
+    const equipment = state.equipmentAssets.find(row => row.code === item.equipmentCode)
+    if (equipment) {
+      equipment.status = 'RUNNING'
+    }
+    return item
+  }
+
+  function listSpares(query) {
+    const source = state.spareParts
+      .filter(item => includesKeyword(query.keyword, [item.partNo, item.name, item.spec, item.location]))
+    return {
+      items: source,
+      total: source.length,
+      summary: {
+        total: state.spareParts.length,
+        lowStock: state.spareParts.filter(item => item.stock < item.safetyStock).length,
+        stockValue: Math.round(state.spareParts.reduce((total, item) => total + item.stock * item.unitPrice, 0)),
+        issuedQty: state.spareIssues.reduce((total, item) => total + item.qty, 0)
+      }
+    }
+  }
+
+  function listSpareIssues() {
+    return {
+      items: state.spareIssues.slice().sort((left, right) => String(right.issuedAt).localeCompare(String(left.issuedAt))),
+      total: state.spareIssues.length
+    }
+  }
+
+  function issueSpare(body, actor) {
+    const part = state.spareParts.find(item => item.partNo === body.partNo)
+    if (!part) {
+      throw fail(404, 'FL404404', '备件不存在')
+    }
+    const qty = Number(body.qty || 0)
+    if (!(qty > 0)) {
+      throw fail(400, 'FL400401', '领用数量必须大于 0')
+    }
+    if (qty > part.stock) {
+      throw fail(409, 'FL409403', `备件库存不足，当前可用 ${part.stock} ${part.unit}`)
+    }
+    part.stock -= qty
+    part.lastIssuedAt = nowText()
+    const issue = {
+      id: nextId('si'),
+      issueNo: `SI-${today().replace(/-/g, '')}-${String(state.spareIssues.length + 1).padStart(2, '0')}`,
+      partNo: part.partNo,
+      partName: part.name,
+      qty,
+      equipmentCode: String(body.equipmentCode || ''),
+      repairNo: String(body.repairNo || ''),
+      applicant: body.applicant || actor || '当前用户',
+      issuedAt: nowText(),
+      status: 'ISSUED'
+    }
+    state.spareIssues.unshift(issue)
+    return issue
+  }
+
+  function listDowntime(query) {
+    const source = state.downtimeRecords
+      .filter(item => (query.reasonType ? item.reasonType === query.reasonType : true))
+      .filter(item => includesKeyword(query.keyword,
+        [item.recordNo, item.equipmentCode, item.equipmentName, item.reason, item.orderNo]))
+      .slice()
+      .sort((left, right) => String(right.start).localeCompare(String(left.start)))
+    const byReason = {}
+    state.downtimeRecords.forEach(item => {
+      byReason[item.reasonType] = (byReason[item.reasonType] || 0) + item.minutes
+    })
+    return {
+      items: source,
+      total: source.length,
+      summary: {
+        total: state.downtimeRecords.length,
+        minutes: state.downtimeRecords.reduce((total, item) => total + item.minutes, 0),
+        byReason
+      }
+    }
+  }
+
+  function oeePayload() {
+    const rows = state.oeeRows
+    const plannedMinutes = rows.reduce((total, item) => total + item.plannedMinutes, 0)
+    const runMinutes = rows.reduce((total, item) => total + item.runMinutes, 0)
+    const avg = key => (rows.length ? round(rows.reduce((total, item) => total + item[key], 0) / rows.length, 4) : 0)
+    const worst = rows.slice().sort((left, right) => left.oee - right.oee)[0]
+    return {
+      rows,
+      summary: {
+        availability: avg('availability'),
+        performance: avg('performance'),
+        quality: avg('quality'),
+        oee: avg('oee'),
+        plannedMinutes,
+        runMinutes,
+        downtimeMinutes: rows.reduce((total, item) => total + item.downtimeMinutes, 0),
+        setupMinutes: rows.reduce((total, item) => total + item.setupMinutes, 0),
+        speedLossMinutes: rows.reduce((total, item) => total + item.speedLossMinutes, 0),
+        worstEquipment: worst ? worst.equipmentName : ''
+      }
+    }
+  }
+
   function capacityPayload() {
     const weeks = state.capacity.weeks
     const rows = state.capacity.rows.map(row => {
@@ -678,6 +1380,155 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       order.releasedAt = nowText()
       order.releasedBy = actor || '当前用户'
       return order
+    }
+
+    // ---------------- 车间执行
+    if (pathname === '/api/mom/execution/dispatches' && method === 'GET') {
+      return listDispatches(query)
+    }
+    const dispatchAction = pathname.match(/^\/api\/mom\/execution\/dispatches\/([^/]+)\/dispatch$/)
+    if (dispatchAction && method === 'POST') {
+      const task = dispatchOf(dispatchAction[1])
+      if (task.status !== 'PENDING') {
+        throw fail(409, 'FL409203', '该任务已派工')
+      }
+      task.team = requireText(body?.team, '请选择班组')
+      task.operator = requireText(body?.operator, '请选择操作工')
+      task.shift = body?.shift || task.shift
+      task.status = 'DISPATCHED'
+      return task
+    }
+    if (pathname === '/api/mom/execution/reports' && method === 'GET') {
+      return listReports(query)
+    }
+    if (pathname === '/api/mom/execution/reports' && method === 'POST') {
+      return createReport(body || {}, actor)
+    }
+    if (pathname === '/api/mom/execution/barcodes' && method === 'GET') {
+      return listBarcodes(query)
+    }
+    if (pathname === '/api/mom/execution/wip' && method === 'GET') {
+      return listWip(query)
+    }
+    if (pathname === '/api/mom/execution/andons' && method === 'GET') {
+      return listAndons(query)
+    }
+    if (pathname === '/api/mom/execution/andons' && method === 'POST') {
+      return createAndon(body || {}, actor)
+    }
+    const andonAck = pathname.match(/^\/api\/mom\/execution\/andons\/([^/]+)\/ack$/)
+    if (andonAck && method === 'POST') {
+      const item = andonOf(andonAck[1])
+      if (item.status !== 'OPEN') {
+        throw fail(409, 'FL409204', '该异常已被响应')
+      }
+      item.status = 'ACK'
+      item.ackBy = actor || '当前用户'
+      item.ackAt = nowText()
+      item.responseMinutes = 5
+      return item
+    }
+    const andonResolve = pathname.match(/^\/api\/mom\/execution\/andons\/([^/]+)\/resolve$/)
+    if (andonResolve && method === 'POST') {
+      const item = andonOf(andonResolve[1])
+      if (item.status === 'CLOSED') {
+        throw fail(409, 'FL409205', '该异常已关闭')
+      }
+      item.status = 'CLOSED'
+      item.resolvedBy = actor || '当前用户'
+      item.resolvedAt = nowText()
+      item.resolution = requireText(body?.resolution, '请填写处理结果')
+      if (!Number.isFinite(item.responseMinutes)) {
+        item.responseMinutes = 12
+      }
+      return item
+    }
+    if (pathname === '/api/mom/execution/dashboard' && method === 'GET') {
+      return executionDashboard()
+    }
+
+    // ---------------- 质量管理
+    if (pathname === '/api/mom/quality/inspections' && method === 'GET') {
+      return listInspections(query)
+    }
+    const inspectionMatch = pathname.match(/^\/api\/mom\/quality\/inspections\/([^/]+)$/)
+    if (inspectionMatch && method === 'GET') {
+      return inspectionOf(inspectionMatch[1])
+    }
+    const inspectionJudge = pathname.match(/^\/api\/mom\/quality\/inspections\/([^/]+)\/judge$/)
+    if (inspectionJudge && method === 'POST') {
+      return judgeInspection(inspectionJudge[1], body || {}, actor)
+    }
+    if (pathname === '/api/mom/quality/sampling-plans' && method === 'GET') {
+      return { items: state.samplingPlans, total: state.samplingPlans.length }
+    }
+    if (pathname === '/api/mom/quality/ncrs' && method === 'GET') {
+      return listNcrs(query)
+    }
+    if (pathname === '/api/mom/quality/ncrs' && method === 'POST') {
+      return createNcr(body || {}, actor)
+    }
+    const eightDMatch = pathname.match(/^\/api\/mom\/quality\/ncrs\/([^/]+)\/eightd$/)
+    if (eightDMatch && method === 'POST') {
+      return advanceEightD(eightDMatch[1], body || {}, actor)
+    }
+    if (pathname === '/api/mom/quality/trace/batches' && method === 'GET') {
+      return {
+        items: state.traceBatches.map(item => ({
+          batchNo: item.batchNo,
+          materialName: item.materialName,
+          orderNo: item.orderNo,
+          status: item.status
+        })),
+        total: state.traceBatches.length
+      }
+    }
+    if (pathname === '/api/mom/quality/trace' && method === 'GET') {
+      return traceOf(query)
+    }
+    if (pathname === '/api/mom/quality/spc' && method === 'GET') {
+      return { items: state.spcCharts, total: state.spcCharts.length }
+    }
+    const spcMatch = pathname.match(/^\/api\/mom\/quality\/spc\/([^/]+)$/)
+    if (spcMatch && method === 'GET') {
+      return spcChartOf(decodeURIComponent(spcMatch[1]))
+    }
+
+    // ---------------- 设备与 TPM
+    if (pathname === '/api/mom/equipment/assets' && method === 'GET') {
+      return listEquipment(query)
+    }
+    if (pathname === '/api/mom/equipment/maintenance' && method === 'GET') {
+      return listMaintenance(query)
+    }
+    const maintenanceExecute = pathname.match(/^\/api\/mom\/equipment\/maintenance\/([^/]+)\/execute$/)
+    if (maintenanceExecute && method === 'POST') {
+      return executeMaintenance(maintenanceExecute[1], body || {}, actor)
+    }
+    if (pathname === '/api/mom/equipment/repairs' && method === 'GET') {
+      return listRepairs(query)
+    }
+    if (pathname === '/api/mom/equipment/repairs' && method === 'POST') {
+      return createRepair(body || {}, actor)
+    }
+    const repairClose = pathname.match(/^\/api\/mom\/equipment\/repairs\/([^/]+)\/close$/)
+    if (repairClose && method === 'POST') {
+      return closeRepair(repairClose[1], body || {}, actor)
+    }
+    if (pathname === '/api/mom/equipment/spares' && method === 'GET') {
+      return listSpares(query)
+    }
+    if (pathname === '/api/mom/equipment/spare-issues' && method === 'GET') {
+      return listSpareIssues()
+    }
+    if (pathname === '/api/mom/equipment/spare-issues' && method === 'POST') {
+      return issueSpare(body || {}, actor)
+    }
+    if (pathname === '/api/mom/equipment/downtime' && method === 'GET') {
+      return listDowntime(query)
+    }
+    if (pathname === '/api/mom/equipment/oee' && method === 'GET') {
+      return oeePayload()
     }
     throw fail(404, 'FL404404', `未实现的接口 ${method} ${pathname}`)
   }

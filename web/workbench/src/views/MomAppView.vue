@@ -86,11 +86,13 @@ onBeforeUnmount(() => {
     <div class="page mom-host-page">
       <div class="page-head">
         <div>
-          <h1>丰麟云制造 · 工艺与 BOM / 生产计划与排程</h1>
+          <h1>丰麟云制造 · 工艺 / 计划 / 执行 / 质量 / 设备</h1>
           <p class="muted mom-app-sub" style="margin-top: 8px;">
             独立构建、独立部署的制造域微应用，由工作台按应用清单装载。BOM 与多级结构、
-            工艺路线与工序参数、ECN 变更审批、MPS / MRP、产能负荷、APS 排程与工单下达
-            共用同一登录态、租户上下文与 mom:* 权限点；入口页签通过 ?tab=bom|planning 直达。
+            工艺路线与工序参数、ECN 变更审批、MPS / MRP、产能负荷、APS 排程与工单下达、
+            车间派工与报工、IQC / IPQC / OQC 与 8D、设备台账与 TPM / OEE
+            共用同一登录态、租户上下文与 mom:* 权限点；入口页签通过
+            ?tab=bom|planning|execution|quality|equipment 直达。
           </p>
         </div>
         <span class="pill">微前端 · ESM 装载</span>
