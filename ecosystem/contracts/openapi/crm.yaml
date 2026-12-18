@@ -29,6 +29,16 @@ info:
       `fl.crm.contract.signed.v1`。
     - 跨域只读：客户 360 中的应收发票（来源 FIN）与订单（来源 SCM）为只读快照，
       本域不向来源域写入；销售合同如需关联 GRC 仅保存 `grcContractId`。
+    - P1 扩展（订单与履约）：销售订单可由已审批报价、已签署合同转入或手工创建；
+      状态机 `DRAFT → CONFIRMED → ALLOCATED → SHIPPED → RECEIVED → CLOSED`，未发货前可 `CANCELLED`。
+      确认、发货、关闭分别发布 `fl.crm.order.confirmed.v1`、`fl.crm.order.shipped.v1`、
+      `fl.crm.order.closed.v1`；库存分配只记录分配量与仓库，不跨域写入 SCM；
+      回款与发票关联仅保存金额与来源 FIN 的发票号引用。
+    - P1 扩展（会员与营销）：会员等级由累计积分阈值自动推导，等级变化发布
+      `fl.crm.member.level_changed.v1`；活动状态 `DRAFT → LAUNCHED → COMPLETED`，未启动可 `CANCELLED`，
+      启动发布 `fl.crm.campaign.launched.v1`；ROI =（收入 − 成本）/ 成本，成本为 0 时记为 0。
+    - 扩展权限点：`crm:order:read/write/confirm/ship`、`crm:member:read/write`、
+      `crm:campaign:read/write`。
 servers:
   - url: http://localhost:8080
     description: 本地用户端网关
@@ -36,6 +46,8 @@ tags:
   - name: 客户主数据与 360
   - name: 线索与商机
   - name: 报价与销售合同
+  - name: 订单与履约
+  - name: 会员与营销
 
 paths:
   # ---------------------------------------------------------------- 客户主数据与 360
@@ -1320,6 +1332,1059 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  # ---------------------------------------------------------------- 订单与履约
+  /api/crm/orders:
+    get:
+      tags: [订单与履约]
+      summary: 销售订单列表
+      operationId: listOrders
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:read
+      parameters:
+        - name: keyword
+          in: query
+          description: 按订单号/名称/客户名称模糊匹配
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, CONFIRMED, ALLOCATED, SHIPPED, RECEIVED, CLOSED, CANCELLED]
+        - name: accountId
+          in: query
+          schema: { type: string }
+        - name: paymentStatus
+          in: query
+          schema:
+            type: string
+            enum: [UNPAID, PARTIALLY_PAID, PAID]
+        - name: page
+          in: query
+          schema: { type: string, default: '1' }
+        - name: size
+          in: query
+          schema: { type: string, default: '20' }
+      responses:
+        '200':
+          description: 订单分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [订单与履约]
+      summary: 创建销售订单（报价/合同转入或手工）
+      description: 报价转入要求最新且已审批；合同转入要求已签署及以后状态；手工订单必须指定客户与行项目。
+      operationId: createOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderRequest' }
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}:
+    get:
+      tags: [订单与履约]
+      summary: 订单详情（含行、发货、退货、回款与发票）
+      operationId: getOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:read
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 订单详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [订单与履约]
+      summary: 修改草稿订单
+      description: 仅草稿订单可修改；传入 lines 时整体替换行项目并重算金额。
+      operationId: updateOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderRequest' }
+      responses:
+        '200':
+          description: 修改成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/confirm:
+    post:
+      tags: [订单与履约]
+      summary: 确认订单（草稿 → 已确认）
+      description: 发布 `fl.crm.order.confirmed.v1`；重复确认返回 409 且不重复投递事件。
+      operationId: confirmOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:confirm
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 确认成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/allocate:
+    post:
+      tags: [订单与履约]
+      summary: 库存分配（已确认 → 已分配）
+      description: 只记录本域分配数量与仓库，不跨域写入 SCM；未传 lines 时按订单数量全量分配。
+      operationId: allocateOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllocationRequest' }
+      responses:
+        '200':
+          description: 分配成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/ship:
+    post:
+      tags: [订单与履约]
+      summary: 发货（已分配 → 已发货）
+      description: 创建发货单并回写订单行发货数量；发布 `fl.crm.order.shipped.v1`。
+      operationId: shipOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:ship
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShipRequest' }
+      responses:
+        '200':
+          description: 发货成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/receive:
+    post:
+      tags: [订单与履约]
+      summary: 签收（已发货 → 已签收）
+      operationId: receiveOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:ship
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReceiveRequest' }
+      responses:
+        '200':
+          description: 签收成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/close:
+    post:
+      tags: [订单与履约]
+      summary: 关闭订单（已签收 → 已关闭）
+      description: 发布 `fl.crm.order.closed.v1`；重复关闭返回 409 且不重复投递事件。
+      operationId: closeOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 关闭成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/cancel:
+    post:
+      tags: [订单与履约]
+      summary: 取消订单
+      description: 仅未发货订单（草稿/已确认/已分配）可取消，必须填写原因。
+      operationId: cancelOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 取消成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/returns:
+    post:
+      tags: [订单与履约]
+      summary: 登记退货
+      description: 仅已签收或已关闭订单可退货，退货数量不得超过已签收数量。
+      operationId: returnOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:ship
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReturnRequest' }
+      responses:
+        '200':
+          description: 退货登记成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/payments:
+    post:
+      tags: [订单与履约]
+      summary: 登记回款
+      operationId: registerOrderPayment
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentRequest' }
+      responses:
+        '200':
+          description: 回款登记成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/orders/{orderId}/invoices:
+    post:
+      tags: [订单与履约]
+      summary: 关联发票
+      description: 仅保存来源 FIN 的发票号与金额引用，不回写来源域；发票号租户内唯一。
+      operationId: linkOrderInvoice
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:order:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceRequest' }
+      responses:
+        '200':
+          description: 发票关联成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- 会员与营销
+  /api/crm/member-levels:
+    get:
+      tags: [会员与营销]
+      summary: 会员等级列表
+      operationId: listMemberLevels
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:read
+      responses:
+        '200':
+          description: 等级列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MemberLevel' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/crm/members:
+    get:
+      tags: [会员与营销]
+      summary: 会员列表
+      operationId: listMembers
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: levelCode
+          in: query
+          schema: { type: string, enum: [BRONZE, SILVER, GOLD, PLATINUM] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+        - name: page
+          in: query
+          schema: { type: string, default: '1' }
+        - name: size
+          in: query
+          schema: { type: string, default: '20' }
+      responses:
+        '200':
+          description: 会员分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MemberPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [会员与营销]
+      summary: 新建会员
+      operationId: createMember
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberRequest' }
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/members/{memberId}:
+    get:
+      tags: [会员与营销]
+      summary: 会员详情
+      operationId: getMember
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:read
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      responses:
+        '200':
+          description: 会员详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [会员与营销]
+      summary: 修改会员
+      operationId: updateMember
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberRequest' }
+      responses:
+        '200':
+          description: 修改成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/members/{memberId}/points:
+    post:
+      tags: [会员与营销]
+      summary: 积分变更
+      description: 获取/扣减/调整/过期；累计积分达到阈值自动升级并发布 `fl.crm.member.level_changed.v1`。
+      operationId: adjustMemberPoints
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PointsRequest' }
+      responses:
+        '200':
+          description: 变更成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/members/{memberId}/points/ledger:
+    get:
+      tags: [会员与营销]
+      summary: 积分台账
+      operationId: listMemberPointsLedger
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:read
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+        - name: limit
+          in: query
+          schema: { type: string, default: '50' }
+      responses:
+        '200':
+          description: 台账列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PointsLedgerEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/members/{memberId}/level:
+    post:
+      tags: [会员与营销]
+      summary: 人工调整会员等级
+      description: 同等级重复调整返回 409；等级变化发布 `fl.crm.member.level_changed.v1`。
+      operationId: changeMemberLevel
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LevelRequest' }
+      responses:
+        '200':
+          description: 调整成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/coupons:
+    get:
+      tags: [会员与营销]
+      summary: 优惠券列表
+      operationId: listCoupons
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [UNUSED, USED, EXPIRED] }
+        - name: memberId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: string, default: '1' }
+        - name: size
+          in: query
+          schema: { type: string, default: '20' }
+      responses:
+        '200':
+          description: 优惠券分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CouponPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [会员与营销]
+      summary: 发放优惠券
+      operationId: issueCoupon
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CouponRequest' }
+      responses:
+        '200':
+          description: 发放成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Coupon' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/coupons/{couponId}/redeem:
+    post:
+      tags: [会员与营销]
+      summary: 核销优惠券
+      description: 仅未使用且未过期优惠券可核销，重复核销返回 409。
+      operationId: redeemCoupon
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:member:write
+      parameters:
+        - $ref: '#/components/parameters/CouponId'
+      responses:
+        '200':
+          description: 核销成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Coupon' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/segments:
+    get:
+      tags: [会员与营销]
+      summary: 客群分群列表
+      operationId: listSegments
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      responses:
+        '200':
+          description: 客群列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Segment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [会员与营销]
+      summary: 新建客群分群
+      operationId: createSegment
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentRequest' }
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/campaigns:
+    get:
+      tags: [会员与营销]
+      summary: 营销活动列表
+      operationId: listCampaigns
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [DRAFT, LAUNCHED, COMPLETED, CANCELLED] }
+        - name: page
+          in: query
+          schema: { type: string, default: '1' }
+        - name: size
+          in: query
+          schema: { type: string, default: '20' }
+      responses:
+        '200':
+          description: 活动分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CampaignPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [会员与营销]
+      summary: 新建营销活动
+      operationId: createCampaign
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignRequest' }
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Campaign' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/campaigns/{campaignId}:
+    get:
+      tags: [会员与营销]
+      summary: 营销活动详情
+      operationId: getCampaign
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: 活动详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Campaign' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/campaigns/{campaignId}/launch:
+    post:
+      tags: [会员与营销]
+      summary: 启动营销活动（草稿 → 已启动）
+      description: 发布 `fl.crm.campaign.launched.v1`；重复启动返回 409 且不重复投递事件。
+      operationId: launchCampaign
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: 启动成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Campaign' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/campaigns/{campaignId}/members:
+    get:
+      tags: [会员与营销]
+      summary: 活动成员列表
+      operationId: listCampaignMembers
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: 活动成员
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/CampaignMember' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [会员与营销]
+      summary: 添加活动成员
+      operationId: addCampaignMember
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignMemberRequest' }
+      responses:
+        '200':
+          description: 添加成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CampaignMember' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/crm/campaigns/{campaignId}/metrics:
+    post:
+      tags: [会员与营销]
+      summary: 记录活动 ROI 指标
+      operationId: recordCampaignMetric
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetricRequest' }
+      responses:
+        '200':
+          description: 记录成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CampaignMetric' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/campaigns/{campaignId}/roi:
+    get:
+      tags: [会员与营销]
+      summary: 活动 ROI 汇总
+      description: ROI =（收入 − 成本）/ 成本，成本为 0 时记为 0。
+      operationId: getCampaignRoi
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: ROI 汇总
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CampaignRoi' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/crm/marketing-events:
+    get:
+      tags: [会员与营销]
+      summary: 营销事件列表
+      operationId: listMarketingEvents
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:read
+      parameters:
+        - name: campaignId
+          in: query
+          schema: { type: string }
+        - name: memberId
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: string, default: '100' }
+      responses:
+        '200':
+          description: 营销事件
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MarketingEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [会员与营销]
+      summary: 记录营销事件
+      operationId: recordMarketingEvent
+      security: [{ bearerAuth: [] }]
+      x-permission: crm:campaign:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarketingEventRequest' }
+      responses:
+        '200':
+          description: 记录成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MarketingEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1350,6 +2415,26 @@ components:
       schema: { type: string, maxLength: 40 }
     ContractId:
       name: contractId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 40 }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 40 }
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 40 }
+    CouponId:
+      name: couponId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 40 }
+    CampaignId:
+      name: campaignId
       in: path
       required: true
       schema: { type: string, maxLength: 40 }
@@ -2086,3 +3171,617 @@ components:
         statusCounts:
           type: object
           additionalProperties: { type: integer }
+
+    # ---------------------------------------------------------------- 订单与履约
+
+    OrderLineInput:
+      type: object
+      required: [productCode, productName, quantity, unitPrice]
+      properties:
+        productCode: { type: string, maxLength: 40 }
+        productName: { type: string, maxLength: 160 }
+        spec: { type: string, nullable: true, maxLength: 200 }
+        unit: { type: string, maxLength: 16, default: 项 }
+        quantity: { type: number, description: 数量，DECIMAL(20,4)，必须大于 0 }
+        listPrice: { type: number, description: 标准价，DECIMAL(20,4)，可为空 }
+        unitPrice: { type: number, description: 成交单价，DECIMAL(20,4)，不得为负 }
+        remark: { type: string, nullable: true, maxLength: 500 }
+
+    OrderLine:
+      type: object
+      required: [id, lineNo, productCode, productName, quantity, unitPrice, amount]
+      properties:
+        id: { type: string, maxLength: 40 }
+        lineNo: { type: integer }
+        productCode: { type: string, maxLength: 40 }
+        productName: { type: string, maxLength: 160 }
+        spec: { type: string, nullable: true, maxLength: 200 }
+        unit: { type: string, maxLength: 16 }
+        quantity: { type: number }
+        listPrice: { type: number }
+        unitPrice: { type: number }
+        amount: { type: number }
+        allocatedQuantity: { type: number, description: 本域已分配数量 }
+        warehouseId: { type: string, nullable: true, maxLength: 40 }
+        warehouseName: { type: string, nullable: true, maxLength: 160 }
+        shippedQuantity: { type: number }
+        receivedQuantity: { type: number }
+        returnedQuantity: { type: number }
+        remark: { type: string, nullable: true, maxLength: 500 }
+
+    OrderRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 160 }
+        accountId:
+          type: string
+          maxLength: 40
+          description: 手工订单必填；报价/合同转入时由来源单据决定
+        quoteId:
+          type: string
+          maxLength: 40
+          description: 由最新且已审批报价转入
+        contractId:
+          type: string
+          maxLength: 40
+          description: 由已签署合同转入
+        orderDate: { type: string, format: date }
+        discountAmount: { type: number, description: 折扣金额，不得超过小计 }
+        ownerId: { type: string, maxLength: 64 }
+        ownerName: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderLineInput' }
+
+    Order:
+      type: object
+      required: [id, orderNo, name, accountId, totalAmount, status, paymentStatus]
+      properties:
+        id: { type: string, maxLength: 40 }
+        orderNo: { type: string, maxLength: 40, example: 'SO-2026-0101' }
+        name: { type: string, maxLength: 160 }
+        sourceType: { type: string, enum: [QUOTE, CONTRACT, MANUAL] }
+        sourceLabel: { type: string }
+        quoteId: { type: string, nullable: true, maxLength: 40 }
+        contractId: { type: string, nullable: true, maxLength: 40 }
+        accountId: { type: string, maxLength: 40 }
+        accountName: { type: string, maxLength: 160 }
+        orderDate: { type: string, nullable: true, format: date }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        subtotalAmount: { type: number }
+        discountAmount: { type: number }
+        totalAmount: { type: number }
+        status:
+          type: string
+          enum: [DRAFT, CONFIRMED, ALLOCATED, SHIPPED, RECEIVED, CLOSED, CANCELLED]
+        statusLabel: { type: string }
+        paymentStatus: { type: string, enum: [UNPAID, PARTIALLY_PAID, PAID] }
+        paymentStatusLabel: { type: string }
+        paidAmount: { type: number }
+        invoicedAmount: { type: number }
+        invoiceStatus: { type: string, enum: [NOT_INVOICED, PARTIALLY_INVOICED, INVOICED] }
+        invoiceStatusLabel: { type: string }
+        ownerId: { type: string, nullable: true, maxLength: 64 }
+        ownerName: { type: string, nullable: true, maxLength: 64 }
+        confirmedAt: { type: string, nullable: true, format: date-time }
+        confirmedBy: { type: string, nullable: true, maxLength: 64 }
+        allocatedAt: { type: string, nullable: true, format: date-time }
+        shippedAt: { type: string, nullable: true, format: date-time }
+        receivedAt: { type: string, nullable: true, format: date-time }
+        closedAt: { type: string, nullable: true, format: date-time }
+        cancelReason: { type: string, nullable: true, maxLength: 500 }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        lines:
+          type: array
+          nullable: true
+          description: 详情与创建返回行项目；列表为 null
+          items: { $ref: '#/components/schemas/OrderLine' }
+        shipments:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/OrderShipment' }
+        returns:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/OrderReturn' }
+        payments:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/OrderPayment' }
+        invoices:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/OrderInvoice' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    OrderPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Order' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    AllocationLineInput:
+      type: object
+      required: [orderLineId, quantity]
+      properties:
+        orderLineId: { type: string, maxLength: 40 }
+        quantity: { type: number }
+
+    AllocationRequest:
+      type: object
+      required: [warehouseId]
+      properties:
+        warehouseId: { type: string, maxLength: 40 }
+        warehouseName: { type: string, maxLength: 160 }
+        lines:
+          type: array
+          description: 缺省按订单数量全量分配
+          items: { $ref: '#/components/schemas/AllocationLineInput' }
+
+    ShipLineInput:
+      type: object
+      required: [orderLineId, quantity]
+      properties:
+        orderLineId: { type: string, maxLength: 40 }
+        quantity: { type: number }
+
+    ShipRequest:
+      type: object
+      properties:
+        warehouseId: { type: string, maxLength: 40 }
+        warehouseName: { type: string, maxLength: 160 }
+        carrier: { type: string, maxLength: 64 }
+        trackingNo: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+        lines:
+          type: array
+          description: 缺省发货全部已分配未发货数量
+          items: { $ref: '#/components/schemas/ShipLineInput' }
+
+    ReceiveRequest:
+      type: object
+      properties:
+        receiverName: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+
+    OrderShipmentLine:
+      type: object
+      required: [id, orderLineId, quantity]
+      properties:
+        id: { type: string, maxLength: 40 }
+        orderLineId: { type: string, maxLength: 40 }
+        productCode: { type: string, maxLength: 40 }
+        productName: { type: string, maxLength: 160 }
+        quantity: { type: number }
+
+    OrderShipment:
+      type: object
+      required: [id, shipmentNo, orderId, status]
+      properties:
+        id: { type: string, maxLength: 40 }
+        shipmentNo: { type: string, maxLength: 40, example: 'SHP-2026-0001' }
+        orderId: { type: string, maxLength: 40 }
+        status: { type: string, enum: [SHIPPED, RECEIVED] }
+        statusLabel: { type: string }
+        warehouseId: { type: string, nullable: true, maxLength: 40 }
+        warehouseName: { type: string, nullable: true, maxLength: 160 }
+        carrier: { type: string, nullable: true, maxLength: 64 }
+        trackingNo: { type: string, nullable: true, maxLength: 64 }
+        shippedAt: { type: string, nullable: true, format: date-time }
+        shippedBy: { type: string, nullable: true, maxLength: 64 }
+        receivedAt: { type: string, nullable: true, format: date-time }
+        receivedBy: { type: string, nullable: true, maxLength: 64 }
+        receiverName: { type: string, nullable: true, maxLength: 64 }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderShipmentLine' }
+
+    ReturnLineInput:
+      type: object
+      required: [orderLineId, quantity]
+      properties:
+        orderLineId: { type: string, maxLength: 40 }
+        quantity: { type: number }
+
+    ReturnRequest:
+      type: object
+      required: [reason, lines]
+      properties:
+        shipmentId: { type: string, nullable: true, maxLength: 40 }
+        reason: { type: string, maxLength: 500 }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ReturnLineInput' }
+
+    OrderReturnLine:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        orderLineId: { type: string, maxLength: 40 }
+        productCode: { type: string, maxLength: 40 }
+        productName: { type: string, maxLength: 160 }
+        quantity: { type: number }
+        amount: { type: number }
+
+    OrderReturn:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        returnNo: { type: string, maxLength: 40, example: 'RTN-2026-0001' }
+        orderId: { type: string, maxLength: 40 }
+        shipmentId: { type: string, nullable: true, maxLength: 40 }
+        reason: { type: string, maxLength: 500 }
+        status: { type: string, enum: [APPLIED, COMPLETED] }
+        statusLabel: { type: string }
+        quantity: { type: number }
+        amount: { type: number }
+        createdAt: { type: string, format: date-time }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderReturnLine' }
+
+    PaymentRequest:
+      type: object
+      required: [amount]
+      properties:
+        paymentNo: { type: string, maxLength: 40, description: 缺省自动生成，租户内唯一 }
+        amount: { type: number }
+        paidAt: { type: string, format: date-time }
+        method: { type: string, enum: [BANK_TRANSFER, CASH, CHECK, ONLINE, OTHER], default: BANK_TRANSFER }
+        remark: { type: string, maxLength: 500 }
+
+    OrderPayment:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        paymentNo: { type: string, maxLength: 40 }
+        amount: { type: number }
+        paidAt: { type: string, format: date-time }
+        method: { type: string }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+
+    InvoiceRequest:
+      type: object
+      required: [invoiceNo, amount]
+      properties:
+        invoiceNo: { type: string, maxLength: 40 }
+        invoiceDate: { type: string, format: date }
+        amount: { type: number }
+        status: { type: string, enum: [ISSUED, VOID], default: ISSUED }
+        remark: { type: string, maxLength: 500 }
+
+    OrderInvoice:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        invoiceNo: { type: string, maxLength: 40 }
+        invoiceDate: { type: string, nullable: true, format: date }
+        amount: { type: number }
+        status: { type: string }
+        sourceSystem: { type: string, example: FIN }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+
+    # ---------------------------------------------------------------- 会员与营销
+
+    MemberRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        mobile: { type: string, maxLength: 32 }
+        email: { type: string, maxLength: 128 }
+        gender: { type: string, maxLength: 16 }
+        birthday: { type: string, format: date }
+        accountId: { type: string, maxLength: 40, description: 可选关联客户档案 }
+        status: { type: string, enum: [ACTIVE, INACTIVE], default: ACTIVE }
+        tags:
+          type: array
+          items: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+
+    Member:
+      type: object
+      required: [id, memberNo, name, levelCode, pointsBalance, totalPoints, status]
+      properties:
+        id: { type: string, maxLength: 40 }
+        memberNo: { type: string, maxLength: 40, example: 'MB-2026-0001' }
+        name: { type: string, maxLength: 64 }
+        mobile: { type: string, nullable: true, maxLength: 32 }
+        email: { type: string, nullable: true, maxLength: 128 }
+        gender: { type: string, nullable: true, maxLength: 16 }
+        birthday: { type: string, nullable: true, format: date }
+        accountId: { type: string, nullable: true, maxLength: 40 }
+        accountName: { type: string, nullable: true, maxLength: 160 }
+        levelCode: { type: string, example: GOLD }
+        levelName: { type: string }
+        discountRate: { type: number, description: 会员折扣率（0.90 = 9 折） }
+        pointsBalance: { type: integer }
+        totalPoints: { type: integer, description: 累计积分，用于等级推导 }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        statusLabel: { type: string }
+        joinDate: { type: string, nullable: true, format: date }
+        tags:
+          type: array
+          items: { type: string, maxLength: 64 }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    MemberPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Member' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        levelCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    MemberLevel:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        code: { type: string, example: GOLD }
+        name: { type: string, example: 黄金会员 }
+        minPoints: { type: integer }
+        discountRate: { type: number }
+        sortOrder: { type: integer }
+        description: { type: string, nullable: true, maxLength: 500 }
+
+    PointsRequest:
+      type: object
+      required: [changeType, points]
+      properties:
+        changeType: { type: string, enum: [EARN, REDEEM, ADJUST, EXPIRE] }
+        points: { type: integer, description: 'EARN/REDEEM/EXPIRE 必须为正数；ADJUST 可为正负' }
+        source: { type: string, maxLength: 32 }
+        businessNo: { type: string, maxLength: 64 }
+        remark: { type: string, maxLength: 500 }
+
+    PointsLedgerEntry:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        memberId: { type: string, maxLength: 40 }
+        changeType: { type: string }
+        points: { type: integer, description: 带符号变动值 }
+        balanceAfter: { type: integer }
+        source: { type: string, nullable: true, maxLength: 32 }
+        businessNo: { type: string, nullable: true, maxLength: 64 }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        operator: { type: string, nullable: true, maxLength: 64 }
+        occurredAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    LevelRequest:
+      type: object
+      required: [levelCode]
+      properties:
+        levelCode: { type: string, maxLength: 16 }
+        reason: { type: string, maxLength: 500 }
+
+    CouponRequest:
+      type: object
+      required: [name, type]
+      properties:
+        couponCode: { type: string, maxLength: 40, description: 缺省自动生成，租户内唯一 }
+        name: { type: string, maxLength: 120 }
+        type: { type: string, enum: [AMOUNT, DISCOUNT] }
+        faceValue: { type: number, description: 满减券面额，AMOUNT 必填且大于 0 }
+        discountRate: { type: number, description: 折扣券折扣率，(0,1) }
+        minAmount: { type: number }
+        memberId: { type: string, maxLength: 40 }
+        campaignId: { type: string, maxLength: 40 }
+        validFrom: { type: string, format: date }
+        validTo: { type: string, format: date }
+        remark: { type: string, maxLength: 500 }
+
+    Coupon:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        couponCode: { type: string, maxLength: 40, example: 'CP-2026-0001' }
+        name: { type: string, maxLength: 120 }
+        type: { type: string, enum: [AMOUNT, DISCOUNT] }
+        typeLabel: { type: string }
+        faceValue: { type: number }
+        discountRate: { type: number }
+        minAmount: { type: number }
+        memberId: { type: string, nullable: true, maxLength: 40 }
+        campaignId: { type: string, nullable: true, maxLength: 40 }
+        status: { type: string, enum: [UNUSED, USED, EXPIRED] }
+        statusLabel: { type: string }
+        validFrom: { type: string, nullable: true, format: date }
+        validTo: { type: string, nullable: true, format: date }
+        issuedAt: { type: string, nullable: true, format: date-time }
+        usedAt: { type: string, nullable: true, format: date-time }
+        remark: { type: string, nullable: true, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+
+    CouponPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Coupon' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+
+    SegmentRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120 }
+        criteria: { type: string, maxLength: 1000 }
+        memberCount: { type: integer }
+        status: { type: string, enum: [ACTIVE, INACTIVE], default: ACTIVE }
+
+    Segment:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        segmentNo: { type: string, maxLength: 40, example: 'SEG-2026-0001' }
+        name: { type: string, maxLength: 120 }
+        criteria: { type: string, nullable: true, maxLength: 1000 }
+        memberCount: { type: integer }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CampaignRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 160 }
+        type: { type: string, enum: [PROMOTION, NEW_PRODUCT, LEAD_GEN, RETENTION], default: PROMOTION }
+        channel: { type: string, maxLength: 32 }
+        segmentId: { type: string, maxLength: 40 }
+        budget: { type: number }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        goal: { type: integer }
+        description: { type: string, maxLength: 1000 }
+
+    Campaign:
+      type: object
+      required: [id, campaignNo, name, status]
+      properties:
+        id: { type: string, maxLength: 40 }
+        campaignNo: { type: string, maxLength: 40, example: 'MC-2026-0001' }
+        name: { type: string, maxLength: 160 }
+        type: { type: string, enum: [PROMOTION, NEW_PRODUCT, LEAD_GEN, RETENTION] }
+        typeLabel: { type: string }
+        channel: { type: string, nullable: true, maxLength: 32 }
+        segmentId: { type: string, nullable: true, maxLength: 40 }
+        status: { type: string, enum: [DRAFT, LAUNCHED, COMPLETED, CANCELLED] }
+        statusLabel: { type: string }
+        budget: { type: number }
+        startDate: { type: string, nullable: true, format: date }
+        endDate: { type: string, nullable: true, format: date }
+        goal: { type: integer, nullable: true }
+        description: { type: string, nullable: true, maxLength: 1000 }
+        launchedAt: { type: string, nullable: true, format: date-time }
+        launchedBy: { type: string, nullable: true, maxLength: 64 }
+        memberCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CampaignPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Campaign' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    CampaignMemberRequest:
+      type: object
+      required: [memberId]
+      properties:
+        memberId: { type: string, maxLength: 40 }
+        remark: { type: string, maxLength: 500 }
+
+    CampaignMember:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        campaignId: { type: string, maxLength: 40 }
+        memberId: { type: string, maxLength: 40 }
+        memberNo: { type: string, maxLength: 40 }
+        memberName: { type: string, maxLength: 64 }
+        status: { type: string, enum: [INVITED, JOINED, CONVERTED] }
+        statusLabel: { type: string }
+        joinedAt: { type: string, format: date-time }
+        remark: { type: string, nullable: true, maxLength: 500 }
+
+    MetricRequest:
+      type: object
+      properties:
+        metricDate: { type: string, format: date }
+        impressions: { type: integer }
+        clicks: { type: integer }
+        leads: { type: integer }
+        conversions: { type: integer }
+        cost: { type: number }
+        revenue: { type: number }
+
+    CampaignMetric:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        metricDate: { type: string, format: date }
+        impressions: { type: integer }
+        clicks: { type: integer }
+        leads: { type: integer }
+        conversions: { type: integer }
+        cost: { type: number }
+        revenue: { type: number }
+
+    CampaignRoi:
+      type: object
+      properties:
+        campaignId: { type: string, maxLength: 40 }
+        campaignNo: { type: string, maxLength: 40 }
+        name: { type: string, maxLength: 160 }
+        status: { type: string }
+        statusLabel: { type: string }
+        budget: { type: number }
+        memberCount: { type: integer }
+        cost: { type: number }
+        revenue: { type: number }
+        roi: { type: number, description: '（收入 − 成本）/ 成本，成本为 0 时记为 0' }
+        impressions: { type: integer }
+        clicks: { type: integer }
+        leads: { type: integer }
+        conversions: { type: integer }
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/CampaignMetric' }
+
+    MarketingEventRequest:
+      type: object
+      required: [eventType]
+      properties:
+        memberId: { type: string, maxLength: 40 }
+        campaignId: { type: string, maxLength: 40 }
+        eventType: { type: string, maxLength: 32, example: CLICKED }
+        channel: { type: string, maxLength: 32 }
+        occurredAt: { type: string, format: date-time }
+        payload: { type: string, maxLength: 1000 }
+
+    MarketingEvent:
+      type: object
+      properties:
+        id: { type: string, maxLength: 40 }
+        memberId: { type: string, nullable: true, maxLength: 40 }
+        campaignId: { type: string, nullable: true, maxLength: 40 }
+        eventType: { type: string, maxLength: 32 }
+        channel: { type: string, nullable: true, maxLength: 32 }
+        occurredAt: { type: string, format: date-time }
+        payload: { type: string, nullable: true, maxLength: 1000 }
+        createdAt: { type: string, format: date-time }

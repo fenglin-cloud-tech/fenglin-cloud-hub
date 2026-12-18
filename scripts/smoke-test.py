@@ -135,7 +135,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 27
+          and summary.get('subscribedAppCount') == 29
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -177,10 +177,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 27 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 27
+    check('应用清单 29 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 29
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 29,
+          and len(apps.get('items', [])) == 31,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -224,7 +224,9 @@ def main():
             ('fl-crm', '丰麟云客户', '/apps/crm?tab=account'),
             ('fl-crm-account', '客户 360', '/apps/crm?tab=account'),
             ('fl-crm-lead', '线索与商机', '/apps/crm?tab=lead'),
-            ('fl-crm-quote', '报价与销售合同', '/apps/crm?tab=quote')):
+            ('fl-crm-quote', '报价与销售合同', '/apps/crm?tab=quote'),
+            ('fl-crm-order', '订单与履约', '/apps/crm?tab=order'),
+            ('fl-crm-member', '会员与营销', '/apps/crm?tab=member')):
         crm_app = next((a for a in apps.get('subscribed', []) if a['appId'] == app_id), {})
         check(f'{name}应用已上线并返回 {path}',
               crm_app.get('name') == name

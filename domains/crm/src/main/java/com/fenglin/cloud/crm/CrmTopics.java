@@ -21,6 +21,21 @@ final class CrmTopics {
     /** 销售合同签署完成。 */
     static final String CONTRACT_SIGNED = "fl.crm.contract.signed.v1";
 
+    /** 销售订单确认。 */
+    static final String ORDER_CONFIRMED = "fl.crm.order.confirmed.v1";
+
+    /** 销售订单发货。 */
+    static final String ORDER_SHIPPED = "fl.crm.order.shipped.v1";
+
+    /** 销售订单关闭。 */
+    static final String ORDER_CLOSED = "fl.crm.order.closed.v1";
+
+    /** 会员等级变更（积分升级或人工调整）。 */
+    static final String MEMBER_LEVEL_CHANGED = "fl.crm.member.level_changed.v1";
+
+    /** 营销活动启动。 */
+    static final String CAMPAIGN_LAUNCHED = "fl.crm.campaign.launched.v1";
+
     private CrmTopics() {
     }
 }
