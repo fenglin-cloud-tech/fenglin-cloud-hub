@@ -15,11 +15,11 @@ export const OAC_PERMISSIONS = {
   KNOWLEDGE_WRITE: 'oac:knowledge:write',
   // 与契约一致：知识发布/驳回共用 oac:knowledge:publish
   KNOWLEDGE_REVIEW: 'oac:knowledge:publish',
-  // 行政服务：oac:admin:* 通配授予以下四个权限点，前端按通配展开判断
+  // 行政服务：与 platform/iam/V34__oac_admin_permissions.sql 实际授予的权限点一致
+  // 查询 oac:admin:read、提交与办理 oac:admin:write、审批与出库 oac:admin:approve
   ADMIN_READ: 'oac:admin:read',
-  ADMIN_APPLY: 'oac:admin:apply',
-  ADMIN_APPROVE: 'oac:admin:approve',
-  ADMIN_MANAGE: 'oac:admin:manage'
+  ADMIN_WRITE: 'oac:admin:write',
+  ADMIN_APPROVE: 'oac:admin:approve'
 }
 
 export const ALL_OAC_PERMISSIONS = Object.values(OAC_PERMISSIONS)
@@ -37,9 +37,8 @@ export const PERMISSION_LABELS = {
   [OAC_PERMISSIONS.KNOWLEDGE_WRITE]: '知识创作',
   [OAC_PERMISSIONS.KNOWLEDGE_REVIEW]: '知识审核发布',
   [OAC_PERMISSIONS.ADMIN_READ]: '行政服务访问',
-  [OAC_PERMISSIONS.ADMIN_APPLY]: '行政服务申请',
-  [OAC_PERMISSIONS.ADMIN_APPROVE]: '行政服务审批',
-  [OAC_PERMISSIONS.ADMIN_MANAGE]: '行政资源管理'
+  [OAC_PERMISSIONS.ADMIN_WRITE]: '行政服务申请与办理',
+  [OAC_PERMISSIONS.ADMIN_APPROVE]: '行政服务审批与出库'
 }
 
 export const NAV_GROUPS = [
@@ -120,7 +119,7 @@ export const PERSONAS = [
     hint: '行政专员：可进入行政服务并提交用车、用品、订餐、宿舍、费用与工单申请，审批与资源维护受限',
     permissions: [
       OAC_PERMISSIONS.ADMIN_READ,
-      OAC_PERMISSIONS.ADMIN_APPLY
+      OAC_PERMISSIONS.ADMIN_WRITE
     ]
   }
 ]
@@ -430,11 +429,14 @@ export const VEHICLE_TYPE_MAP = VEHICLE_TYPES.reduce((result, item) => {
   return result
 }, {})
 
+// 与契约 AdminVehicleTrip 状态机一致：PENDING/APPROVED/REJECTED/DISPATCHED/RETURNED/CANCELLED
 export const VEHICLE_STATUSES = [
   { value: 'ALL', label: '全部状态' },
   { value: 'PENDING', label: '待派车', tone: 'warn' },
+  { value: 'APPROVED', label: '已批准', tone: 'warn' },
   { value: 'DISPATCHED', label: '用车中', tone: 'info' },
   { value: 'RETURNED', label: '已归还', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' },
   { value: 'CANCELLED', label: '已取消', tone: 'gray' }
 ]
 

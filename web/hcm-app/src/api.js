@@ -4,30 +4,42 @@ import { createRecruitMockTransport } from './recruit/mock'
 import { createPerformanceMockTransport } from './performance/mock'
 import { createTrainingMockTransport } from './training/mock'
 import {
+  certificateStatusOf as trainingCertificateStatusOf,
+  checkinStatusOf as trainingCheckinStatusOf,
+  toAttendanceRequest as toTrainingAttendanceRequest,
   toCertificateList as toTrainingCertificateList,
-  toCertificateView as toTrainingCertificateView,
   toCheckinList as toTrainingCheckinList,
   toCheckinView as toTrainingCheckinView,
   toComplianceList as toTrainingComplianceList,
-  toComplianceView as toTrainingComplianceView,
+  toCourseCategoryParam as toTrainingCourseCategoryParam,
+  toCourseDetail as toTrainingCourseDetail,
   toCoursePage as toTrainingCoursePage,
   toCourseRequest as toTrainingCourseRequest,
   toCourseView as toTrainingCourseView,
+  toEnrollmentApprovalRequest as toTrainingEnrollmentApprovalRequest,
   toEnrollmentList as toTrainingEnrollmentList,
   toEnrollmentRequest as toTrainingEnrollmentRequest,
+  toEnrollmentStatusParam as toTrainingEnrollmentStatusParam,
   toEnrollmentView as toTrainingEnrollmentView,
   toExamList as toTrainingExamList,
+  toExamView as toTrainingExamView,
   toInstructorList as toTrainingInstructorList,
   toInstructorRequest as toTrainingInstructorRequest,
   toInstructorView as toTrainingInstructorView,
+  toMaterialRequest as toTrainingMaterialRequest,
+  toMaterialView as toTrainingMaterialView,
   toPlanList as toTrainingPlanList,
   toPlanRequest as toTrainingPlanRequest,
+  toPlanStatusParam as toTrainingPlanStatusParam,
+  toPlanStatusRequest as toTrainingPlanStatusRequest,
   toPlanView as toTrainingPlanView,
   toQuestionList as toTrainingQuestionList,
   toQuestionRequest as toTrainingQuestionRequest,
   toQuestionView as toTrainingQuestionView,
   toSessionList as toTrainingSessionList,
   toSessionRequest as toTrainingSessionRequest,
+  toSessionStatusParam as toTrainingSessionStatusParam,
+  toSessionStatusRequest as toTrainingSessionStatusRequest,
   toSessionView as toTrainingSessionView,
   toTrainingRecordList
 } from './training/backend'
@@ -970,131 +982,396 @@ export function createApi({
       request(`/api/hcm/training/compliance/${id}/remind`, { method: 'POST', body })
   }
 
+  // 真实模式辅助：契约中的报名/签到只有 sessionId，需由 /sessions 与 /courses 建立索引回填视图
+  let trainingReferenceCache = null
+  let approvedTrainingPlanId = ''
+  const trainingAttendanceIndex = new Map()
+
+  async function loadTrainingReference() {
+    if (!trainingReferenceCache) {
+      const [sessions, courses] = await Promise.all([
+        request(withQuery('/api/hcm/training/sessions', { page: 1, size: 100 })).catch(() => null),
+        request(withQuery('/api/hcm/training/courses', { page: 1, size: 100 })).catch(() => null)
+      ])
+      const sessionRows = sessions?.items || []
+      const courseRows = courses?.items || []
+      const sessionsById = {}
+      sessionRows.forEach(row => {
+        sessionsById[row.id] = row
+      })
+      const coursesById = {}
+      courseRows.forEach(row => {
+        coursesById[row.id] = row
+      })
+      trainingReferenceCache = { sessions: sessionRows, sessionsById, coursesById }
+    }
+    return trainingReferenceCache
+  }
+
+  function invalidateTrainingReference() {
+    trainingReferenceCache = null
+    approvedTrainingPlanId = ''
+  }
+
+  function enrollmentWithContext(row, reference) {
+    const session = reference?.sessionsById?.[row?.sessionId] || null
+    return toTrainingEnrollmentView(row, {
+      session,
+      course: session ? reference.coursesById[session.courseId] : null
+    })
+  }
+
+  // 契约要求班次归属已批准的培训计划，界面未选计划时取最新已批准计划
+  async function resolveTrainingPlanId(body = {}) {
+    if (body.planId) {
+      return body.planId
+    }
+    if (!approvedTrainingPlanId) {
+      const page = await request(withQuery('/api/hcm/training/plans', {
+        status: 'APPROVED',
+        page: 1,
+        size: 20
+      })).catch(() => null)
+      approvedTrainingPlanId = page?.items?.[0]?.id || ''
+    }
+    if (!approvedTrainingPlanId) {
+      throw new Error('契约要求班次归属已批准的培训计划，请先在「培训计划与预算」中创建并审批计划')
+    }
+    return approvedTrainingPlanId
+  }
+
+  // 契约要求计划填写 departmentId，界面只有部门名称：先按名称匹配，再回落到当前登录人部门
+  async function resolveTrainingDepartmentId(body = {}) {
+    if (body.departmentId) {
+      return body.departmentId
+    }
+    const name = String(body.departmentName || '').trim()
+    const payload = await request('/api/hcm/departments').catch(() => null)
+    const departments = Array.isArray(payload) ? payload : (payload?.items || [])
+    const matched = name ? departments.find(item => item.name === name) : null
+    if (matched?.id) {
+      return matched.id
+    }
+    const selfId = await resolveSelfEmployeeId()
+    const employees = await loadEmployees()
+    return employees.find(item => item.id === selfId)?.departmentId || ''
+  }
+
+  // 契约要求内部讲师关联员工（employeeId），界面未采集：按姓名匹配员工档案
+  async function resolveTrainingLecturerEmployeeId(body = {}) {
+    if (body.employeeId) {
+      return body.employeeId
+    }
+    if ((body.type || body.instructorType || 'INTERNAL') !== 'INTERNAL') {
+      return ''
+    }
+    return (await employeeIdByName(body.name)) || ''
+  }
+
+  function certificateStatusParam(status) {
+    if (!status || status === 'ALL') {
+      return undefined
+    }
+    // 视图 VALID/EXPIRING 都来自契约 ISSUED，再做客户端细分
+    return status === 'EXPIRED' || status === 'REVOKED' ? status : 'ISSUED'
+  }
+
   const trainingReal = {
     trainingMeta: () => request('/api/hcm/training/meta'),
     trainingCourses: async (params = {}) => toTrainingCoursePage(
       await request(withQuery('/api/hcm/training/courses', {
         status: params.status || 'ALL',
-        category: params.category || 'ALL',
-        keyword: params.keyword
+        category: toTrainingCourseCategoryParam(params.category),
+        keyword: params.keyword,
+        page: params.page,
+        size: params.size || 100
       }))),
     trainingCourse: async id =>
-      toTrainingCourseView(await request(`/api/hcm/training/courses/${id}`)),
-    createTrainingCourse: async body =>
-      toTrainingCourseView(await request('/api/hcm/training/courses', {
+      toTrainingCourseDetail(await request(`/api/hcm/training/courses/${id}`)),
+    createTrainingCourse: async body => {
+      const created = await request('/api/hcm/training/courses', {
         method: 'POST',
         body: toTrainingCourseRequest(body)
+      })
+      invalidateTrainingReference()
+      return toTrainingCourseView(created)
+    },
+    updateTrainingCourse: async (id, body) =>
+      toTrainingCourseView(await request(`/api/hcm/training/courses/${id}`, {
+        method: 'PUT',
+        body: toTrainingCourseRequest(body)
       })),
+    publishTrainingCourse: async id =>
+      toTrainingCourseView(await request(`/api/hcm/training/courses/${id}/publish`, {
+        method: 'POST',
+        body: {}
+      })),
+    addTrainingCourseMaterial: async (id, body) => {
+      const created = await request(`/api/hcm/training/courses/${id}/materials`, {
+        method: 'POST',
+        body: toTrainingMaterialRequest(body)
+      })
+      invalidateTrainingReference()
+      return toTrainingMaterialView(created)
+    },
     trainingInstructors: async (params = {}) => toTrainingInstructorList(
       await request(withQuery('/api/hcm/training/instructors', {
-        type: params.type || 'ALL',
+        instructorType: params.type || 'ALL',
+        status: params.status || 'ALL',
         keyword: params.keyword
       }))),
-    createTrainingInstructor: async body =>
-      toTrainingInstructorView(await request('/api/hcm/training/instructors', {
+    createTrainingInstructor: async body => {
+      const employeeId = await resolveTrainingLecturerEmployeeId(body)
+      if (!employeeId && (body.type || 'INTERNAL') === 'INTERNAL') {
+        throw new Error('契约要求内部讲师关联员工，未找到与讲师同名或指定 employeeId 的员工档案')
+      }
+      return toTrainingInstructorView(await request('/api/hcm/training/instructors', {
         method: 'POST',
+        body: toTrainingInstructorRequest({ ...body, employeeId })
+      }))
+    },
+    updateTrainingInstructor: async (id, body) =>
+      toTrainingInstructorView(await request(`/api/hcm/training/instructors/${id}`, {
+        method: 'PUT',
         body: toTrainingInstructorRequest(body)
       })),
     trainingPlans: async (params = {}) => toTrainingPlanList(
       await request(withQuery('/api/hcm/training/plans', {
-        status: params.status || 'ALL',
-        year: params.year || 'ALL'
+        status: toTrainingPlanStatusParam(params.status),
+        year: params.year && params.year !== 'ALL' ? params.year : undefined,
+        page: params.page,
+        size: params.size || 100
       }))),
-    createTrainingPlan: async body =>
-      toTrainingPlanView(await request('/api/hcm/training/plans', {
+    trainingPlan: async id =>
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}`)),
+    createTrainingPlan: async body => {
+      const departmentId = await resolveTrainingDepartmentId(body)
+      if (!departmentId) {
+        throw new Error('契约要求计划填写归属部门，未匹配到部门信息，请先在组织架构中维护部门')
+      }
+      const ownerEmployeeId = body.ownerEmployeeId || await resolveSelfEmployeeId()
+      return toTrainingPlanView(await request('/api/hcm/training/plans', {
         method: 'POST',
-        body: toTrainingPlanRequest(body)
-      })),
+        body: toTrainingPlanRequest({ ...body, departmentId, ownerEmployeeId })
+      }))
+    },
+    // 契约把提交/审批/驳回/关闭收敛到 /plans/{id}/status
     submitTrainingPlan: async (id, body = {}) =>
-      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/submit`, {
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/status`, {
         method: 'POST',
-        body: { comment: body.comment || null }
+        body: toTrainingPlanStatusRequest('PENDING', body.comment)
       })),
     approveTrainingPlan: async (id, body = {}) =>
-      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/approve`, {
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/status`, {
         method: 'POST',
-        body: { comment: body.comment || null }
+        body: toTrainingPlanStatusRequest('APPROVED', body.comment)
       })),
     rejectTrainingPlan: async (id, body = {}) =>
-      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/reject`, {
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/status`, {
         method: 'POST',
-        body: { comment: body.comment || null }
+        body: toTrainingPlanStatusRequest('REJECTED', body.comment)
       })),
-    trainingEnrollments: async (params = {}) => toTrainingEnrollmentList(
-      await request(withQuery('/api/hcm/training/enrollments', {
-        status: params.status || 'ALL',
-        mine: params.mine || '',
-        courseId: params.courseId
-      }))),
-    createTrainingEnrollment: async body =>
-      toTrainingEnrollmentView(await request('/api/hcm/training/enrollments', {
+    closeTrainingPlan: async (id, body = {}) =>
+      toTrainingPlanView(await request(`/api/hcm/training/plans/${id}/status`, {
         method: 'POST',
-        body: toTrainingEnrollmentRequest(body)
+        body: toTrainingPlanStatusRequest('CLOSED', body.comment)
       })),
-    approveTrainingEnrollment: async (id, body = {}) =>
-      toTrainingEnrollmentView(await request(`/api/hcm/training/enrollments/${id}/approve`, {
+    // 契约报名的查询维度只有 sessionId/employeeId/status（无 courseId），课程与班次由索引回填
+    trainingEnrollments: async (params = {}) => {
+      const reference = await loadTrainingReference()
+      const mine = params.mine === '1' || params.mine === 'true' || params.mine === true
+      const employeeId = params.employeeId || (mine ? await resolveSelfEmployeeId() : '')
+      if (mine && !employeeId) {
+        return toTrainingEnrollmentList({ items: [], total: 0 }, reference)
+      }
+      return toTrainingEnrollmentList(await request(withQuery('/api/hcm/training/enrollments', {
+        sessionId: params.sessionId,
+        employeeId: employeeId || undefined,
+        status: toTrainingEnrollmentStatusParam(params.status),
+        page: params.page,
+        size: params.size || 100
+      })), reference)
+    },
+    createTrainingEnrollment: async body => {
+      const sessionId = body.sessionId || ''
+      if (!sessionId) {
+        throw new Error('契约仅支持按班次报名，请先在「班次排课」中选择班次后提交报名')
+      }
+      const reference = await loadTrainingReference()
+      const row = await request('/api/hcm/training/enrollments', {
         method: 'POST',
-        body: { comment: body.comment || null }
-      })),
-    rejectTrainingEnrollment: async (id, body = {}) =>
-      toTrainingEnrollmentView(await request(`/api/hcm/training/enrollments/${id}/reject`, {
+        body: toTrainingEnrollmentRequest({ sessionId, employeeId: body.employeeId })
+      })
+      return enrollmentWithContext(row, reference)
+    },
+    approveTrainingEnrollment: async (id, body = {}) => {
+      const reference = await loadTrainingReference()
+      const row = await request(`/api/hcm/training/enrollments/${id}/approve`, {
         method: 'POST',
-        body: { comment: body.comment || null }
-      })),
-    trainingSessions: async (params = {}) => toTrainingSessionList(
-      await request(withQuery('/api/hcm/training/sessions', {
-        status: params.status || 'ALL',
-        courseId: params.courseId
-      }))),
-    createTrainingSession: async body =>
-      toTrainingSessionView(await request('/api/hcm/training/sessions', {
+        body: toTrainingEnrollmentApprovalRequest(body)
+      })
+      return enrollmentWithContext(row, reference)
+    },
+    rejectTrainingEnrollment: async (id, body = {}) => {
+      const reference = await loadTrainingReference()
+      const row = await request(`/api/hcm/training/enrollments/${id}/reject`, {
         method: 'POST',
-        body: toTrainingSessionRequest(body)
-      })),
-    trainingCheckins: async (params = {}) => toTrainingCheckinList(
-      await request(withQuery('/api/hcm/training/checkins', {
-        status: params.status || 'ALL',
-        sessionId: params.sessionId
-      }))),
-    checkinTrainingRoster: async (id, body = {}) =>
-      toTrainingCheckinView(await request(`/api/hcm/training/checkins/${id}/checkin`, {
+        body: toTrainingEnrollmentApprovalRequest(body)
+      })
+      return enrollmentWithContext(row, reference)
+    },
+    trainingSessions: async (params = {}) => {
+      const payload = await request(withQuery('/api/hcm/training/sessions', {
+        planId: params.planId,
+        courseId: params.courseId,
+        status: toTrainingSessionStatusParam(params.status),
+        from: params.from,
+        to: params.to,
+        page: params.page,
+        size: params.size || 100
+      }))
+      // 视图的 PLANNED 收敛了契约 DRAFT 与 OPEN：不下推状态，按映射后的状态过滤
+      if (params.status === 'PLANNED') {
+        return toTrainingSessionList({
+          ...payload,
+          items: (payload?.items || []).filter(item => ['DRAFT', 'OPEN'].includes(item.status))
+        })
+      }
+      return toTrainingSessionList(payload)
+    },
+    trainingSession: async id => {
+      const [detail, reference] = await Promise.all([
+        request(`/api/hcm/training/sessions/${id}`),
+        loadTrainingReference()
+      ])
+      return {
+        ...toTrainingSessionView(detail?.session || detail),
+        enrollments: (detail?.enrollments || []).map(row => enrollmentWithContext(row, reference)),
+        attendances: toTrainingCheckinList(detail?.attendances || [], reference.sessionsById)
+      }
+    },
+    createTrainingSession: async body => {
+      const planId = await resolveTrainingPlanId(body)
+      const reference = await loadTrainingReference()
+      const created = await request('/api/hcm/training/sessions', {
         method: 'POST',
-        body: { method: body.method || null, hours: body.hours }
+        body: toTrainingSessionRequest({ ...body, planId }, {
+          courseTitle: reference.coursesById[body.courseId]?.title || ''
+        })
+      })
+      invalidateTrainingReference()
+      return toTrainingSessionView(created)
+    },
+    // 契约以 /sessions/{id}/status 承载「开放报名 / 开班 / 完成 / 取消」
+    changeTrainingSessionStatus: async (id, body = {}) =>
+      toTrainingSessionView(await request(`/api/hcm/training/sessions/${id}/status`, {
+        method: 'POST',
+        body: toTrainingSessionStatusRequest(body.status, body.note)
       })),
+    // 契约签到接口挂在班次下（/sessions/{sessionId}/attendance），视图仍按班次维度汇总
+    trainingCheckins: async (params = {}) => {
+      const reference = await loadTrainingReference()
+      const sessionIds = params.sessionId
+        ? [params.sessionId]
+        : reference.sessions.slice(0, 20).map(item => item.id)
+      const lists = await Promise.all(sessionIds.map(id =>
+        request(`/api/hcm/training/sessions/${id}/attendance`).catch(() => [])))
+      const rows = lists.flatMap(list => (Array.isArray(list) ? list : []))
+      // 补录需要班次与员工上下文：按签到行 id 建立索引
+      rows.forEach(row => trainingAttendanceIndex.set(row.id, {
+        sessionId: row.sessionId,
+        employeeId: row.employeeId
+      }))
+      const wanted = params.status && params.status !== 'ALL' ? params.status : ''
+      const filtered = wanted
+        ? rows.filter(row => trainingCheckinStatusOf(row.status) === wanted)
+        : rows
+      return toTrainingCheckinList(filtered, reference.sessionsById)
+    },
+    checkinTrainingRoster: async (id, body = {}) => {
+      const target = trainingAttendanceIndex.get(id)
+      if (!target?.sessionId || !target.employeeId) {
+        throw new Error('签到记录上下文已失效，请刷新签到与学时列表后重试')
+      }
+      const reference = await loadTrainingReference()
+      const saved = await request(`/api/hcm/training/sessions/${target.sessionId}/attendance`, {
+        method: 'POST',
+        body: toTrainingAttendanceRequest({
+          employeeId: target.employeeId,
+          status: 'PRESENT',
+          hours: body.hours,
+          method: body.method
+        })
+      })
+      return toTrainingCheckinView(saved, { session: reference.sessionsById[target.sessionId] })
+    },
     trainingExams: async (params = {}) => toTrainingExamList(
-      await request(withQuery('/api/hcm/training/exams', { status: params.status || 'ALL' }))),
-    trainingExamQuestions: async id =>
-      toTrainingQuestionList(await request(`/api/hcm/training/exams/${id}/questions`)),
+      await request(withQuery('/api/hcm/training/exams', {
+        courseId: params.courseId,
+        status: params.status || 'ALL'
+      }))),
+    // 契约没有题库列表接口（仅 POST /exams/{id}/questions）：不发起请求，直接返回空态
+    trainingExamQuestions: async () =>
+      toTrainingQuestionList({ exam: null, items: [], total: 0 }),
     createTrainingQuestion: async (id, body) =>
       toTrainingQuestionView(await request(`/api/hcm/training/exams/${id}/questions`, {
         method: 'POST',
         body: toTrainingQuestionRequest(body)
       })),
-    trainingCertificates: async (params = {}) => toTrainingCertificateList(
-      await request(withQuery('/api/hcm/training/certificates', {
-        status: params.status || 'ALL',
-        keyword: params.keyword,
-        expiring: params.expiring || ''
-      }))),
-    renewTrainingCertificate: async (id, body = {}) =>
-      toTrainingCertificateView(await request(`/api/hcm/training/certificates/${id}/renew`, {
+    publishTrainingExam: async id =>
+      toTrainingExamView(await request(`/api/hcm/training/exams/${id}/publish`, {
         method: 'POST',
-        body
+        body: {}
       })),
-    remindTrainingCertificate: async (id, body = {}) =>
-      toTrainingCertificateView(await request(`/api/hcm/training/certificates/${id}/remind`, {
-        method: 'POST',
-        body
-      })),
+    // 契约证书清单无 keyword/expiring 参数：到期提醒走 /certificates/expiring?days=
+    trainingCertificates: async (params = {}) => {
+      const expiringOnly = params.expiring === '1'
+        || params.expiring === 'true'
+        || params.expiring === true
+      const payload = expiringOnly
+        ? await request(withQuery('/api/hcm/training/certificates/expiring', { days: 30 }))
+        : await request(withQuery('/api/hcm/training/certificates', {
+          status: certificateStatusParam(params.status),
+          page: params.page,
+          size: params.size || 100
+        }))
+      const rows = Array.isArray(payload) ? payload : (payload?.items || [])
+      const wanted = params.status && params.status !== 'ALL' ? params.status : ''
+      const keyword = String(params.keyword || '').trim().toLowerCase()
+      const filtered = rows.filter(row => {
+        if (wanted && trainingCertificateStatusOf(row) !== wanted) {
+          return false
+        }
+        if (!keyword) {
+          return true
+        }
+        return `${row.employeeName || ''} ${row.title || ''} ${row.certificateNo || ''}`
+          .toLowerCase()
+          .includes(keyword)
+      })
+      return toTrainingCertificateList(filtered)
+    },
+    // 契约未提供证书续期/到期提醒动作：显式报错，避免请求不存在的路径
+    renewTrainingCertificate: async () => {
+      throw new Error('契约未提供证书续期接口，请在考试记录上重新发放证书')
+    },
+    remindTrainingCertificate: async () => {
+      throw new Error('契约未提供证书到期提醒接口，请通过「只看到期提醒」跟踪 /certificates/expiring')
+    },
+    // 契约 /records 是员工×课程×班次粒度，适配层按员工聚合为档案视图
     trainingRecords: async (params = {}) => toTrainingRecordList(
-      await request(withQuery('/api/hcm/training/records', { keyword: params.keyword }))),
+      await request(withQuery('/api/hcm/training/records', {
+        page: params.page,
+        size: params.size || 100
+      })),
+      { keyword: params.keyword }),
+    // 契约 /compliance 只返回报告，无查询参数与催办动作
     trainingCompliance: async (params = {}) => toTrainingComplianceList(
-      await request(withQuery('/api/hcm/training/compliance', { status: params.status || 'ALL' }))),
-    remindTrainingCompliance: async (id, body = {}) =>
-      toTrainingComplianceView(await request(`/api/hcm/training/compliance/${id}/remind`, {
-        method: 'POST',
-        body
-      }))
+      await request('/api/hcm/training/compliance'),
+      { status: params.status }),
+    remindTrainingCompliance: async () => {
+      throw new Error('契约未提供合规催办接口，请按合规完成率清单线下跟进未完成学员')
+    }
   }
 
   // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段

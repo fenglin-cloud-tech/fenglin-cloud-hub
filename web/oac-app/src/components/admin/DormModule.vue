@@ -132,7 +132,7 @@ function submitCheckout() {
           class="oac-btn primary"
           type="button"
           :disabled="!canManage || actionLoading"
-          :title="canManage ? '分配宿舍' : '缺少 oac:admin:manage 权限'"
+          :title="canManage ? '分配宿舍' : '缺少 oac:admin:write 权限'"
           @click="openAssign()"
         >
           分配宿舍
@@ -178,7 +178,9 @@ function submitCheckout() {
         >
           <header class="oac-dorm-head">
             <div>
-              <span class="oac-kicker">{{ room.building }} · {{ room.floor }}F</span>
+              <span class="oac-kicker">
+                {{ room.building }}<template v-if="room.floor"> · {{ room.floor }}F</template>
+              </span>
               <h3 class="oac-num">{{ room.roomNo }}</h3>
             </div>
             <StatusBadge :label="roomState(room).label" :tone="roomState(room).tone" />
@@ -249,7 +251,7 @@ function submitCheckout() {
                     class="oac-btn small ghost"
                     type="button"
                     :disabled="!canManage || actionLoading"
-                    :title="canManage ? '办理退宿' : '缺少 oac:admin:manage 权限'"
+                    :title="canManage ? '办理退宿' : '缺少 oac:admin:write 权限'"
                     @click="openCheckout(item)"
                   >
                     退宿
@@ -264,7 +266,7 @@ function submitCheckout() {
     </template>
 
     <p v-if="!canManage" class="oac-hint">
-      当前账号缺少 <code>oac:admin:manage</code> 或 <code>oac:admin:approve</code>，
+      当前账号缺少 <code>oac:admin:write</code> 或 <code>oac:admin:approve</code>，
       宿舍分配与退宿按钮为禁用状态，仅可查看房间与在住信息。
     </p>
   </section>

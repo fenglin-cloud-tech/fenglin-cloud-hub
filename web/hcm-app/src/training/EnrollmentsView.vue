@@ -191,7 +191,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         <button class="hcm-btn small primary" type="button" @click="openCreate">报名课程</button>
       </div>
     </section>
-    <p v-if="!canApprove" class="hcm-perm-hint">报名审批已禁用：缺少 <code>hcm:training:approve</code> 权限，仍可提交本人报名。</p>
+    <p v-if="!canApprove" class="hcm-perm-hint">报名审批已禁用：缺少 <code>hcm:training:publish</code> 权限，仍可提交本人报名。</p>
 
     <StatusState v-if="data.loading" state="loading" title="正在加载报名记录…" />
     <StatusState v-else-if="data.error" state="error" title="报名记录加载失败" :description="data.error" @retry="load" />
@@ -237,7 +237,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
                 class="hcm-btn small ghost"
                 type="button"
                 :disabled="!canApprove"
-                :title="canApprove ? '' : '缺少 hcm:training:approve 权限'"
+                :title="canApprove ? '' : '缺少 hcm:training:publish 权限'"
                 @click="openReview(item)"
               >
                 审批

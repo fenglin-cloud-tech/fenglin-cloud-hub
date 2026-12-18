@@ -47,7 +47,7 @@ describe('培训与学习容器', () => {
     render(TrainingView, {
       props: {
         client: buildClient(),
-        permissions: ['hcm:training:read', 'hcm:training:write', 'hcm:training:approve', 'hcm:training:manage']
+        permissions: ['hcm:training:read', 'hcm:training:write', 'hcm:training:publish']
       }
     })
 
@@ -89,7 +89,7 @@ describe('培训与学习容器', () => {
     expect(await screen.findByText('云原生安全开发规范')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新建课程' })).toBeDisabled()
     expect(screen.getAllByText(/hcm:training:write/).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/hcm:training:approve/).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/hcm:training:manage/).length).toBeGreaterThan(0)
+    // 契约只有 read/write/publish：审批与证书管理都指向 hcm:training:publish
+    expect(screen.getAllByText(/hcm:training:publish/).length).toBeGreaterThan(1)
   })
 })

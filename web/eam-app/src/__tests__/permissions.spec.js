@@ -3,6 +3,7 @@ import {
   assetActionState,
   createPermissionSet,
   depreciationRunState,
+  facilityBookState,
   facilityWriteState,
   inventoryWriteState,
   resolveViewMode,
@@ -104,6 +105,14 @@ describe('固定资产权限模型', () => {
     expect(facilityWriteState({ can: canWith(['eam:read']) }).visible).toBe(false)
     expect(facilityWriteState({ can: canWith(['eam:read']) }).reason).toContain('eam:facility:write')
     expect(facilityWriteState({ can: canWith(ALL) }).allowed).toBe(true)
+  })
+
+  it('会议室预约与取消由 eam:facility:book 单独控制', () => {
+    expect(facilityBookState({ can: canWith(['eam:read', 'eam:facility:write']) }).visible).toBe(false)
+    expect(facilityBookState({ can: canWith(['eam:read', 'eam:facility:write']) }).reason).toContain(
+      'eam:facility:book'
+    )
+    expect(facilityBookState({ can: canWith(['eam:read', 'eam:facility:book']) }).allowed).toBe(true)
   })
 
   it('工位分配与释放按工位状态禁用并给出原因', () => {

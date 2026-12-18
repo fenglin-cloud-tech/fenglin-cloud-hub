@@ -1,18 +1,20 @@
 // 培训与学习常量：权限点、页签、状态与统计口径
-// 真实模式接口统一位于 /api/hcm/training/**，字段语义按 REST 约定与后端契约并行对齐
+// 真实模式接口统一位于 /api/hcm/training/**，字段语义按 ecosystem/contracts/openapi/hcm.yaml 对齐
+// 契约与 IAM 迁移（platform/iam V32__training_permissions.sql）只授予 read / write / publish：
+// APPROVE、MANAGE 保留为视图可读别名，取值统一指向 hcm:training:publish，避免按钮永远不可用。
 
 export const TRAINING_PERMISSIONS = {
   READ: 'hcm:training:read',
   WRITE: 'hcm:training:write',
-  APPROVE: 'hcm:training:approve',
-  MANAGE: 'hcm:training:manage'
+  PUBLISH: 'hcm:training:publish',
+  APPROVE: 'hcm:training:publish',
+  MANAGE: 'hcm:training:publish'
 }
 
 export const TRAINING_PERMISSION_LABELS = {
   [TRAINING_PERMISSIONS.READ]: '查看培训与学习',
-  [TRAINING_PERMISSIONS.WRITE]: '维护课程、讲师、计划与排课',
-  [TRAINING_PERMISSIONS.APPROVE]: '审批培训计划与报名',
-  [TRAINING_PERMISSIONS.MANAGE]: '发放证书与维护合规规则'
+  [TRAINING_PERMISSIONS.WRITE]: '维护课程、讲师、计划、班次与签到',
+  [TRAINING_PERMISSIONS.PUBLISH]: '审批计划与报名、发布课程考试、发放证书'
 }
 
 export const TRAINING_SECTIONS = [

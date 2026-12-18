@@ -88,7 +88,7 @@ describe('行政服务 · 服务台模块', () => {
 
     expect(screen.getAllByRole('button', { name: '指派' })[0]).toBeDisabled()
     expect(screen.getByRole('button', { name: '办结' })).toBeDisabled()
-    expect(screen.getByText('仅可查看，缺少 oac:admin:apply')).toBeInTheDocument()
+    expect(screen.getByText('仅可查看，缺少 oac:admin:write')).toBeInTheDocument()
     expect(screen.getByText('oac:admin:approve')).toBeInTheDocument()
   })
 })

@@ -10,6 +10,8 @@ export const EAM_PERMISSIONS = {
   // 设施与空间：楼宇/工位/会议室/门禁/能耗/物业工单
   FACILITY_READ: 'eam:facility:read',
   FACILITY_WRITE: 'eam:facility:write',
+  // 会议室预约与取消（契约 /bookings、/bookings/{id}/cancel 使用独立权限点）
+  FACILITY_BOOK: 'eam:facility:book',
   // 访客：预约登记、审批放行与通行状态
   VISITOR_READ: 'eam:visitor:read',
   VISITOR_WRITE: 'eam:visitor:write',
@@ -176,6 +178,7 @@ export const PERSONAS = [
       EAM_PERMISSIONS.INVENTORY_WRITE,
       EAM_PERMISSIONS.FACILITY_READ,
       EAM_PERMISSIONS.FACILITY_WRITE,
+      EAM_PERMISSIONS.FACILITY_BOOK,
       EAM_PERMISSIONS.VISITOR_READ,
       EAM_PERMISSIONS.VISITOR_WRITE,
       EAM_PERMISSIONS.VISITOR_APPROVE
@@ -219,6 +222,7 @@ export const PERSONAS = [
       EAM_PERMISSIONS.READ,
       EAM_PERMISSIONS.FACILITY_READ,
       EAM_PERMISSIONS.FACILITY_WRITE,
+      EAM_PERMISSIONS.FACILITY_BOOK,
       EAM_PERMISSIONS.VISITOR_READ,
       EAM_PERMISSIONS.VISITOR_WRITE,
       EAM_PERMISSIONS.VISITOR_APPROVE

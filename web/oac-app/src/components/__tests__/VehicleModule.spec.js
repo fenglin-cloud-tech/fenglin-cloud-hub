@@ -81,7 +81,7 @@ describe('行政服务 · 用车模块', () => {
     })
 
     expect(screen.getByRole('button', { name: '派车' })).toBeDisabled()
-    expect(screen.getByText('仅可查看，缺少 oac:admin:apply')).toBeInTheDocument()
+    expect(screen.getByText('仅可查看，缺少 oac:admin:write')).toBeInTheDocument()
     expect(screen.getByText('oac:admin:approve')).toBeInTheDocument()
   })
 })

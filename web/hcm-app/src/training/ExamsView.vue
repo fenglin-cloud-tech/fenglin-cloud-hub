@@ -18,6 +18,7 @@ const bank = reactive({
   items: [],
   loading: false,
   error: '',
+  notice: '',
   formOpen: false,
   form: null,
   formError: '',
@@ -56,10 +57,15 @@ async function openBank(exam) {
   bank.items = []
   bank.loading = true
   bank.error = ''
+  bank.notice = ''
   bank.formOpen = false
   try {
     const result = await props.client.trainingExamQuestions(exam.id)
     bank.items = result?.items || []
+    // 真实契约没有题库查询接口：空态时说明原因，避免误判为加载失败
+    bank.notice = result?.exam
+      ? ''
+      : '当前接口契约未提供题库查询接口，新增试题提交后不会在列表中回显，发布考试时按题量组卷。'
   } catch (e) {
     bank.error = e.message || '题库加载失败'
   } finally {
@@ -238,6 +244,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
           <StatusState v-if="bank.loading" state="loading" title="正在加载题库…" />
           <StatusState v-else-if="bank.error" state="error" title="题库加载失败" :description="bank.error" />
           <StatusState v-else-if="!bank.items.length" state="empty" title="题库为空" description="新增试题后，考试发布时将按题量随机组卷。" />
+          <p v-if="bank.notice" class="hcm-perm-hint">{{ bank.notice }}</p>
 
           <ol v-else class="hcm-training-question-list">
             <li v-for="(question, index) in bank.items" :key="question.id">

@@ -196,6 +196,14 @@ export function facilityWriteState({ can } = {}) {
   return ALLOWED
 }
 
+/** 会议室预约与取消：契约的 /bookings 使用独立权限点 eam:facility:book */
+export function facilityBookState({ can } = {}) {
+  if (!(can ? can(EAM_PERMISSIONS.FACILITY_BOOK) : false)) {
+    return { visible: false, allowed: false, reason: '缺少权限 eam:facility:book' }
+  }
+  return ALLOWED
+}
+
 /** 单个工位的分配 / 释放可用性：状态不满足时禁用并给出原因 */
 export function seatActionState(seat, { can } = {}) {
   const status = seat?.status || 'VACANT'

@@ -15,8 +15,7 @@ mount('#app', {
     'hcm:employee:offboard',
     'hcm:training:read',
     'hcm:training:write',
-    'hcm:training:approve',
-    'hcm:training:manage'
+    'hcm:training:publish'
   ],
   roles: ['HR_ADMIN'],
   mock: true

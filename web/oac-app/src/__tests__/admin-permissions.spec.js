@@ -7,9 +7,8 @@ describe('行政服务通配权限', () => {
     const set = createPermissionSet(['oac:admin:*'])
 
     expect(granted(set, OAC_PERMISSIONS.ADMIN_READ)).toBe(true)
-    expect(granted(set, OAC_PERMISSIONS.ADMIN_APPLY)).toBe(true)
+    expect(granted(set, OAC_PERMISSIONS.ADMIN_WRITE)).toBe(true)
     expect(granted(set, OAC_PERMISSIONS.ADMIN_APPROVE)).toBe(true)
-    expect(granted(set, OAC_PERMISSIONS.ADMIN_MANAGE)).toBe(true)
     // 通配不越界到其他命名空间
     expect(granted(set, OAC_PERMISSIONS.READ)).toBe(false)
   })
@@ -27,10 +26,11 @@ describe('行政服务通配权限', () => {
     const set = createPermissionSet([OAC_PERMISSIONS.ADMIN_READ])
 
     expect(granted(set, OAC_PERMISSIONS.ADMIN_READ)).toBe(true)
-    expect(granted(set, OAC_PERMISSIONS.ADMIN_APPLY)).toBe(false)
+    expect(granted(set, OAC_PERMISSIONS.ADMIN_WRITE)).toBe(false)
   })
 
   it('通配权限参与演示视角反推', () => {
-    expect(personaByPermissions(['oac:admin:*']).key).toBe('admin')
+    // oac:admin:* 只覆盖行政命名空间，最接近行政专员视角
+    expect(personaByPermissions(['oac:admin:*']).key).toBe('adminops')
   })
 })

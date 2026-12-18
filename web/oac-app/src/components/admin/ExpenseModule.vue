@@ -164,7 +164,7 @@ function submitReview() {
       </div>
       <div class="oac-toolbar-right">
         <button v-if="canApply" class="oac-btn primary" type="button" @click="openApply">申请费用</button>
-        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:apply 权限">仅可查看，缺少 oac:admin:apply</span>
+        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:write 权限">仅可查看，缺少 oac:admin:write</span>
       </div>
     </header>
 
@@ -264,7 +264,7 @@ function submitReview() {
 
     <p v-if="!canApprove" class="oac-hint">
       当前账号缺少 <code>oac:admin:approve</code>，费用审批按钮为禁用状态；申请入口需
-      <code>oac:admin:apply</code>。
+      <code>oac:admin:write</code>。
     </p>
   </section>
 

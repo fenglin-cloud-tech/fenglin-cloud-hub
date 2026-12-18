@@ -44,7 +44,7 @@ watch(() => props.filters, value => {
 }, { deep: true })
 
 const stats = computed(() => ({
-  pending: props.items.filter(item => item.status === 'PENDING').length,
+  pending: props.items.filter(item => item.status === 'PENDING' || item.status === 'APPROVED').length,
   dispatched: props.items.filter(item => item.status === 'DISPATCHED').length,
   returned: props.items.filter(item => item.status === 'RETURNED').length,
   total: props.items.length
@@ -185,8 +185,8 @@ function submitReturn() {
       </div>
       <div class="oac-toolbar-right">
         <button v-if="canApply" class="oac-btn primary" type="button" @click="openApply">申请用车</button>
-        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:apply 权限">
-          仅可查看，缺少 oac:admin:apply
+        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:write 权限">
+          仅可查看，缺少 oac:admin:write
         </span>
       </div>
     </header>
@@ -278,7 +278,7 @@ function submitReturn() {
             </td>
             <td class="is-actions">
               <button
-                v-if="item.status === 'PENDING'"
+                v-if="['PENDING', 'APPROVED'].includes(item.status)"
                 class="oac-btn small primary"
                 type="button"
                 :disabled="!canDispatch || actionLoading"

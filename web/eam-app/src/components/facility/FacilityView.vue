@@ -12,7 +12,7 @@ import BookingDialog from './BookingDialog.vue'
 import VisitorDialog from './VisitorDialog.vue'
 import MeterReadingDialog from './MeterReadingDialog.vue'
 import WorkOrderDialog from './WorkOrderDialog.vue'
-import { visibleFacilityViews, facilityWriteState, visitorWriteState, visitorApproveState } from '../../permissions'
+import { visibleFacilityViews, facilityWriteState, facilityBookState, visitorWriteState, visitorApproveState } from '../../permissions'
 import { compactCurrency, percent, today } from '../../format'
 
 const props = defineProps({
@@ -87,6 +87,7 @@ const errors = reactive({
 })
 
 const facilityWrite = computed(() => facilityWriteState({ can: props.can }))
+const facilityBook = computed(() => facilityBookState({ can: props.can }))
 const visitorWrite = computed(() => visitorWriteState({ can: props.can }))
 const visitorApprove = computed(() => visitorApproveState({ can: props.can }))
 const canReadVisitors = computed(() => views.value.some(item => item.key === 'visitor'))
@@ -490,7 +491,11 @@ watch(
 
     <div v-if="!facilityWrite.visible" class="eam-inline-note" style="margin-bottom: 12px;">
       <span aria-hidden="true">◆</span>
-      <span>{{ facilityWrite.reason }}：工位分配、会议室预约、能耗抄表与物业工单操作已禁用，当前仅可查看。</span>
+      <span>{{ facilityWrite.reason }}：工位分配、能耗抄表与物业工单操作已禁用，当前仅可查看。</span>
+    </div>
+    <div v-if="!facilityBook.visible" class="eam-inline-note" style="margin-bottom: 12px;">
+      <span aria-hidden="true">◆</span>
+      <span>{{ facilityBook.reason }}：会议室预约与取消预约已禁用，当前仅可查看。</span>
     </div>
     <div v-if="!canReadVisitors" class="eam-inline-note" style="margin-bottom: 12px;">
       <span aria-hidden="true">◆</span>
@@ -516,7 +521,7 @@ watch(
       :date="bookingDate"
       :loading="loading.booking"
       :error="errors.booking"
-      :write-state="facilityWrite"
+      :write-state="facilityBook"
       @change-date="changeBookingDate"
       @create="openBooking"
       @cancel="cancelBooking"

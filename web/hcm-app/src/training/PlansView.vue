@@ -223,7 +223,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
       </div>
     </section>
     <p v-if="!canWrite" class="hcm-perm-hint">计划编制已禁用：缺少 <code>hcm:training:write</code> 权限。</p>
-    <p v-if="!canApprove" class="hcm-perm-hint">计划审批已禁用：缺少 <code>hcm:training:approve</code> 权限。</p>
+    <p v-if="!canApprove" class="hcm-perm-hint">计划审批已禁用：缺少 <code>hcm:training:publish</code> 权限。</p>
 
     <StatusState v-if="data.loading" state="loading" title="正在加载培训计划…" />
     <StatusState v-else-if="data.error" state="error" title="培训计划加载失败" :description="data.error" @retry="load" />
@@ -289,7 +289,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
               class="hcm-btn small primary"
               type="button"
               :disabled="!canApprove"
-              :title="canApprove ? '' : '缺少 hcm:training:approve 权限'"
+              :title="canApprove ? '' : '缺少 hcm:training:publish 权限'"
               @click="openReview(plan)"
             >
               审批

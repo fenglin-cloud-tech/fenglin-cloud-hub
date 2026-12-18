@@ -105,7 +105,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         <button class="hcm-btn small" type="button" @click="load">刷新</button>
       </div>
     </section>
-    <p v-if="!canManage" class="hcm-perm-hint">合规催办已禁用：缺少 <code>hcm:training:manage</code> 权限。</p>
+    <p v-if="!canManage" class="hcm-perm-hint">合规催办已禁用：缺少 <code>hcm:training:publish</code> 权限。</p>
 
     <StatusState v-if="data.loading" state="loading" title="正在加载合规完成率…" />
     <StatusState v-else-if="data.error" state="error" title="合规完成率加载失败" :description="data.error" @retry="load" />
@@ -156,7 +156,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
             class="hcm-btn small"
             type="button"
             :disabled="!canManage || busyId === rule.id"
-            :title="canManage ? '' : '缺少 hcm:training:manage 权限'"
+            :title="canManage ? '' : '缺少 hcm:training:publish 权限'"
             @click="remind(rule)"
           >
             催办未完成学员

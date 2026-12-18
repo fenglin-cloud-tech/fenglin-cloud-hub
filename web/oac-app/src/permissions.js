@@ -42,9 +42,8 @@ export function adminAbilities(permissions = []) {
   const set = createPermissionSet(permissions)
   return {
     read: granted(set, OAC_PERMISSIONS.ADMIN_READ),
-    apply: granted(set, OAC_PERMISSIONS.ADMIN_APPLY),
-    approve: granted(set, OAC_PERMISSIONS.ADMIN_APPROVE),
-    manage: granted(set, OAC_PERMISSIONS.ADMIN_MANAGE)
+    write: granted(set, OAC_PERMISSIONS.ADMIN_WRITE),
+    approve: granted(set, OAC_PERMISSIONS.ADMIN_APPROVE)
   }
 }
 

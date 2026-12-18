@@ -185,7 +185,7 @@ function submitRestock() {
       </div>
       <div class="oac-toolbar-right">
         <button v-if="canApply" class="oac-btn primary" type="button" @click="openApply">申请领用</button>
-        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:apply 权限">仅可查看，缺少 oac:admin:apply</span>
+        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:write 权限">仅可查看，缺少 oac:admin:write</span>
       </div>
     </header>
 
@@ -260,7 +260,7 @@ function submitRestock() {
                     class="oac-btn small ghost"
                     type="button"
                     :disabled="!canManage || actionLoading"
-                    :title="canManage ? '补货入库' : '缺少 oac:admin:manage 权限'"
+                    :title="canManage ? '补货入库' : '缺少 oac:admin:write 权限'"
                     @click="openRestock(item)"
                   >
                     补货
@@ -339,7 +339,7 @@ function submitRestock() {
     </div>
 
     <p v-if="!canManage" class="oac-hint">
-      当前账号缺少 <code>oac:admin:manage</code>，库存补货按钮为禁用状态；发放需 <code>oac:admin:approve</code>。
+      当前账号缺少 <code>oac:admin:write</code>，库存补货按钮为禁用状态；发放需 <code>oac:admin:approve</code>。
     </p>
   </section>
 

@@ -160,7 +160,7 @@ function submitResolve() {
       </div>
       <div class="oac-toolbar-right">
         <button v-if="canApply" class="oac-btn primary" type="button" @click="openCreate()">提交工单</button>
-        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:apply 权限">仅可查看，缺少 oac:admin:apply</span>
+        <span v-else class="oac-readonly-chip" title="缺少 oac:admin:write 权限">仅可查看，缺少 oac:admin:write</span>
       </div>
     </header>
 
@@ -219,7 +219,7 @@ function submitResolve() {
               class="oac-btn small ghost"
               type="button"
               :disabled="!canApply || actionLoading"
-              :title="canApply ? '提交工单' : '缺少 oac:admin:apply 权限'"
+              :title="canApply ? '提交工单' : '缺少 oac:admin:write 权限'"
               @click="openCreate(item)"
             >
               申请
@@ -306,7 +306,7 @@ function submitResolve() {
 
     <p v-if="!canHandle" class="oac-hint">
       当前账号缺少 <code>oac:admin:approve</code>，工单指派与办结按钮为禁用状态；提交工单需
-      <code>oac:admin:apply</code>。
+      <code>oac:admin:write</code>。
     </p>
   </section>
 

@@ -2,7 +2,8 @@
 // 契约文件 ecosystem/contracts/openapi/eam.yaml 由后端团队维护；本层对字段命名做了兼容性映射
 // （originalCost/originalValue、netBookValue/netValue 等），路径保持 /api/eam/** 的 REST 布局。
 
-import { DEPRECIATION_METHOD_LABELS } from './constants'
+import { DEPRECIATION_METHOD_LABELS, WORK_ORDER_SLA_HOURS } from './constants'
+import { findBookingConflicts, workOrderOverdue } from './facility'
 
 function num(value) {
   const number = Number(value)
@@ -532,151 +533,310 @@ function listPayload(payload) {
   return page.items || page.records || (Array.isArray(payload) ? payload : [])
 }
 
+function pad2(value) {
+  return String(value).padStart(2, '0')
+}
+
+function dateTextOf(date = new Date()) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+function dateTimeTextOf(date) {
+  return `${dateTextOf(date)}T${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(
+    date.getSeconds()
+  )}`
+}
+
+/** 拆分契约的 date-time：兼容 2026-12-19T10:00:00 与 2026-12-19 10:00 两种写法 */
+function splitDateTime(value) {
+  const source = text(value).replace('T', ' ').trim()
+  if (!source) {
+    return { date: '', time: '' }
+  }
+  const [datePart, timePart = ''] = source.split(' ')
+  return { date: datePart, time: timePart.slice(0, 5) }
+}
+
+function shiftHours(value, hours) {
+  const target = new Date(text(value).replace(' ', 'T'))
+  if (Number.isNaN(target.getTime())) {
+    return text(value)
+  }
+  target.setHours(target.getHours() + hours)
+  return dateTimeTextOf(target)
+}
+
+/** 契约楼宇只有地址，视图展示城市：从「上海市…」这类地址前缀推导 */
+function cityOf(address) {
+  const matched = text(address).match(/^([\u4e00-\u9fa5]{2,4})市/)
+  return matched ? matched[1] : ''
+}
+
+function countByStatus(items, status) {
+  return items.filter(item => item.status === status).length
+}
+
+// 契约枚举 → 视图枚举（视图模型保持不变）
+const BOOKING_STATUS_TO_VIEW = { BOOKED: 'CONFIRMED', FINISHED: 'CONFIRMED', CANCELLED: 'CANCELLED' }
+const VISITOR_STATUS_TO_VIEW = {
+  PENDING: 'PENDING',
+  REGISTERED: 'APPROVED',
+  CHECKED_IN: 'CHECKED_IN',
+  CHECKED_OUT: 'CHECKED_OUT',
+  CANCELLED: 'CANCELLED'
+}
+const ACCESS_RESULT_TO_VIEW = { ALLOWED: 'PASS', DENIED: 'DENIED' }
+const WORK_ORDER_STATUS_TO_VIEW = {
+  SUBMITTED: 'PENDING',
+  ACCEPTED: 'ACCEPTED',
+  IN_PROGRESS: 'PROCESSING',
+  COMPLETED: 'COMPLETED',
+  CLOSED: 'COMPLETED'
+}
+const WORK_ORDER_PRIORITY_TO_VIEW = { LOW: 'LOW', NORMAL: 'MEDIUM', HIGH: 'HIGH', URGENT: 'HIGH' }
+// 视图枚举 → 契约枚举（提交时使用）
+const WORK_ORDER_PRIORITY_TO_API = { LOW: 'LOW', MEDIUM: 'NORMAL', HIGH: 'HIGH', URGENT: 'URGENT' }
+const ALLOCATION_BASIS_LABELS = { AREA: '按面积分摊', HEADCOUNT: '按人数分摊' }
+
 export function toFacilityOverview(raw) {
   if (!raw) {
     return null
   }
+  const totals = raw.totals || {}
   const seats = raw.seats || {}
   const meeting = raw.meeting || raw.meetingRooms || {}
   const access = raw.access || {}
   const visitors = raw.visitors || {}
   const energy = raw.energy || {}
   const workOrders = raw.workOrders || {}
+  const todayBookings = (raw.todayBookings || raw.bookings || []).map(toBooking)
+  const activeVisitors = (raw.activeVisitors || []).map(toVisitor)
+  const openOrders = (raw.openWorkOrders || []).map(toWorkOrder)
+  const allocations = (raw.energyAllocations || []).map(toEnergyAllocation)
+  const totalSeats = num(pickFirst(seats.total, seats.count, totals.totalSeats))
+  const occupiedSeats = num(pickFirst(seats.occupied, seats.occupiedCount, totals.occupiedSeats))
   return {
     updatedAt: text(pickFirst(raw.updatedAt, raw.generatedAt)),
-    buildings: num(raw.buildings ?? raw.buildingCount),
-    floors: num(raw.floors ?? raw.floorCount),
-    rooms: num(raw.rooms ?? raw.roomCount),
+    buildings: num(pickFirst(raw.buildings, raw.buildingCount, totals.buildings)),
+    floors: num(pickFirst(raw.floors, raw.floorCount, totals.floors)),
+    rooms: num(pickFirst(raw.rooms, raw.roomCount, totals.rooms)),
     seats: {
-      total: num(pickFirst(seats.total, seats.count)),
-      occupied: num(pickFirst(seats.occupied, seats.occupiedCount)),
-      vacant: num(pickFirst(seats.vacant, seats.vacantCount)),
-      reserved: num(seats.reserved),
-      maintenance: num(seats.maintenance),
-      occupancyRate: num(pickFirst(seats.occupancyRate, seats.rate))
+      total: totalSeats,
+      occupied: occupiedSeats,
+      vacant: num(
+        pickFirst(seats.vacant, seats.vacantCount, totals.vacantSeats, totalSeats - occupiedSeats)
+      ),
+      reserved: num(pickFirst(seats.reserved, totals.reservedSeats)),
+      maintenance: num(pickFirst(seats.maintenance, totals.maintenanceSeats)),
+      occupancyRate: num(pickFirst(seats.occupancyRate, seats.rate, totals.occupancyRate))
     },
     meeting: {
-      roomCount: num(pickFirst(meeting.roomCount, meeting.total)),
-      todayBookingCount: num(pickFirst(meeting.todayBookingCount, meeting.bookingCount)),
-      conflictCount: num(pickFirst(meeting.conflictCount, meeting.conflicts))
+      roomCount: num(pickFirst(meeting.roomCount, meeting.total, totals.meetingRooms)),
+      todayBookingCount: num(
+        pickFirst(
+          meeting.todayBookingCount,
+          meeting.bookingCount,
+          totals.bookingsToday,
+          todayBookings.length
+        )
+      ),
+      conflictCount: num(
+        pickFirst(meeting.conflictCount, meeting.conflicts, findBookingConflicts(todayBookings).length)
+      )
     },
+    // 契约总览未提供门禁统计：缺失时按 0 展示，门禁页签仍由 /access-rules、/access-records 取数
     access: {
       permissionCount: num(pickFirst(access.permissionCount, access.activeCount)),
       todayRecordCount: num(pickFirst(access.todayRecordCount, access.recordCount)),
       deniedCount: num(pickFirst(access.deniedCount, access.denied))
     },
     visitors: {
-      total: num(visitors.total),
-      pending: num(visitors.pending),
-      approved: num(visitors.approved),
-      onSite: num(pickFirst(visitors.onSite, visitors.checkedIn)),
-      finished: num(pickFirst(visitors.finished, visitors.checkedOut))
+      total: num(pickFirst(visitors.total, totals.visitorsToday, activeVisitors.length)),
+      pending: num(pickFirst(visitors.pending, totals.pendingVisitors)),
+      approved: num(pickFirst(visitors.approved, countByStatus(activeVisitors, 'APPROVED'))),
+      onSite: num(
+        pickFirst(visitors.onSite, visitors.checkedIn, countByStatus(activeVisitors, 'CHECKED_IN'))
+      ),
+      finished: num(
+        pickFirst(visitors.finished, visitors.checkedOut, countByStatus(activeVisitors, 'CHECKED_OUT'))
+      )
     },
     energy: {
-      period: text(energy.period),
-      meterCount: num(pickFirst(energy.meterCount, energy.meters)),
-      pendingMeterCount: num(energy.pendingMeterCount),
-      usage: num(energy.usage),
-      amount: num(pickFirst(energy.amount, energy.totalAmount))
+      period: text(pickFirst(energy.period, raw.period)),
+      meterCount: num(pickFirst(energy.meterCount, energy.meters, 0)),
+      pendingMeterCount: num(pickFirst(energy.pendingMeterCount, 0)),
+      usage: num(
+        pickFirst(energy.usage, allocations.reduce((total, item) => total + item.usage, 0))
+      ),
+      amount: num(pickFirst(energy.amount, energy.totalAmount, totals.energyAmount))
     },
     workOrders: {
-      total: num(workOrders.total),
-      pending: num(workOrders.pending),
-      active: num(pickFirst(workOrders.active, workOrders.open)),
-      completed: num(workOrders.completed),
-      overdue: num(workOrders.overdue)
+      total: num(pickFirst(workOrders.total, openOrders.length)),
+      pending: num(pickFirst(workOrders.pending, countByStatus(openOrders, 'PENDING'))),
+      active: num(
+        pickFirst(workOrders.active, workOrders.open, totals.openWorkOrders, openOrders.length)
+      ),
+      completed: num(pickFirst(workOrders.completed, 0)),
+      overdue: num(pickFirst(workOrders.overdue, openOrders.filter(item => item.overdue).length))
     }
   }
 }
 
-export function toSpaceRoom(raw) {
-  const seatTotal = num(pickFirst(raw.seatTotal, raw.capacity, raw.seats, raw.seatCount))
-  const seatOccupied = num(pickFirst(raw.seatOccupied, raw.occupied, raw.occupiedCount))
-  const seatVacant = num(pickFirst(raw.seatVacant, raw.vacant, Math.max(0, seatTotal - seatOccupied)))
+/** 工位按房间汇总，用于回填房间的空闲 / 占用数量（契约房间只有 capacity，无工位统计） */
+function seatStatsByRoom(seats = []) {
+  const stats = {}
+  ;(Array.isArray(seats) ? seats : []).forEach(seat => {
+    const roomId = text(seat?.roomId)
+    if (!roomId) {
+      return
+    }
+    if (!stats[roomId]) {
+      stats[roomId] = { total: 0, occupied: 0, vacant: 0, reserved: 0, maintenance: 0 }
+    }
+    const entry = stats[roomId]
+    entry.total += 1
+    if (seat.status === 'OCCUPIED') {
+      entry.occupied += 1
+    } else if (seat.status === 'VACANT') {
+      entry.vacant += 1
+    } else if (seat.status === 'RESERVED') {
+      entry.reserved += 1
+    } else if (seat.status === 'MAINTENANCE') {
+      entry.maintenance += 1
+    }
+  })
+  return stats
+}
+
+export function toSpaceRoom(raw, stats = null) {
+  const seatTotal = stats
+    ? stats.total
+    : num(pickFirst(raw.seatTotal, raw.capacity, raw.seats, raw.seatCount))
+  const seatOccupied = stats
+    ? stats.occupied
+    : num(pickFirst(raw.seatOccupied, raw.occupied, raw.occupiedCount))
+  const seatVacant = stats
+    ? stats.vacant
+    : num(pickFirst(raw.seatVacant, raw.vacant, Math.max(0, seatTotal - seatOccupied)))
   return {
     id: text(raw.id || raw.roomId),
     code: text(pickFirst(raw.code, raw.roomNo)),
     name: text(raw.name || raw.roomName),
     type: raw.type || raw.roomType || 'OFFICE',
-    area: num(raw.area),
+    area: num(pickFirst(raw.area, raw.areaSqm)),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
     floorId: text(raw.floorId),
     floorName: text(pickFirst(raw.floorName, raw.floor)),
+    capacity: num(raw.capacity),
     seatTotal,
     seatOccupied,
     seatVacant,
-    seatReserved: num(raw.seatReserved),
-    seatMaintenance: num(raw.seatMaintenance)
+    seatReserved: stats ? stats.reserved : num(raw.seatReserved),
+    seatMaintenance: stats ? stats.maintenance : num(raw.seatMaintenance)
   }
 }
 
-export function toFacilityBuildings(payload) {
-  return listPayload(payload).map(building => ({
-    id: text(building.id || building.buildingId),
-    code: text(building.code),
-    name: text(building.name || building.buildingName),
-    city: text(building.city),
-    address: text(building.address),
-    area: num(building.area),
-    floors: (building.floors || building.children || []).map(floor => ({
-      id: text(floor.id || floor.floorId),
-      name: text(pickFirst(floor.name, floor.floorName)),
-      level: num(floor.level),
-      area: num(floor.area),
-      rooms: (floor.rooms || floor.children || []).map(toSpaceRoom)
-    }))
-  }))
+/**
+ * 楼宇层级 → 空间视图模型。
+ * 兼容三种出参：楼宇汇总数组、FacilityBuildingDetail（{building,floors,rooms}）与已嵌套 floors 的演示数据；
+ * seats 为工位列表，用于按房间回填工位占用数量。
+ */
+export function toFacilityBuildings(payload, { seats = [] } = {}) {
+  const stats = seatStatsByRoom(seats)
+  return listPayload(payload).map(entry => {
+    const building = entry.building || entry
+    const floors = entry.floors || building.floors || building.children || []
+    const rooms = entry.rooms || []
+    const roomOf = floor =>
+      floor.rooms || floor.children || rooms.filter(item => item.floorId === floor.id)
+    return {
+      id: text(building.id || building.buildingId),
+      code: text(building.code),
+      name: text(building.name || building.buildingName),
+      city: text(pickFirst(building.city, cityOf(building.address))),
+      address: text(building.address),
+      status: building.status || 'ACTIVE',
+      area: num(pickFirst(building.area, building.areaSqm)),
+      seatTotal: num(building.seatTotal),
+      seatOccupied: num(building.seatOccupied),
+      occupancyRate: num(building.occupancyRate),
+      floors: floors.map(floor => ({
+        id: text(floor.id || floor.floorId),
+        name: text(pickFirst(floor.name, floor.floorName)),
+        level: num(pickFirst(floor.level, floor.floorNo)),
+        area: num(pickFirst(floor.area, floor.areaSqm)),
+        rooms: roomOf(floor).map(room => toSpaceRoom(room, stats[text(room.id)] || null))
+      }))
+    }
+  })
 }
 
-export function toSeat(raw) {
+/** FacilityWorkstation → 工位视图模型；room 用于补齐房间名称与类型（契约工位只有 roomId） */
+export function toSeat(raw, { room = null } = {}) {
   return {
-    id: text(raw.id || raw.seatId),
-    code: text(pickFirst(raw.code, raw.seatNo)),
+    id: text(raw.id || raw.seatId || raw.workstationId),
+    code: text(pickFirst(raw.code, raw.seatNo, raw.workstationNo)),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
     floorId: text(raw.floorId),
     floorName: text(pickFirst(raw.floorName, raw.floor)),
     roomId: text(raw.roomId),
-    roomName: text(raw.roomName),
-    roomType: raw.roomType || 'OFFICE',
-    zone: text(raw.zone),
+    roomName: text(pickFirst(raw.roomName, room?.name)),
+    roomType: raw.roomType || room?.roomType || room?.type || 'OFFICE',
+    seatType: raw.seatType || 'FIXED',
+    zone: text(pickFirst(raw.zone, raw.zoneName)),
     status: raw.status || 'VACANT',
-    assignee: text(pickFirst(raw.assignee, raw.occupant, raw.userName)),
+    assignee: text(pickFirst(raw.assignee, raw.occupantName, raw.occupant, raw.userName)),
     employeeNo: text(pickFirst(raw.employeeNo, raw.occupantNo)),
-    department: text(raw.department || raw.departmentName),
+    department: text(pickFirst(raw.department, raw.departmentName)),
     assignedAt: text(pickFirst(raw.assignedAt, raw.assignedDate)),
     remark: text(raw.remark)
   }
 }
 
-export function toSeatPage(payload) {
+export function toSeatPage(payload, { rooms = [] } = {}) {
   const page = pageOf(payload)
-  const items = (page.items || page.records || []).map(toSeat)
+  const roomById = (Array.isArray(rooms) ? rooms : []).reduce((result, room) => {
+    result[text(room?.id)] = room
+    return result
+  }, {})
+  const items = (page.items || page.records || []).map(item =>
+    toSeat(item, { room: roomById[text(item?.roomId)] || null })
+  )
   return {
     items,
     total: num(page.total) || items.length,
-    summary: page.summary
-      ? {
-          total: num(page.summary.total),
-          occupied: num(page.summary.occupied),
-          vacant: num(page.summary.vacant)
-        }
-      : null
+    summary: {
+      total: num(pickFirst(page.summary?.total, items.length)),
+      occupied: num(pickFirst(page.summary?.occupied, countByStatus(items, 'OCCUPIED'))),
+      vacant: num(pickFirst(page.summary?.vacant, countByStatus(items, 'VACANT')))
+    }
   }
 }
 
 export function toMeetingRoom(raw) {
+  // 契约 equipment 为字符串（如「投影、白板」），视图按标签数组渲染
+  const equipment = Array.isArray(raw.equipment)
+    ? raw.equipment
+    : text(raw.equipment)
+        .split(/[,，、;；/]/)
+        .map(item => item.trim())
+        .filter(Boolean)
   return {
     id: text(raw.id || raw.roomId),
     code: text(raw.code),
     name: text(raw.name || raw.roomName),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
+    floorId: text(raw.floorId),
     floorName: text(pickFirst(raw.floorName, raw.floor)),
     capacity: num(pickFirst(raw.capacity, raw.seatTotal)),
-    equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
-    status: raw.status || 'AVAILABLE'
+    equipment,
+    openTime: text(raw.openTime),
+    closeTime: text(raw.closeTime),
+    allowWeekend: Boolean(raw.allowWeekend),
+    status: raw.status && raw.status !== 'ACTIVE' ? raw.status : 'AVAILABLE'
   }
 }
 
@@ -685,52 +845,94 @@ export function toMeetingRooms(payload) {
 }
 
 export function toBooking(raw) {
+  const status = text(raw.status)
   return {
     id: text(raw.id || raw.bookingId),
-    roomId: text(raw.roomId),
+    roomId: text(pickFirst(raw.roomId, raw.meetingRoomId)),
+    roomCode: text(raw.roomCode),
     roomName: text(raw.roomName),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
+    floorId: text(raw.floorId),
     floorName: text(pickFirst(raw.floorName, raw.floor)),
     date: text(pickFirst(raw.date, raw.bookingDate)),
     startTime: text(pickFirst(raw.startTime, raw.start, raw.beginTime)),
     endTime: text(pickFirst(raw.endTime, raw.end, raw.finishTime)),
     title: text(raw.title || raw.subject),
     organizer: text(pickFirst(raw.organizer, raw.organizerName, raw.creator)),
+    organizerId: text(raw.organizerId),
     department: text(raw.department || raw.departmentName),
-    attendees: num(raw.attendees) || 1,
-    status: raw.status || 'CONFIRMED',
+    attendees: num(pickFirst(raw.attendees, raw.attendeeCount)) || 1,
+    status: BOOKING_STATUS_TO_VIEW[status] || status || 'CONFIRMED',
     remark: text(raw.remark),
+    cancelReason: text(raw.cancelReason),
     createdAt: text(raw.createdAt)
   }
 }
 
-export function toBookingPage(payload) {
+export function toBookingPage(payload, { date = '' } = {}) {
   const page = pageOf(payload)
   const items = (page.items || page.records || []).map(toBooking)
   return {
     items,
     total: num(page.total) || items.length,
-    date: text(page.date)
+    date: text(pickFirst(page.date, date))
   }
 }
 
+/** FacilityAccessRule → 门禁权限视图模型；视图按 ACTIVE / EXPIRING / EXPIRED / SUSPENDED 展示 */
 export function toAccessPermission(raw) {
+  const validTo = text(raw.validTo)
+  const doorGroups = Array.isArray(raw.doorGroups)
+    ? raw.doorGroups.join(' / ')
+    : text(pickFirst(raw.doorGroups, raw.doors, raw.doorGroup))
+  const timeWindow =
+    raw.timeStart && raw.timeEnd ? `${text(raw.timeStart)}-${text(raw.timeEnd)}` : ''
   return {
     id: text(raw.id),
-    subject: text(pickFirst(raw.subject, raw.personName, raw.name)),
+    subject: text(pickFirst(raw.subject, raw.subjectName, raw.personName, raw.name, raw.subjectId)),
     subjectType: raw.subjectType || 'EMPLOYEE',
-    department: text(raw.department || raw.departmentName),
+    subjectId: text(raw.subjectId),
+    department: text(pickFirst(raw.department, raw.departmentName)),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
-    scope: text(raw.scope || raw.areaScope),
-    doorGroups: text(pickFirst(raw.doorGroups, raw.doors, raw.doorGroup)),
+    floorId: text(raw.floorId),
+    floorName: text(raw.floorName),
+    zoneName: text(raw.zoneName),
+    scope: text(pickFirst(raw.scope, raw.areaScope, raw.zoneName, raw.floorName, raw.buildingName)),
+    doorGroups:
+      doorGroups ||
+      [text(raw.floorName), text(raw.zoneName), timeWindow].filter(Boolean).join(' / '),
     validFrom: text(raw.validFrom),
-    validTo: text(raw.validTo),
-    credential: text(raw.credential || raw.credentialType),
-    status: raw.status || 'ACTIVE',
+    validTo,
+    timeStart: text(raw.timeStart),
+    timeEnd: text(raw.timeEnd),
+    credential: text(pickFirst(raw.credential, raw.credentialType)),
+    status: accessRuleStatus(raw),
+    remark: text(raw.remark),
     updatedAt: text(raw.updatedAt)
   }
+}
+
+function accessRuleStatus(raw) {
+  const status = text(raw.status)
+  if (status === 'DISABLED') {
+    return 'SUSPENDED'
+  }
+  if (status && status !== 'ACTIVE') {
+    return status
+  }
+  const validTo = text(raw.validTo)
+  if (!validTo) {
+    return 'ACTIVE'
+  }
+  const today = dateTextOf()
+  if (validTo < today) {
+    return 'EXPIRED'
+  }
+  const limit = new Date()
+  limit.setDate(limit.getDate() + 30)
+  return validTo <= dateTextOf(limit) ? 'EXPIRING' : 'ACTIVE'
 }
 
 export function toAccessPermissions(payload) {
@@ -738,16 +940,18 @@ export function toAccessPermissions(payload) {
 }
 
 export function toAccessRecord(raw) {
+  const result = text(raw.result)
   return {
     id: text(raw.id),
     at: text(pickFirst(raw.at, raw.occurredAt, raw.time)),
-    person: text(pickFirst(raw.person, raw.personName)),
+    person: text(pickFirst(raw.person, raw.personName, raw.subjectName, raw.subjectId)),
     subjectType: raw.subjectType || 'EMPLOYEE',
+    buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
-    door: text(pickFirst(raw.door, raw.doorName, raw.deviceName)),
+    door: text(pickFirst(raw.door, raw.doorName, raw.deviceName, raw.deviceId)),
     direction: raw.direction || 'IN',
-    result: raw.result || (raw.passed === false ? 'DENIED' : 'PASS'),
-    credential: text(raw.credential || raw.credentialType),
+    result: ACCESS_RESULT_TO_VIEW[result] || result || (raw.passed === false ? 'DENIED' : 'PASS'),
+    credential: text(pickFirst(raw.credential, raw.credentialType)),
     reason: text(raw.reason || raw.denyReason)
   }
 }
@@ -757,20 +961,30 @@ export function toAccessRecords(payload) {
 }
 
 export function toVisitor(raw) {
+  const scheduled = splitDateTime(pickFirst(raw.scheduledStart, raw.visitDate))
   return {
     id: text(raw.id),
+    visitNo: text(raw.visitNo),
     name: text(pickFirst(raw.name, raw.visitorName)),
-    company: text(raw.company || raw.visitorCompany),
-    phone: text(raw.phone),
+    company: text(pickFirst(raw.company, raw.visitorCompany)),
+    phone: text(pickFirst(raw.phone, raw.visitorPhone)),
     host: text(pickFirst(raw.host, raw.hostName, raw.receptionist)),
+    hostId: text(raw.hostId),
     hostDept: text(pickFirst(raw.hostDept, raw.hostDepartment)),
     purpose: text(raw.purpose || raw.visitPurpose),
-    visitDate: text(pickFirst(raw.visitDate, raw.date)),
-    visitTime: text(pickFirst(raw.visitTime, raw.time, raw.startTime)),
-    gate: text(raw.gate),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    floorId: text(raw.floorId),
+    roomId: text(raw.roomId),
+    visitDate: text(pickFirst(raw.visitDate, scheduled.date)),
+    visitTime: text(pickFirst(raw.visitTime, raw.time, scheduled.time, raw.startTime)),
+    scheduledStart: text(raw.scheduledStart),
+    scheduledEnd: text(raw.scheduledEnd),
+    // 契约没有门岗字段，退化为来访楼宇
+    gate: text(pickFirst(raw.gate, raw.buildingName, raw.floorName)),
     badgeNo: text(pickFirst(raw.badgeNo, raw.badge)),
     companions: num(raw.companions),
-    status: raw.status || 'PENDING',
+    status: VISITOR_STATUS_TO_VIEW[text(raw.status)] || raw.status || 'PENDING',
     registeredBy: text(raw.registeredBy),
     registeredAt: text(raw.registeredAt),
     approvedBy: text(raw.approvedBy),
@@ -785,76 +999,127 @@ export function toVisitors(payload) {
   return listPayload(payload).map(toVisitor)
 }
 
-export function toEnergyMeter(raw) {
+function meterStatusOf(raw, hasReading) {
+  const status = text(raw.status)
+  if (status === 'DISABLED') {
+    return 'DISABLED'
+  }
+  if (status === 'NORMAL' || status === 'PENDING') {
+    return status
+  }
+  return hasReading ? 'NORMAL' : 'PENDING'
+}
+
+/** FacilityEnergyMeter + 当期抄表记录 → 表计视图模型（上次/本次读数与本期用量来自抄表） */
+export function toEnergyMeter(raw, { reading = null } = {}) {
+  const hasReading = Boolean(reading)
   return {
     id: text(raw.id),
     meterNo: text(pickFirst(raw.meterNo, raw.code)),
-    type: raw.type || 'ELECTRICITY',
+    type: raw.meterType || raw.type || 'ELECTRICITY',
     name: text(raw.name || raw.meterName),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
-    scope: text(raw.scope),
+    floorId: text(raw.floorId),
+    scope: text(pickFirst(raw.scope, raw.floorName, raw.buildingName)),
     unit: text(raw.unit),
     multiplier: num(raw.multiplier) || 1,
-    previousReading: num(pickFirst(raw.previousReading, raw.lastReadingBefore)),
-    lastReading: num(pickFirst(raw.lastReading, raw.reading)),
-    lastReadAt: text(pickFirst(raw.lastReadAt, raw.readAt)),
-    periodUsage: num(pickFirst(raw.periodUsage, raw.usage)),
-    price: num(raw.price),
-    status: raw.status || 'NORMAL'
+    previousReading: num(pickFirst(reading?.previousReading, raw.previousReading, raw.lastReadingBefore)),
+    lastReading: num(pickFirst(reading?.currentReading, raw.lastReading, raw.reading)),
+    lastReadAt: text(pickFirst(reading?.readingDate, raw.lastReadAt, raw.readAt)),
+    periodUsage: num(pickFirst(reading?.usageAmount, raw.periodUsage, raw.usage)),
+    price: num(pickFirst(raw.unitPrice, raw.price)),
+    status: meterStatusOf(raw, hasReading)
   }
 }
 
-export function toEnergyMeters(payload) {
-  return listPayload(payload).map(toEnergyMeter)
+export function toEnergyMeters(payload, { readings = [] } = {}) {
+  const latest = (Array.isArray(readings) ? readings : []).reduce((result, item) => {
+    const key = text(item?.meterId)
+    if (key && (!result[key] || text(item?.readingDate) >= text(result[key]?.readingDate))) {
+      result[key] = item
+    }
+    return result
+  }, {})
+  return listPayload(payload).map(item => toEnergyMeter(item, { reading: latest[text(item?.id)] || null }))
 }
 
+/** FacilityEnergyAllocation → 分摊视图模型（契约按楼层/楼宇分摊，无部门与状态字段） */
 export function toEnergyAllocation(raw) {
+  const buildingName = text(raw.buildingName)
+  const floorName = text(raw.floorName)
   return {
     id: text(raw.id),
-    period: text(raw.period || raw.periodNo),
-    department: text(raw.department || raw.departmentName),
-    scope: text(raw.scope),
-    usage: num(raw.usage),
-    ratio: num(raw.ratio),
-    amount: num(pickFirst(raw.amount, raw.cost)),
-    method: text(raw.method || raw.allocationMethod),
+    period: text(pickFirst(raw.period, raw.periodNo)),
+    department: text(pickFirst(raw.department, raw.departmentName, floorName, buildingName)),
+    scope: text(
+      pickFirst(raw.scope, [buildingName, floorName].filter(Boolean).join(' · '), buildingName)
+    ),
+    buildingId: text(raw.buildingId),
+    buildingName,
+    floorId: text(raw.floorId),
+    floorName,
+    meterType: text(raw.meterType),
+    basis: text(raw.basis),
+    usage: num(pickFirst(raw.usage, raw.usageAmount)),
+    ratio: num(pickFirst(raw.ratio, raw.shareRatio)),
+    amount: num(pickFirst(raw.amount, raw.cost, raw.allocatedAmount)),
+    method: text(
+      pickFirst(raw.method, raw.allocationMethod, raw.basisLabel, ALLOCATION_BASIS_LABELS[raw.basis])
+    ),
     status: raw.status || 'POSTED'
   }
 }
 
-export function toEnergyAllocations(payload) {
+export function toEnergyAllocations(payload, { period = '' } = {}) {
   const page = pageOf(payload)
   const items = (page.items || page.records || []).map(toEnergyAllocation)
   return {
-    period: text(page.period),
+    period: text(pickFirst(page.period, period)),
     items,
-    totalAmount: num(pickFirst(page.totalAmount, page.amount, items.reduce((sum, item) => sum + item.amount, 0))),
-    totalUsage: num(pickFirst(page.totalUsage, page.usage, items.reduce((sum, item) => sum + item.usage, 0)))
+    totalAmount: num(
+      pickFirst(
+        page.totalAmount,
+        page.amount,
+        items.reduce((total, item) => total + item.amount, 0)
+      )
+    ),
+    totalUsage: num(
+      pickFirst(page.totalUsage, page.usage, items.reduce((total, item) => total + item.usage, 0))
+    )
   }
 }
 
 export function toWorkOrder(raw) {
-  return {
+  const priority = WORK_ORDER_PRIORITY_TO_VIEW[text(raw.priority)] || text(raw.priority) || 'MEDIUM'
+  const status = WORK_ORDER_STATUS_TO_VIEW[text(raw.status)] || text(raw.status) || 'PENDING'
+  const order = {
     id: text(raw.id),
     no: text(pickFirst(raw.no, raw.orderNo, raw.code)),
-    type: raw.type || 'REPAIR',
+    type: raw.type || raw.orderType || 'REPAIR',
     title: text(raw.title),
     buildingId: text(raw.buildingId),
     buildingName: text(raw.buildingName),
-    location: text(raw.location),
-    priority: raw.priority || 'MEDIUM',
-    status: raw.status || 'PENDING',
+    floorId: text(raw.floorId),
+    roomId: text(raw.roomId),
+    // 契约用 locationText 描述位置，缺省回落到楼宇名称
+    location: text(pickFirst(raw.location, raw.locationText, raw.buildingName)),
+    priority,
+    status,
     reporter: text(pickFirst(raw.reporter, raw.reporterName)),
     reporterDept: text(pickFirst(raw.reporterDept, raw.reporterDepartment)),
-    assignee: text(pickFirst(raw.assignee, raw.assigneeName, raw.handler)),
-    createdAt: text(raw.createdAt),
-    acceptedAt: text(raw.acceptedAt),
-    completedAt: text(raw.completedAt),
-    slaHours: num(raw.slaHours),
+    assignee: text(pickFirst(raw.assignee, raw.assigneeName, raw.vendor, raw.handler)),
+    createdAt: text(pickFirst(raw.createdAt, raw.submittedAt)),
+    acceptedAt: text(pickFirst(raw.acceptedAt, raw.startedAt)),
+    completedAt: text(pickFirst(raw.completedAt, raw.closedAt)),
+    slaHours: num(raw.slaHours) || WORK_ORDER_SLA_HOURS[priority] || 24,
     description: text(raw.description || raw.content),
-    result: text(raw.result),
-    overdue: Boolean(raw.overdue)
+    result: text(pickFirst(raw.result, raw.resolution)),
+    overdue: false
+  }
+  return {
+    ...order,
+    overdue: raw.overdue === undefined || raw.overdue === null ? workOrderOverdue(order) : Boolean(raw.overdue)
   }
 }
 
@@ -862,64 +1127,169 @@ export function toWorkOrders(payload) {
   return listPayload(payload).map(toWorkOrder)
 }
 
-export function toSeatAssignRequest(body = {}) {
+/** 抄表回执 → 视图提示所需的表计摘要（FacilityEnergyReading，不含表计名称） */
+export function toMeterReading(raw) {
+  if (!raw) {
+    return null
+  }
   return {
-    assignee: text(body.assignee || body.userName).trim(),
-    employeeNo: body.employeeNo || null,
-    department: body.department || null,
-    assignedAt: body.assignedAt || null,
-    remark: body.remark || null
+    id: text(pickFirst(raw.meterId, raw.id)),
+    meterId: text(raw.meterId),
+    meterNo: text(raw.meterNo),
+    name: text(pickFirst(raw.meterName, raw.name, raw.meterNo)),
+    period: text(raw.period),
+    previousReading: num(raw.previousReading),
+    lastReading: num(pickFirst(raw.currentReading, raw.lastReading)),
+    periodUsage: num(pickFirst(raw.usageAmount, raw.periodUsage)),
+    unit: text(raw.unit),
+    readAt: text(pickFirst(raw.readingDate, raw.createdAt))
   }
 }
 
+/** FacilityAssignRequest：occupantId / occupantName 必填，缺工号时以姓名兜底保证必填非空 */
+export function toSeatAssignRequest(body = {}) {
+  const occupantName = text(pickFirst(body.occupantName, body.assignee, body.userName)).trim()
+  return {
+    occupantId: text(pickFirst(body.occupantId, body.employeeNo, occupantName)),
+    occupantName,
+    departmentId: body.departmentId || null,
+    departmentName: body.departmentName || body.department || null
+  }
+}
+
+/** FacilityBookingRequest：meetingRoomId / title / bookingDate / startTime / endTime 必填 */
 export function toBookingRequest(body = {}) {
   return {
-    roomId: body.roomId || null,
-    date: body.date || null,
+    meetingRoomId: body.meetingRoomId || body.roomId || null,
+    title: text(body.title).trim(),
+    bookingDate: body.bookingDate || body.date || null,
     startTime: body.startTime || null,
     endTime: body.endTime || null,
-    title: text(body.title).trim(),
-    organizer: body.organizer || null,
-    department: body.department || null,
-    attendees: Number(body.attendees) || 1,
+    organizerId: body.organizerId || null,
+    organizerName: body.organizerName || body.organizer || null,
+    departmentName: body.departmentName || body.department || null,
+    attendeeCount: Number(pickFirst(body.attendeeCount, body.attendees)) || 1,
     remark: body.remark || null
   }
 }
 
+/** FacilityCancelRequest：取消预约 / 访客 / 工单统一只用 reason */
+export function toCancelRequest(body = {}) {
+  return { reason: text(pickFirst(body.reason, body.remark)).trim() || null }
+}
+
+/** FacilityVisitorRequest：表单的来访日期 + 时间合成 scheduledStart，缺结束时间默认 1 小时 */
 export function toVisitorRequest(body = {}) {
+  const visitDate = text(pickFirst(body.scheduledStart, body.visitDate))
+  const visitTime = text(pickFirst(body.visitTime, body.startTime))
+  const composed = visitDate ? `${splitDateTime(visitDate).date}T${visitTime || '09:00'}:00` : ''
+  const scheduledStart = text(pickFirst(body.scheduledStart, composed))
   return {
-    name: text(body.name).trim(),
-    company: text(body.company).trim(),
-    phone: body.phone || null,
-    host: text(body.host).trim(),
-    hostDept: body.hostDept || null,
+    visitorName: text(pickFirst(body.visitorName, body.name)).trim(),
+    visitorPhone: pickFirst(body.visitorPhone, body.phone) || null,
+    visitorCompany: pickFirst(body.visitorCompany, body.company) || null,
+    hostId: body.hostId || null,
+    hostName: pickFirst(body.hostName, body.host) || null,
+    hostDepartment: pickFirst(body.hostDepartment, body.hostDept) || null,
     purpose: body.purpose || null,
-    visitDate: body.visitDate || null,
-    visitTime: body.visitTime || null,
-    gate: body.gate || null,
-    companions: Number(body.companions) || 0,
+    buildingId: body.buildingId || null,
+    floorId: body.floorId || null,
+    roomId: body.roomId || null,
+    scheduledStart,
+    scheduledEnd: text(pickFirst(body.scheduledEnd, shiftHours(scheduledStart, 1))),
     remark: body.remark || null
   }
 }
 
+/** 访客动作 → 契约动作名：审批通过走 register（生成证件号并置 REGISTERED），驳回退化为取消 */
+const VISITOR_ACTION_TO_API = {
+  approve: 'register',
+  reject: 'cancel',
+  'check-in': 'check-in',
+  'check-out': 'check-out',
+  cancel: 'cancel'
+}
+
+export function visitorActionPath(action) {
+  return VISITOR_ACTION_TO_API[action] || action
+}
+
+export function toVisitorActionRequest(action, body = {}) {
+  const mapped = visitorActionPath(action)
+  if (mapped === 'check-in') {
+    return { deviceId: body.deviceId || null }
+  }
+  if (mapped === 'cancel') {
+    return toCancelRequest(body)
+  }
+  return {}
+}
+
+/** FacilityReadingRequest：期间与抄表日期由抄表时间推导 */
 export function toMeterReadingRequest(body = {}) {
+  const readAt = splitDateTime(pickFirst(body.readAt, body.readingDate))
+  const readingDate = readAt.date || dateTextOf()
   return {
     meterId: body.meterId || null,
-    reading: Number(body.reading) || 0,
-    readAt: body.readAt || null,
-    operator: body.operator || null
+    period: text(body.period) || readingDate.slice(0, 7),
+    readingDate,
+    currentReading: num(pickFirst(body.currentReading, body.reading)),
+    reader: text(pickFirst(body.reader, body.operator)).trim() || null,
+    remark: body.remark || null
   }
 }
 
+/** FacilityAllocationRequest：期间必填，分摊依据可选 */
+export function toAllocationRequest(body = {}) {
+  const period = text(body.period)
+  const basis = ['AREA', 'HEADCOUNT'].includes(body.basis) ? body.basis : ''
+  return basis ? { period, basis } : { period }
+}
+
+/** FacilityWorkOrderRequest：orderType / title / description 必填，描述缺省用标题 */
 export function toWorkOrderRequest(body = {}) {
+  const title = text(body.title).trim()
   return {
-    type: body.type || 'REPAIR',
-    title: text(body.title).trim(),
+    orderType: body.orderType || body.type || 'REPAIR',
+    title,
+    description: text(pickFirst(body.description, body.content, body.remark)).trim() || title,
     buildingId: body.buildingId || null,
-    location: text(body.location).trim(),
-    priority: body.priority || 'MEDIUM',
-    reporter: body.reporter || null,
-    reporterDept: body.reporterDept || null,
-    description: body.description || null
+    floorId: body.floorId || null,
+    roomId: body.roomId || null,
+    locationText: pickFirst(body.locationText, body.location) || null,
+    priority: WORK_ORDER_PRIORITY_TO_API[body.priority] || 'NORMAL',
+    reporterId: body.reporterId || null,
+    reporterName: pickFirst(body.reporterName, body.reporter) || null,
+    vendor: body.vendor || null,
+    remark: body.remark || null
+  }
+}
+
+/** 工单动作请求体：accept / complete / close / cancel 各自的契约字段 */
+export function toWorkOrderActionRequest(action, body = {}) {
+  switch (action) {
+    case 'accept':
+      return {
+        assigneeId: body.assigneeId || null,
+        assigneeName: pickFirst(body.assigneeName, body.assignee, body.handler) || null,
+        vendor: body.vendor || null
+      }
+    case 'start':
+      return {}
+    case 'complete':
+      return {
+        // resolution 必填：以备注兜底，避免前端仅传处理说明时被 400 拒绝
+        resolution:
+          text(pickFirst(body.resolution, body.result, body.remark)).trim() || '物业已处理完成',
+        cost: num(body.cost)
+      }
+    case 'close': {
+      const rating = Number(pickFirst(body.rating, 0))
+      return rating >= 1 && rating <= 5 ? { rating, remark: body.remark || null } : {}
+    }
+    case 'cancel':
+      return toCancelRequest(body)
+    default:
+      return { ...body }
   }
 }

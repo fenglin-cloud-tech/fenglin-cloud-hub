@@ -91,10 +91,10 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
             {{ canWrite ? '可维护课程与排课' : '只读（缺少 hcm:training:write）' }}
           </span>
           <span class="hcm-badge" :class="canApprove ? 'tone-ok' : 'tone-warn'">
-            {{ canApprove ? '可审批计划与报名' : '不可审批（缺少 hcm:training:approve）' }}
+            {{ canApprove ? '可审批计划与报名' : '不可审批（缺少 hcm:training:publish）' }}
           </span>
           <span class="hcm-badge" :class="canManage ? 'tone-ok' : 'tone-warn'">
-            {{ canManage ? '可发放证书与合规催办' : '不可管理证书（缺少 hcm:training:manage）' }}
+            {{ canManage ? '可发放证书与维护合规' : '不可管理证书（缺少 hcm:training:publish）' }}
           </span>
           <button class="hcm-btn small" type="button" @click="refresh">刷新</button>
         </div>

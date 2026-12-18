@@ -39,7 +39,7 @@ function buildClient(overrides = {}) {
 }
 
 describe('报名与审批', () => {
-  it('无 hcm:training:approve 时审批按钮禁用但可提交本人报名', async () => {
+  it('无 hcm:training:publish 时审批按钮禁用但可提交本人报名', async () => {
     render(EnrollmentsView, {
       props: { client: buildClient(), canApprove: false }
     })
@@ -47,7 +47,7 @@ describe('报名与审批', () => {
     expect(await screen.findByText('刘洋')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '审批' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '报名课程' })).not.toBeDisabled()
-    expect(screen.getByText(/hcm:training:approve/)).toBeInTheDocument()
+    expect(screen.getByText(/hcm:training:publish/)).toBeInTheDocument()
   })
 
   it('有审批权限时通过与驳回回写接口', async () => {

@@ -9,6 +9,7 @@ import {
   toAccessPermissions,
   toAccessRecords,
   toActionRequest,
+  toAllocationRequest,
   toAsset,
   toAssetDetail,
   toAssetPage,
@@ -16,13 +17,13 @@ import {
   toBooking,
   toBookingPage,
   toBookingRequest,
+  toCancelRequest,
   toCategoryRequest,
   toDepreciationPreview,
   toDepreciationRows,
   toDepreciationRun,
   toDepreciationRuns,
   toEnergyAllocations,
-  toEnergyMeter,
   toEnergyMeters,
   toFacilityBuildings,
   toFacilityOverview,
@@ -32,6 +33,7 @@ import {
   toLocationRequest,
   toMeetingRooms,
   toMeta,
+  toMeterReading,
   toMeterReadingRequest,
   toOverview,
   toSeat,
@@ -39,10 +41,13 @@ import {
   toSeatPage,
   toVisitor,
   toVisitors,
+  toVisitorActionRequest,
   toVisitorRequest,
   toWorkOrder,
   toWorkOrders,
-  toWorkOrderRequest
+  toWorkOrderActionRequest,
+  toWorkOrderRequest,
+  visitorActionPath
 } from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -114,12 +119,73 @@ function listOf(payload) {
   return payload?.items || []
 }
 
+const ALL_FILTER = 'ALL'
+
+/** 只保留契约声明过的查询参数，下拉占位值「ALL」不作为查询条件 */
+function facilityQuery(params = {}, keys = []) {
+  const query = {}
+  keys.forEach(key => {
+    const value = params[key]
+    if (value !== undefined && value !== null && value !== '' && value !== ALL_FILTER) {
+      query[key] = value
+    }
+  })
+  return query
+}
+
+function currentPeriodText() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+}
+
+/**
+ * 演示数据层仍由旧路径实现：仅在命中内置 mock 传输层时把契约路径别名回演示路径，
+ * 不改 mock 数据与 mock 传输层本身的行为；真实模式一律走契约路径。
+ */
+function mockPathOf(path) {
+  const [pathname, query = ''] = path.split('?')
+  const suffix = query ? `?${query}` : ''
+  const aliases = {
+    '/api/eam/facility/access-rules': '/api/eam/facility/access/permissions',
+    '/api/eam/facility/access-records': '/api/eam/facility/access/records',
+    '/api/eam/facility/energy-meters': '/api/eam/facility/energy/meters',
+    '/api/eam/facility/energy-readings': '/api/eam/facility/energy/readings',
+    '/api/eam/facility/energy-allocations': '/api/eam/facility/energy/allocations'
+  }
+  if (aliases[pathname]) {
+    return `${aliases[pathname]}${suffix}`
+  }
+  const workstation = pathname.match(
+    /^\/api\/eam\/facility\/workstations(\/[^/]+\/(?:assign|release))?$/
+  )
+  if (workstation) {
+    return `/api/eam/facility/seats${workstation[1] || ''}${suffix}`
+  }
+  const booking = pathname.match(/^\/api\/eam\/facility\/bookings(\/[^/]+\/cancel)?$/)
+  if (booking) {
+    return `/api/eam/facility/meeting-bookings${booking[1] || ''}${suffix}`
+  }
+  const visitor = pathname.match(/^\/api\/eam\/facility\/visitors(\/[^/]+)?(\/[a-z-]+)?$/)
+  if (visitor) {
+    const action = (visitor[2] || '').replace('/register', '/approve')
+    return `/api/eam/visitor/appointments${visitor[1] || ''}${action}${suffix}`
+  }
+  return path
+}
+
 export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), transport } = {}) {
   const mockLayer = mock ? transport || mockTransport : null
 
-  async function request(path, { method = 'GET', body } = {}) {
+  /**
+   * @param {object} [options.mockBody] 演示数据层使用的表单原始字段（真实接口一律使用契约请求体）
+   */
+  async function request(path, { method = 'GET', body, mockBody } = {}) {
     if (mockLayer) {
-      return mockLayer.handle(path, { method, body })
+      const useMock = mockLayer === mockTransport
+      return mockLayer.handle(useMock ? mockPathOf(path) : path, {
+        method,
+        body: useMock && mockBody !== undefined ? mockBody : body
+      })
     }
     const headers = { 'Content-Type': 'application/json' }
     if (token) {
@@ -147,6 +213,18 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       throw new Error('EAM 接口返回非 JSON 数据，请确认网关与 /api/eam 服务已就绪')
     }
     return unwrap(payload)
+  }
+
+  /** 契约之外的可选聚合数据（如演示数据层未实现的房间列表）缺失时按空集处理 */
+  async function optionalRequest(path) {
+    try {
+      return await request(path)
+    } catch (error) {
+      if (error?.status === 404) {
+        return []
+      }
+      throw error
+    }
   }
 
   return {
@@ -255,108 +333,208 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
 
     /* ---------- 设施与空间 ---------- */
 
-    facilityOverview: async () =>
-      toFacilityOverview(await request('/api/eam/facility/overview')),
+    facilityOverview: async (period = '') =>
+      toFacilityOverview(await request(withQuery('/api/eam/facility/overview', { period }))),
 
-    facilityBuildings: async () =>
-      toFacilityBuildings(await request('/api/eam/facility/buildings')),
+    /**
+     * 楼宇列表只返回楼宇汇总，楼层/房间需按楼宇取层级（/buildings/{id}）；
+     * 房间的工位占用由工位列表按 roomId 汇总回填，保证视图模型 buildings[].floors[].rooms 不变。
+     */
+    facilityBuildings: async (params = {}) => {
+      const summaries = listOf(
+        await request(
+          withQuery('/api/eam/facility/buildings', facilityQuery(params, ['keyword', 'status']))
+        )
+      )
+      const needDetail = summaries.some(
+        item => !Array.isArray(item.floors) && !Array.isArray(item.children)
+      )
+      const hierarchy = needDetail
+        ? await Promise.all(
+            summaries.map(async item => {
+              const detail = await request(`/api/eam/facility/buildings/${item.id}`)
+              // 详情只保证楼层/房间层级，楼宇汇总字段（面积、占用率等）以列表为准
+              return { ...detail, building: { ...item, ...(detail?.building || {}) } }
+            })
+          )
+        : summaries
+      const workstations = await optionalRequest('/api/eam/facility/workstations')
+      return toFacilityBuildings(hierarchy, { seats: listOf(workstations) })
+    },
 
-    facilitySeats: async (params = {}) =>
-      toSeatPage(await request(withQuery('/api/eam/facility/seats', params))),
+    facilitySeats: async (params = {}) => {
+      const [workstations, rooms] = await Promise.all([
+        request(
+          withQuery(
+            '/api/eam/facility/workstations',
+            facilityQuery(params, ['buildingId', 'floorId', 'status', 'keyword'])
+          )
+        ),
+        optionalRequest('/api/eam/facility/rooms')
+      ])
+      return toSeatPage(workstations, { rooms: listOf(rooms) })
+    },
 
     assignSeat: async (id, body = {}) =>
       toSeat(
-        await request(`/api/eam/facility/seats/${id}/assign`, {
+        await request(`/api/eam/facility/workstations/${id}/assign`, {
           method: 'POST',
-          body: toSeatAssignRequest(body)
+          body: toSeatAssignRequest(body),
+          mockBody: body
         })
       ),
 
-    releaseSeat: async (id, body = {}) =>
-      toSeat(
-        await request(`/api/eam/facility/seats/${id}/release`, { method: 'POST', body })
+    releaseSeat: async id =>
+      toSeat(await request(`/api/eam/facility/workstations/${id}/release`, { method: 'POST' })),
+
+    meetingRooms: async (params = {}) =>
+      toMeetingRooms(
+        await request(
+          withQuery(
+            '/api/eam/facility/meeting-rooms',
+            facilityQuery(params, ['keyword', 'buildingId', 'status'])
+          )
+        )
       ),
 
-    meetingRooms: async () =>
-      toMeetingRooms(await request('/api/eam/facility/meeting-rooms')),
-
     bookings: async (params = {}) =>
-      toBookingPage(await request(withQuery('/api/eam/facility/meeting-bookings', params))),
+      toBookingPage(
+        await request(
+          withQuery(
+            '/api/eam/facility/bookings',
+            facilityQuery(params, ['roomId', 'date', 'status', 'page', 'size'])
+          )
+        ),
+        { date: params.date }
+      ),
 
     createBooking: async body =>
       toBooking(
-        await request('/api/eam/facility/meeting-bookings', {
+        await request('/api/eam/facility/bookings', {
           method: 'POST',
-          body: toBookingRequest(body)
+          body: toBookingRequest(body),
+          mockBody: body
         })
       ),
 
     cancelBooking: async (id, body = {}) =>
       toBooking(
-        await request(`/api/eam/facility/meeting-bookings/${id}/cancel`, {
+        await request(`/api/eam/facility/bookings/${id}/cancel`, {
           method: 'POST',
-          body
+          body: toCancelRequest(body),
+          mockBody: body
         })
       ),
 
     accessPermissions: async (params = {}) =>
       toAccessPermissions(
-        await request(withQuery('/api/eam/facility/access/permissions', params))
+        await request(
+          withQuery(
+            '/api/eam/facility/access-rules',
+            facilityQuery(params, ['subjectId', 'buildingId', 'status'])
+          )
+        )
       ),
 
     accessRecords: async (params = {}) =>
-      toAccessRecords(await request(withQuery('/api/eam/facility/access/records', params))),
+      toAccessRecords(
+        await request(
+          withQuery(
+            '/api/eam/facility/access-records',
+            facilityQuery(params, ['subjectId', 'buildingId', 'result', 'page', 'size'])
+          )
+        )
+      ),
 
     /* ---------- 访客 ---------- */
 
     visitors: async (params = {}) =>
-      toVisitors(await request(withQuery('/api/eam/visitor/appointments', params))),
+      toVisitors(
+        await request(
+          withQuery(
+            '/api/eam/facility/visitors',
+            facilityQuery(params, ['keyword', 'status', 'date', 'page', 'size'])
+          )
+        )
+      ),
 
     createVisitor: async body =>
       toVisitor(
-        await request('/api/eam/visitor/appointments', {
+        await request('/api/eam/facility/visitors', {
           method: 'POST',
-          body: toVisitorRequest(body)
+          body: toVisitorRequest(body),
+          mockBody: body
         })
       ),
 
+    // 视图动作 approve / reject 映射为契约动作 register / cancel
     visitorAction: async (id, action, body = {}) =>
       toVisitor(
-        await request(`/api/eam/visitor/appointments/${id}/${action}`, {
+        await request(`/api/eam/facility/visitors/${id}/${visitorActionPath(action)}`, {
           method: 'POST',
-          body
+          body: toVisitorActionRequest(action, body),
+          mockBody: body
         })
       ),
 
-    energyMeters: async (params = {}) =>
-      toEnergyMeters(await request(withQuery('/api/eam/facility/energy/meters', params))),
+    // 表计的上次/本次读数与本期用量来自当期抄表记录（契约表计本身不含读数）
+    energyMeters: async (params = {}) => {
+      const [meters, readings] = await Promise.all([
+        request(
+          withQuery(
+            '/api/eam/facility/energy-meters',
+            facilityQuery(params, ['keyword', 'meterType', 'buildingId'])
+          )
+        ),
+        optionalRequest(
+          withQuery('/api/eam/facility/energy-readings', {
+            period: params.period || currentPeriodText()
+          })
+        )
+      ])
+      return toEnergyMeters(meters, { readings: listOf(readings) })
+    },
 
     energyAllocations: async (period = '') =>
       toEnergyAllocations(
-        await request(withQuery('/api/eam/facility/energy/allocations', { period }))
+        await request(withQuery('/api/eam/facility/energy-allocations', { period })),
+        { period }
       ),
 
     recordMeterReading: async body =>
-      toEnergyMeter(
-        await request('/api/eam/facility/energy/readings', {
+      toMeterReading(
+        await request('/api/eam/facility/energy-readings', {
           method: 'POST',
-          body: toMeterReadingRequest(body)
+          body: toMeterReadingRequest(body),
+          mockBody: body
         })
       ),
 
     runAllocation: async (body = {}) =>
       toEnergyAllocations(
-        await request('/api/eam/facility/energy/allocations', { method: 'POST', body })
+        await request('/api/eam/facility/energy-allocations', {
+          method: 'POST',
+          body: toAllocationRequest(body)
+        }),
+        { period: body.period }
       ),
 
     workOrders: async (params = {}) =>
-      toWorkOrders(await request(withQuery('/api/eam/facility/work-orders', params))),
+      toWorkOrders(
+        await request(
+          withQuery(
+            '/api/eam/facility/work-orders',
+            facilityQuery(params, ['keyword', 'status', 'orderType', 'buildingId', 'page', 'size'])
+          )
+        )
+      ),
 
     createWorkOrder: async body =>
       toWorkOrder(
         await request('/api/eam/facility/work-orders', {
           method: 'POST',
-          body: toWorkOrderRequest(body)
+          body: toWorkOrderRequest(body),
+          mockBody: body
         })
       ),
 
@@ -364,7 +542,8 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       toWorkOrder(
         await request(`/api/eam/facility/work-orders/${id}/${action}`, {
           method: 'POST',
-          body
+          body: toWorkOrderActionRequest(action, body),
+          mockBody: body
         })
       )
   }

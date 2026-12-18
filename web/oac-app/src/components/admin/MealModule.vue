@@ -53,6 +53,20 @@ function isMine(menu) {
     item.menuId === menu.id && item.applicant === props.userName && item.status === 'RESERVED')
 }
 
+// 契约菜单不返回配额与已订份数（remaining 为 null），按“不限量”降级处理
+function isFull(menu) {
+  return menu.remaining !== null && menu.remaining !== undefined && menu.remaining <= 0
+}
+
+function quotaLabel(menu) {
+  if (isFull(menu)) {
+    return '已订满'
+  }
+  return menu.remaining === null || menu.remaining === undefined
+    ? '可订餐'
+    : `余 ${menu.remaining} 份`
+}
+
 function order(menu) {
   pendingMenuId.value = menu.id
   emit('order', {
@@ -81,8 +95,8 @@ function order(menu) {
         <button class="oac-btn small ghost" type="button" @click="emit('week-change', 1)">下一周</button>
       </div>
       <div class="oac-toolbar-right">
-        <span v-if="!canApply" class="oac-readonly-chip" title="缺少 oac:admin:apply 权限">
-          仅可查看菜单，缺少 oac:admin:apply
+        <span v-if="!canApply" class="oac-readonly-chip" title="缺少 oac:admin:write 权限">
+          仅可查看菜单，缺少 oac:admin:write
         </span>
         <button class="oac-btn small" type="button" @click="emit('retry')">刷新</button>
       </div>
@@ -141,8 +155,8 @@ function order(menu) {
             </div>
             <StatusBadge
               v-if="slot.menu"
-              :label="slot.menu.remaining > 0 ? `余 ${slot.menu.remaining} 份` : '已订满'"
-              :tone="slot.menu.remaining > 0 ? 'ok' : 'danger'"
+              :label="quotaLabel(slot.menu)"
+              :tone="isFull(slot.menu) ? 'danger' : 'ok'"
             />
           </header>
           <template v-if="slot.menu">
@@ -157,8 +171,8 @@ function order(menu) {
                 v-else
                 class="oac-btn small primary"
                 type="button"
-                :disabled="!canApply || actionLoading || slot.menu.remaining <= 0 || pendingMenuId === slot.menu.id"
-                :title="canApply ? '订餐' : '缺少 oac:admin:apply 权限'"
+                :disabled="!canApply || actionLoading || isFull(slot.menu) || pendingMenuId === slot.menu.id"
+                :title="canApply ? '订餐' : '缺少 oac:admin:write 权限'"
                 @click="order(slot.menu)"
               >
                 {{ pendingMenuId === slot.menu.id ? '提交中…' : '订餐' }}

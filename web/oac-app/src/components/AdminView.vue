@@ -73,7 +73,7 @@ const action = reactive({ loading: false, error: '', notice: '' })
 
 const counts = computed(() => ({
   vehicle: blocks.vehicle.loaded
-    ? blocks.vehicle.items.filter(item => item.status === 'PENDING').length : null,
+    ? blocks.vehicle.items.filter(item => item.status === 'PENDING' || item.status === 'APPROVED').length : null,
   supply: blocks.supply.loaded
     ? blocks.supply.requests.filter(item => item.status === 'PENDING').length : null,
   meal: blocks.meal.loaded
@@ -447,14 +447,14 @@ defineExpose({ section, blocks })
         <span class="oac-chip is-brass">当前身份</span>
         <strong>{{ userName || '当前用户' }}</strong>
         <div class="oac-admin-flags">
-          <span :class="['oac-chip', abilities.apply ? 'is-ok' : 'is-danger']">
-            {{ abilities.apply ? '可提交申请' : '缺少 oac:admin:apply' }}
+          <span :class="['oac-chip', abilities.write ? 'is-ok' : 'is-danger']">
+            {{ abilities.write ? '可提交申请' : '缺少 oac:admin:write' }}
           </span>
           <span :class="['oac-chip', abilities.approve ? 'is-ok' : 'is-danger']">
             {{ abilities.approve ? '可审批办理' : '缺少 oac:admin:approve' }}
           </span>
-          <span :class="['oac-chip', abilities.manage ? 'is-ok' : 'is-danger']">
-            {{ abilities.manage ? '可维护资源' : '缺少 oac:admin:manage' }}
+          <span :class="['oac-chip', abilities.write ? 'is-ok' : 'is-danger']">
+            {{ abilities.write ? '可维护资源' : '缺少 oac:admin:write' }}
           </span>
         </div>
       </div>
@@ -487,7 +487,7 @@ defineExpose({ section, blocks })
       :filters="blocks.vehicle.filters"
       :loading="blocks.vehicle.loading"
       :error="blocks.vehicle.error"
-      :can-apply="abilities.apply"
+      :can-apply="abilities.write"
       :can-dispatch="abilities.approve"
       :can-return="abilities.approve"
       :action-loading="action.loading"
@@ -505,9 +505,9 @@ defineExpose({ section, blocks })
       :filters="blocks.supply.filters"
       :loading="blocks.supply.loading"
       :error="blocks.supply.error"
-      :can-apply="abilities.apply"
+      :can-apply="abilities.write"
       :can-issue="abilities.approve"
-      :can-manage="abilities.manage"
+      :can-manage="abilities.write"
       :action-loading="action.loading"
       @search="searchSupply"
       @retry="loadSupply(true)"
@@ -524,7 +524,7 @@ defineExpose({ section, blocks })
       :week-start="blocks.meal.weekStart"
       :loading="blocks.meal.loading"
       :error="blocks.meal.error"
-      :can-apply="abilities.apply"
+      :can-apply="abilities.write"
       :action-loading="action.loading"
       @date-change="changeMealDate"
       @week-change="changeMealWeek"
@@ -540,7 +540,7 @@ defineExpose({ section, blocks })
       :filter="blocks.dorm.filter"
       :loading="blocks.dorm.loading"
       :error="blocks.dorm.error"
-      :can-manage="abilities.manage || abilities.approve"
+      :can-manage="abilities.write || abilities.approve"
       :action-loading="action.loading"
       @filter-change="changeDormFilter"
       @retry="loadDorm(true)"
@@ -554,7 +554,7 @@ defineExpose({ section, blocks })
       :filters="blocks.expense.filters"
       :loading="blocks.expense.loading"
       :error="blocks.expense.error"
-      :can-apply="abilities.apply"
+      :can-apply="abilities.write"
       :can-approve="abilities.approve"
       :action-loading="action.loading"
       @search="searchExpense"
@@ -570,7 +570,7 @@ defineExpose({ section, blocks })
       :filters="blocks.desk.filters"
       :loading="blocks.desk.loading"
       :error="blocks.desk.error"
-      :can-apply="abilities.apply"
+      :can-apply="abilities.write"
       :can-handle="abilities.approve"
       :action-loading="action.loading"
       @search="searchDesk"
