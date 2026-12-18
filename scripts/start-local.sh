@@ -150,6 +150,13 @@ export FL_MOM_EVENT_SUBSCRIBERS="${FL_MOM_EVENT_SUBSCRIBERS:-}"
 export FL_SCM_URI="${FL_SCM_URI:-http://localhost:${FL_SCM_PORT:-8094}}"
 start_service fl-biz-mom "$MOM_PORT" "$ROOT/domains/mom/target/fl-biz-mom-0.1.0-SNAPSHOT.jar"
 unset FL_MOM_EVENT_SUBSCRIBERS
+AI_PORT="${FL_AI_PORT:-8099}"
+export FL_AI_URI="${FL_AI_URI:-http://localhost:$AI_PORT}"
+# 智能域消费 BI 指标变更事件维护口径版本；下游订阅方通过 FL_AI_EVENT_SUBSCRIBERS 指定
+export FL_AI_EVENT_SUBSCRIBERS="${FL_AI_EVENT_SUBSCRIBERS:-}"
+export FL_BI_URI="${FL_BI_URI:-http://localhost:${FL_BI_PORT:-8097}}"
+start_service fl-biz-ai "$AI_PORT" "$ROOT/domains/ai/target/fl-biz-ai-0.1.0-SNAPSHOT.jar"
+unset FL_AI_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -174,6 +181,7 @@ wait_health fl-biz-crm "$CRM_PORT"
 wait_health fl-biz-pm "$PM_PORT"
 wait_health fl-biz-bi "$BI_PORT"
 wait_health fl-biz-mom "$MOM_PORT"
+wait_health fl-biz-ai "$AI_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
@@ -186,6 +194,7 @@ export FL_CRM_URI="${FL_CRM_URI:-http://localhost:$CRM_PORT}"
 export FL_PM_URI="${FL_PM_URI:-http://localhost:$PM_PORT}"
 export FL_BI_URI="${FL_BI_URI:-http://localhost:$BI_PORT}"
 export FL_MOM_URI="${FL_MOM_URI:-http://localhost:$MOM_PORT}"
+export FL_AI_URI="${FL_AI_URI:-http://localhost:$AI_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
@@ -209,6 +218,7 @@ start_web fl-pm-app "$ROOT/web/pm-app/dist" "$PM_APP_PORT" ""
 BI_APP_PORT="${FL_BI_APP_PORT:-5185}"
 start_web fl-bi-app "$ROOT/web/bi-app/dist" "$BI_APP_PORT" ""
 start_web fl-mom-app "$ROOT/web/mom-app/dist" 5186 ""
+start_web fl-ai-app "$ROOT/web/ai-app/dist" 5187 ""
 sleep 1
 
 cat <<EOF
@@ -230,6 +240,8 @@ cat <<EOF
   数据域微应用       http://localhost:${BI_APP_PORT}（/apps/bi?tab=dashboard|analysis|metric）
   数据域服务         http://localhost:${BI_PORT}（经营分析驾驶舱 /apps/bi?tab=dashboard）
   制造域微应用       http://localhost:5186（/apps/mom?tab=bom|planning）
+  智能域微应用       http://localhost:5187（/apps/ai?tab=forecast|risk|audit|assistant）
+  智能域服务         http://localhost:${AI_PORT}（经营预测 / 风险预警 / 智能审单 / 智能问答）
   制造域服务         http://localhost:${MOM_PORT}（/apps/mom?tab=bom|planning）
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
