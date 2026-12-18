@@ -1262,7 +1262,7 @@ export function createApi({
       // 契约创建班次默认 DRAFT，视图无状态操作入口；创建后直接开放报名，避免员工侧永远看不到班次
       const opened = await request(`/api/hcm/training/sessions/${created.id}/status`, {
         method: 'POST',
-        body: toTrainingSessionStatusRequest('OPEN', '创建后开放报名')
+        body: { status: 'OPEN', note: '创建后开放报名' }
       }).catch(() => created)
       invalidateTrainingReference()
       return toTrainingSessionView(opened)

@@ -1302,6 +1302,80 @@ P2 批次三在批次二基线 `7624c8b` 上合入四个业务单元：SCM 后�
 - 渠道库存「确认上报」契约无对应动作，真实模式下为本地确认占位；渠道门户按首个合作中经销商展示，未做多经销商切换。
 - 未做万级运单/工单压测，毫秒级目标仍以单测与冒烟规模验证。
 
+### 3.17 P2 批次四前半「通用能力」集成（HCM-06 培训与学习 / EAM-02 设施与空间 / OAC-03 行政服务）
+
+在 P2 批次三基线 `4feac8d`（`p2-batch3-scm-crm`）之上合并六个交付包（三个后端、三个前端），集成分支与标签均为 `p2-batch4-common`（本地，未 push）。六个 bundle 内存在同名分支 `p2-batch3-scm-crm`，统一以 `refs/heads/...` 全名 fetch 到 `in/training-be`、`in/training-fe`、`in/facility-be`、`in/facility-fe`、`in/oac-be`、`in/oac-fe` 六个本地引用后分别 `git merge --no-ff`，合并前逐个校验提交 SHA 为 `4feac8d` 的后代。
+
+本批新增 3 个工作台应用入口，形成五个可直达的页面入口链路：
+
+| 入口链路 | appId | 入口 | 覆盖页面 |
+| --- | --- | --- | --- |
+| 培训与学习 | `fl-hcm-training` | `/apps/hcm?tab=training` | 课程与课件、讲师、培训计划与预算、报名与审批、班次排课、签到与学时、考试与题库、证书与到期提醒、培训档案、合规完成率 |
+| 考试与证书 | `fl-hcm-training` | `/apps/hcm?tab=training` | 考试发布、题库维护、证书发放与到期清单 |
+| 设施与空间 | `fl-eam-facility` | `/apps/eam?tab=facility` | 空间与工位、会议室预约、门禁与通行、访客管理、能耗与分摊、物业工单 |
+| 行政费用 | `fl-oac-admin` | `/apps/oac?tab=admin` | 费用申请、待审批、审批通过与驳回、费用归集 |
+| 行政服务台 | `fl-oac-admin` | `/apps/oac?tab=admin` | 服务目录、工单提交、指派受理、办结与处理结果 |
+
+#### 3.17.1 Flyway 版本避让与应用计数
+
+三个后端各自携带一个 workbench `V27` 与一个 IAM `V32`，合并后按模块最大版本顺延重编号（脚本内容未改动）：
+
+| 模块 | workbench 应用清单 | IAM 权限点 | 处理 |
+| --- | --- | --- | --- |
+| HCM-06 培训与学习 | `V27__hcm_training_app.sql` | `V32__training_permissions.sql` | 保持原编号 |
+| EAM-02 设施与空间 | `V27__eam_facility_app.sql` → `V28__eam_facility_app.sql` | `V32__eam_facility_permissions.sql` → `V33__eam_facility_permissions.sql` | 顺延 |
+| OAC-03 行政服务 | `V27__oac_admin_app.sql` → `V29__oac_admin_app.sql` | `V32__oac_admin_permissions.sql` → `V34__oac_admin_permissions.sql` | 顺延 |
+
+工作台应用清单从 47 已订阅 + 2 未开通（49 条）调整为 50 已订阅 + 2 未开通（52 条），订阅后计数 48 → 51；`scripts/smoke-test.py` 同步计数并新增培训、设施、行政三个入口的 `entryPath` 断言。H2 与 PostgreSQL 空库启动时 `flyway_schema_history` 均为 `success=true`，无重复版本。
+
+联调中发现租户管理员权限点增至 170 个后，网关同时转发 JWT 与 `X-FL-Perms` 使下游 Tomcat 请求头超过 8 KB 返回 400；已在 `JwtAuthFilter` 校验后剥离下游不再使用的 `Authorization` 头（下游仅消费 `X-FL-*` 受信头）。
+
+#### 3.17.2 契约优先的适配层收敛（后端业务逻辑未改）
+
+三处前端适配层原按 REST 约定实现，本次以 `hcm.yaml`（26 path/36 operation）、`eam.yaml`（设施域 32 path）、`oac.yaml`（68 operation）为准逐项对齐路径、字段、枚举与权限点，视图模型保持不变：
+
+| 模块 | 主要收敛点 |
+| --- | --- |
+| 培训 `web/hcm-app/src/training/backend.js` + `api.js` | 课程详情 `{course,materials}`；计划 `POST /plans/{id}/status`；班次 `POST /sessions/{id}/status`；签到改 `POST /sessions/{sessionId}/attendance`；报名仅接受 `sessionId` 并反查班次/课程拼装视图；证书 `expiresOn/daysToExpire` 派生有效/临期；档案按员工聚合 `TrainingRecord`；合规 `targetType/targetCount` 映射；权限点收敛为 `hcm:training:read/write/publish` |
+| 设施 `web/eam-app/src/backend.js` + `api.js` | `seats→workstations`、`meeting-bookings→bookings`、`access/*→access-rules\|access-records`、`visitor/appointments→visitors`、`energy/*→energy-meters\|energy-readings\|energy-allocations`；楼宇层级按 `/buildings/{id}` 聚合；预约权限改 `eam:facility:book`，访客审批/放行对齐 `eam:visitor:write`；优先级/状态双向映射（`NORMAL↔MEDIUM`、`SUBMITTED→PENDING` 等） |
+| 行政 `web/oac-app/src/adapters/admin.js` | 全部前缀改为 `/api/oac/admin/**`；用车派车/归还、用品出库、宿舍退宿、工单 `accept/process/complete`、费用 `submit/approve/reject` 动作映射；费用 `DRAFT/PENDING/SUBMITTED` 统一显示待审批；权限点收敛为 `oac:admin:read/write/approve` |
+
+同期修复的真实缺陷：
+
+- 设施总览在 PostgreSQL 严格模式下 `GROUP BY` 缺少 `f.floor_no` 导致 500，已补入分组列（H2 宽松模式不会暴露）。
+- 培训新建班次默认 `DRAFT` 且界面无状态入口，创建后自动流转 `OPEN`；新建课程详情新增「发布课程」动作（`hcm:training:publish`）。
+- 培训已通过报名但未登记签到的学员无法补录，签到清单按 `enrollments` 补出待签到行；课程/讲师/计划/班次编号起始序号取时间偏移，避免刷新后 001 撞号。
+- 设施工单视图对「已受理」工单直接给「完成」，适配层自动补 `start` 流转；访客审批权限点与 IAM 实授不一致已修正。
+- 行政费用新建为 `DRAFT`，审批前自动 `submit`；费用状态映射修正后「通过/驳回」按钮不再显示为已办结。
+
+#### 3.17.3 集成验证
+
+| 验证项 | 结果 |
+| --- | --- |
+| `mvn -B test`（22 个模块） | 通过，234 个测试类 / 545 条用例，0 失败 0 错误 |
+| `npm install` + `npm run build` | 通过，14 个前端产物全部构建成功（hcm-app 1.06 MB、eam-app 573.62 kB、oac-app 330.62 kB） |
+| workbench / hcm-app / eam-app / oac-app 测试 | 5 文件 48 条 / 22 文件 110 条 / 16 文件 102 条 / 13 文件 81 条，全部通过 |
+| `scripts/smoke-test.py`（H2） | 362 条断言全部通过（端口冲突时以 `FL_HCM_PORT`/`FL_FIN_PORT` 覆盖） |
+| `scripts/smoke-test.py`（postgres profile，空库） | 362 条断言全部通过，Flyway 全量迁移成功 |
+
+#### 3.17.4 真实模式浏览器联调（PostgreSQL + 网关 8080）
+
+| 链路 | 操作 | 落库结果 |
+| --- | --- | --- |
+| 培训：课程→报名→签到→考试→证书 | `/apps/hcm?tab=training` 新建并发布课程 → 班次排课（创建后开放报名）→ 员工张三报名 → 管理员审批通过 → 补录签到（手动补录）→ 查看考试与证书 | 报名 `APPROVED`、签到 `PRESENT`，考试列表与证书列表返回真实数据（1 张临期） |
+| 设施：工位→预约→冲突→访客→工单 | `/apps/eam?tab=facility` 空闲工位分配 → 会议室预约（工作日 10:00-11:00）→ 同时段重复下单 → 访客登记/通过/放行 → 报修工单接单/完成 | 预约重复返回 **409**；访客 `CHECKED_IN`；工单 `COMPLETED` |
+| 行政：用车→用品→服务台→费用 | `/apps/oac?tab=admin` 用车申请/派车/归还 → 用品申领/发放 → 服务台工单提交/指派/办结 → 费用申请/审批通过 | 用车 `RETURNED`、费用 `APPROVED`，服务台与用品流程全部走通 |
+
+截图归档在 `docs/screenshots/`：`training-course-created.png`、`training-course-published.png`、`training-session-created.png`、`training-enrollment-form.png`、`training-enrollment-approved.png`、`training-checkin-done.png`、`training-exam-list.png`、`training-certificates.png`、`facility-overview.png`、`facility-seat-assigned.png`、`facility-booking-created.png`、`facility-visitor-checked-in.png`、`facility-workorder-closed.png`、`oac-vehicle-returned.png`、`oac-supply-issued.png`、`oac-ticket-resolved.png`、`oac-expense-approved.png`。
+
+#### 3.17.5 已知缺口
+
+- 培训契约未提供题库查询接口（仅 `POST /exams/{id}/questions`）：题库区在真实模式显示空态，新增试题不回显；证书也无 `renew/remind` 动作，续期/提醒按钮提示走考试记录重新发放；合规无催办接口。
+- 培训报名/签到响应不含课程名、班次名、部门与学时目标，适配层按班次与员工维度回查拼装；档案必修学时取已完成学时，缺口恒为 0。
+- 设施契约总览不含门禁与表计统计，总览卡对应指标按 0 展示（门禁、能耗页签数据正常）；表计无倍率与期初读数，分摊无部门字段（展示楼层/楼宇）；访客无驳回动作，映射为取消。
+- 行政契约无库存补货、工单改派、车辆车型/司机归属、宿舍楼层与月租、菜单配额等字段，界面按空值或默认值降级；费用类别超出契约枚举时归入 `OTHER`。
+- 统一事件与开放 API 的本批新增事件尚未纳入 `docs/event-catalog`（如培训完成、访客放行、工单办结），后续批次与生态开放清单一起补齐。
+
 ## 4. 目录结构
 
 
