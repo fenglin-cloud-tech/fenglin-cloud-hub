@@ -17,7 +17,8 @@ const props = defineProps({
   meta: { type: Object, default: () => ({}) },
   permissionSet: { type: Object, required: true },
   projectOptions: { type: Array, default: () => [] },
-  initialProjectId: { type: String, default: '' }
+  initialProjectId: { type: String, default: '' },
+  autoOpenDetail: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['sub-change', 'select-project', 'projects-changed'])
@@ -378,7 +379,7 @@ watch(() => props.projectOptions, list => {
 onMounted(() => {
   if (props.initialProjectId) {
     activeProjectId.value = props.initialProjectId
-    if (props.sub === 'list') {
+    if (props.sub === 'list' && props.autoOpenDetail) {
       detail.open = true
       loadBundle(props.initialProjectId)
       loadList()

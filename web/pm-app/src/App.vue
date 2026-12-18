@@ -127,6 +127,7 @@ const moduleKey = ref(0)
 const refreshKey = computed(() => `${activeModule.value}-${activeSub.value}-${moduleKey.value}-${mockEnabled.value}`)
 
 const initialProjectId = (props.initialProject || readParam('project') || '').trim()
+const deepLinkProjectId = initialProjectId
 const selectedProjectId = ref(initialProjectId)
 
 const toast = ref('')
@@ -374,6 +375,7 @@ onMounted(() => {
           :permission-set="permissionSet"
           :project-options="projectOptions"
           :initial-project-id="selectedProjectId"
+          :auto-open-detail="Boolean(deepLinkProjectId)"
           @sub-change="setSub"
           @select-project="selectProject"
           @projects-changed="onProjectsChanged"
