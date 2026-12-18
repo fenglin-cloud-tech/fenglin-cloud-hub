@@ -35,6 +35,7 @@
     <module>domains/grc</module>
     <module>domains/pay</module>
     <module>domains/oac</module>
+    <module>domains/scm</module>
   </modules>
 
   <properties>

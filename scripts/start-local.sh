@@ -118,6 +118,12 @@ unset FL_PAY_HCM_URI
 OAC_PORT="${FL_OAC_PORT:-8093}"
 export FL_OAC_URI="${FL_OAC_URI:-http://localhost:$OAC_PORT}"
 start_service fl-biz-oac "$OAC_PORT" "$ROOT/domains/oac/target/fl-biz-oac-0.1.0-SNAPSHOT.jar"
+SCM_PORT="${FL_SCM_PORT:-8094}"
+export FL_SCM_URI="${FL_SCM_URI:-http://localhost:$SCM_PORT}"
+# 供应链事件默认仅落库与日志；接入下游（如应付/工作台）时通过 FL_SCM_EVENT_SUBSCRIBERS 指定
+export FL_SCM_EVENT_SUBSCRIBERS="${FL_SCM_EVENT_SUBSCRIBERS:-}"
+start_service fl-biz-scm "$SCM_PORT" "$ROOT/domains/scm/target/fl-biz-scm-0.1.0-SNAPSHOT.jar"
+unset FL_SCM_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -137,6 +143,7 @@ wait_health fl-biz-eam "$EAM_PORT"
 wait_health fl-biz-grc "$GRC_PORT"
 wait_health fl-biz-pay "$PAY_PORT"
 wait_health fl-biz-oac "$OAC_PORT"
+wait_health fl-biz-scm "$SCM_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
@@ -144,6 +151,7 @@ export FL_FIN_URI="${FL_FIN_URI:-http://localhost:$FIN_PORT}"
 export FL_EAM_URI="${FL_EAM_URI:-http://localhost:$EAM_PORT}"
 export FL_GRC_URI="${FL_GRC_URI:-http://localhost:$GRC_PORT}"
 export FL_OAC_URI="${FL_OAC_URI:-http://localhost:$OAC_PORT}"
+export FL_SCM_URI="${FL_SCM_URI:-http://localhost:$SCM_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
@@ -182,6 +190,7 @@ cat <<EOF
   合同全生命周期服务 http://localhost:${GRC_PORT}
   薪酬与个税服务     http://localhost:${PAY_PORT}
   协同办公服务       http://localhost:${OAC_PORT}
+  供应链服务         http://localhost:${SCM_PORT}
   日志目录           $LOGS
 
 演示账号：
