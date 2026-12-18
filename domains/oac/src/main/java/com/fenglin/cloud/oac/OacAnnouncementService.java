@@ -96,7 +96,9 @@ public class OacAnnouncementService {
                 List.of(new Option("INVITED", "待确认"), new Option("ACCEPTED", "已接受"),
                         new Option("DECLINED", "已拒绝")),
                 List.of(new Option("ANNOUNCEMENT", "公告附件"), new Option("DOCUMENT", "文档附件"),
-                        new Option("MEETING", "会议附件"), new Option("TASK", "任务附件")));
+                        new Option("MEETING", "会议附件"), new Option("TASK", "任务附件"),
+                        new Option("ARCHIVE_RECORD", "档案附件"),
+                        new Option("KNOWLEDGE_ARTICLE", "知识文章附件")));
     }
 
     public List<AnnouncementCategory> categories() {

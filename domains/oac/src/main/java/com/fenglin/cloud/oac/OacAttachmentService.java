@@ -74,6 +74,8 @@ public class OacAttachmentService {
             case "DOCUMENT" -> "oac_document";
             case "MEETING" -> "oac_meeting";
             case "TASK" -> "oac_task";
+            case "ARCHIVE_RECORD" -> "oac_archive_record";
+            case "KNOWLEDGE_ARTICLE" -> "oac_knowledge_article";
             default -> throw ApiException.badRequest("bizType 取值非法：" + bizType);
         };
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM " + table

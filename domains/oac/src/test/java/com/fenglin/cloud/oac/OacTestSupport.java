@@ -19,7 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 final class OacTestSupport {
 
     static final String ALL_PERMISSIONS = "oac:read,oac:announcement:write,oac:document:write,"
-            + "oac:meeting:write,oac:task:write";
+            + "oac:meeting:write,oac:task:write,oac:archive:read,oac:archive:write,"
+            + "oac:archive:borrow,oac:knowledge:read,oac:knowledge:write,oac:knowledge:publish";
     static final String READ_ONLY = "oac:read";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

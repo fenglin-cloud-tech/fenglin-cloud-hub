@@ -48,7 +48,44 @@ final class OacSupport {
     static final Set<String> SCHEDULE_TYPES = Set.of("PERSONAL", "TEAM");
     static final Set<String> PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH");
     static final Set<String> ATTACHMENT_BIZ_TYPES = Set.of("ANNOUNCEMENT", "DOCUMENT", "MEETING",
-            "TASK");
+            "TASK", "ARCHIVE_RECORD", "KNOWLEDGE_ARTICLE");
+
+    static final String ARCHIVE_LEVEL_CASE_FILE = "CASE_FILE";
+    static final String ARCHIVE_LEVEL_DOCUMENT = "DOCUMENT";
+    static final Set<String> ARCHIVE_LEVELS = Set.of(ARCHIVE_LEVEL_CASE_FILE,
+            ARCHIVE_LEVEL_DOCUMENT);
+
+    static final String SECURITY_PUBLIC = "PUBLIC";
+    static final String SECURITY_INTERNAL = "INTERNAL";
+    static final String SECURITY_CONFIDENTIAL = "CONFIDENTIAL";
+    static final Set<String> SECURITY_LEVELS = Set.of(SECURITY_PUBLIC, SECURITY_INTERNAL,
+            SECURITY_CONFIDENTIAL);
+
+    static final String ARCHIVE_DRAFT = "DRAFT";
+    static final String ARCHIVE_ARCHIVED = "ARCHIVED";
+    static final String ARCHIVE_DESTROYED = "DESTROYED";
+    static final Set<String> ARCHIVE_STATUSES = Set.of(ARCHIVE_DRAFT, ARCHIVE_ARCHIVED,
+            ARCHIVE_DESTROYED);
+
+    static final String BORROW_PENDING = "PENDING";
+    static final String BORROW_APPROVED = "APPROVED";
+    static final String BORROW_REJECTED = "REJECTED";
+    static final String BORROW_RETURNED = "RETURNED";
+    static final Set<String> BORROW_STATUSES = Set.of(BORROW_PENDING, BORROW_APPROVED,
+            BORROW_REJECTED, BORROW_RETURNED);
+
+    static final String RETENTION_ACTIVE = "ACTIVE";
+    static final String RETENTION_EXPIRING = "EXPIRING";
+    static final String RETENTION_EXPIRED = "EXPIRED";
+    static final int RETENTION_WARNING_DAYS = 90;
+
+    static final String KNOWLEDGE_DRAFT = "DRAFT";
+    static final String KNOWLEDGE_IN_REVIEW = "IN_REVIEW";
+    static final String KNOWLEDGE_PUBLISHED = "PUBLISHED";
+    static final String KNOWLEDGE_REJECTED = "REJECTED";
+    static final Set<String> KNOWLEDGE_STATUSES = Set.of(KNOWLEDGE_DRAFT, KNOWLEDGE_IN_REVIEW,
+            KNOWLEDGE_PUBLISHED, KNOWLEDGE_REJECTED);
+    static final Set<String> KNOWLEDGE_SPACE_STATUSES = Set.of("ACTIVE", "ARCHIVED");
 
     private OacSupport() {
     }
@@ -253,6 +290,97 @@ final class OacSupport {
             case TASK_CANCELLED -> "已取消";
             default -> status;
         };
+    }
+
+    static String archiveLevelLabel(String level) {
+        return switch (level == null ? "" : level) {
+            case ARCHIVE_LEVEL_CASE_FILE -> "案卷";
+            case ARCHIVE_LEVEL_DOCUMENT -> "文件";
+            default -> level;
+        };
+    }
+
+    static String securityLevelLabel(String level) {
+        return switch (level == null ? "" : level) {
+            case SECURITY_PUBLIC -> "公开";
+            case SECURITY_INTERNAL -> "内部";
+            case SECURITY_CONFIDENTIAL -> "机密";
+            default -> level;
+        };
+    }
+
+    static String archiveStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case ARCHIVE_DRAFT -> "待归档";
+            case ARCHIVE_ARCHIVED -> "已归档";
+            case ARCHIVE_DESTROYED -> "已销毁";
+            default -> status;
+        };
+    }
+
+    static String borrowStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case BORROW_PENDING -> "待审批";
+            case BORROW_APPROVED -> "借阅中";
+            case BORROW_REJECTED -> "已驳回";
+            case BORROW_RETURNED -> "已归还";
+            default -> status;
+        };
+    }
+
+    static String retentionStateLabel(String state) {
+        return switch (state == null ? "" : state) {
+            case RETENTION_ACTIVE -> "保管中";
+            case RETENTION_EXPIRING -> "临近到期";
+            case RETENTION_EXPIRED -> "已到期";
+            default -> state;
+        };
+    }
+
+    static String knowledgeStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case KNOWLEDGE_DRAFT -> "草稿";
+            case KNOWLEDGE_IN_REVIEW -> "审核中";
+            case KNOWLEDGE_PUBLISHED -> "已发布";
+            case KNOWLEDGE_REJECTED -> "已驳回";
+            default -> status;
+        };
+    }
+
+    static String accessActionLabel(String action) {
+        return switch (action == null ? "" : action) {
+            case "VIEW" -> "查看";
+            case "CREATE" -> "建档";
+            case "UPDATE" -> "更新";
+            case "ARCHIVE" -> "归档";
+            case "BORROW_REQUEST" -> "借阅申请";
+            case "BORROW_APPROVE" -> "借阅审批通过";
+            case "BORROW_REJECT" -> "借阅驳回";
+            case "RETURN" -> "归还";
+            case "RENEW" -> "续期";
+            default -> action;
+        };
+    }
+
+    /**
+     * 保管期状态：未归档返回 null；到期日早于今天为已到期，落在预警窗口内为临近到期。
+     */
+    static String retentionState(String status, LocalDate retentionUntil, LocalDate today,
+                                 int warningDays) {
+        if (!ARCHIVE_ARCHIVED.equals(status) || retentionUntil == null) {
+            return null;
+        }
+        if (retentionUntil.isBefore(today)) {
+            return RETENTION_EXPIRED;
+        }
+        if (!retentionUntil.isAfter(today.plusDays(warningDays))) {
+            return RETENTION_EXPIRING;
+        }
+        return RETENTION_ACTIVE;
+    }
+
+    static long daysUntil(LocalDate target, LocalDate today) {
+        return target == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(today, target);
     }
 
     static ApiException conflict(String message) {
