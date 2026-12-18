@@ -130,4 +130,148 @@ class MomSmokeTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].status").value("RELEASED"));
     }
+
+    /**
+     * 冒烟链路一：派工 → 报工 → 不良 → NCR → 8D。
+     */
+    @Test
+    void dispatchReportDefectNcrAndEightD() throws Exception {
+        MvcResult order = mockMvc.perform(MomTestSupport.as(post("/api/mom/production-orders")
+                                .contentType("application/json")
+                                .content(MomTestSupport.manualWorkOrder("mat_demo_fg",
+                                        "plant_demo_001", 20, "2026-12-18", "2026-12-19")),
+                        TENANT, USER, "PRODUCTION_PLANNER", PERMS))
+                .andExpect(status().isOk()).andReturn();
+        String orderId = MomTestSupport.readId(order);
+        mockMvc.perform(MomTestSupport.as(
+                        post("/api/mom/production-orders/" + orderId + "/release"),
+                        TENANT, USER, "PRODUCTION_PLANNER", PERMS))
+                .andExpect(status().isOk());
+
+        MvcResult dispatch = mockMvc.perform(MomTestSupport.as(post("/api/mom/dispatches")
+                                .contentType("application/json")
+                                .content(MomTestSupport.dispatchBody(orderId, 10,
+                                        "wst_demo_cut_01", "team_demo_cut", 20)),
+                        TENANT, USER, "WORKSHOP_SUPERVISOR", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DISPATCHED")).andReturn();
+        String dispatchId = MomTestSupport.readId(dispatch);
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/dispatches/" + dispatchId + "/start"),
+                        TENANT, USER, "WORKSHOP_SUPERVISOR", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/production-reports")
+                                .contentType("application/json")
+                                .content(MomTestSupport.reportBody(dispatchId, 8, 2, 120,
+                                        "eq_demo_cut", "SMOKE-BATCH-001")),
+                        TENANT, USER, "OPERATOR", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.goodQty").value(8.0))
+                .andExpect(jsonPath("$.data.defectQty").value(2.0));
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/execution/dashboard?plantId=plant_demo_001"),
+                        TENANT, USER, "WORKSHOP_SUPERVISOR", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.achievementRate").isNumber())
+                .andExpect(jsonPath("$.data.items[?(@.orderId=='" + orderId + "')]").isArray());
+
+        MvcResult inspection = mockMvc.perform(MomTestSupport.as(post("/api/mom/inspections")
+                                .contentType("application/json")
+                                .content(MomTestSupport.inspectionBody("IPQC", orderId,
+                                        "mat_demo_fg", "SMOKE-BATCH-001", null,
+                                        MomTestSupport.inspectionItem("外观", "VISUAL", "无毛刺",
+                                                "2 件毛刺", 5, 2))),
+                        TENANT, USER, "QUALITY_INSPECTOR", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result").value("FAIL")).andReturn();
+        String inspectionId = MomTestSupport.readId(inspection);
+
+        MvcResult ncr = mockMvc.perform(MomTestSupport.as(post("/api/mom/ncrs")
+                                .contentType("application/json")
+                                .content(MomTestSupport.ncrBody(inspectionId, 2, "冒烟毛刺不良")),
+                        TENANT, USER, "QUALITY_MANAGER", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OPEN")).andReturn();
+        String ncrId = MomTestSupport.readId(ncr);
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/8d-reports")
+                                .contentType("application/json")
+                                .content(MomTestSupport.eightDBody(ncrId, "冒烟 8D 分析")),
+                        TENANT, USER, "QUALITY_MANAGER", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/traceability?batchNo=SMOKE-BATCH-001"),
+                        TENANT, USER, "QUALITY_MANAGER", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    /**
+     * 冒烟链路二：点检 → 保养 → 停机 → OEE。
+     */
+    @Test
+    void checkMaintenanceDowntimeAndOee() throws Exception {
+        MvcResult equipment = mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment")
+                                .contentType("application/json")
+                                .content(MomTestSupport.equipmentBody("EQ-SMOKE-01",
+                                        "冒烟测试设备", "ast_demo_012", "wc_demo_cut")),
+                        TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
+                .andExpect(status().isOk()).andReturn();
+        String equipmentId = MomTestSupport.readId(equipment);
+
+        for (String planType : new String[]{"CHECK", "MAINTENANCE"}) {
+            MvcResult plan = mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-check-plans")
+                                    .contentType("application/json")
+                                    .content(MomTestSupport.checkPlanBody(equipmentId, planType,
+                                            "冒烟" + planType + "计划", "2026-12-19")),
+                            TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
+                    .andExpect(status().isOk()).andReturn();
+            String planId = MomTestSupport.readId(plan);
+            MvcResult task = mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-check-tasks")
+                                    .contentType("application/json")
+                                    .content(MomTestSupport.checkTaskBody(planId, "2026-12-18")),
+                            TENANT, USER, "MAINTENANCE_TECHNICIAN", PERMS))
+                    .andExpect(status().isOk()).andReturn();
+            mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-check-tasks/"
+                                            + MomTestSupport.readId(task) + "/execute")
+                                    .contentType("application/json")
+                                    .content(MomTestSupport.checkResultBody("OK", 30)),
+                            TENANT, USER, "MAINTENANCE_TECHNICIAN", PERMS))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("DONE"));
+        }
+
+        MvcResult maintenance = mockMvc.perform(MomTestSupport.as(post("/api/mom/maintenance-orders")
+                                .contentType("application/json")
+                                .content(MomTestSupport.maintenanceBody(equipmentId, "冒烟主轴异响")),
+                        TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
+                .andExpect(status().isOk()).andReturn();
+        String maintenanceId = MomTestSupport.readId(maintenance);
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/maintenance-orders/" + maintenanceId
+                                        + "/start"), TENANT, USER, "MAINTENANCE_TECHNICIAN", PERMS))
+                .andExpect(status().isOk());
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/maintenance-orders/" + maintenanceId
+                                        + "/complete").contentType("application/json")
+                                .content(MomTestSupport.maintenanceCompleteBody(60)),
+                        TENANT, USER, "MAINTENANCE_TECHNICIAN", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-downtimes")
+                                .contentType("application/json")
+                                .content(MomTestSupport.downtimeBody(equipmentId,
+                                        "2026-12-18T08:00:00Z", "2026-12-18T09:00:00Z")),
+                        TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.minutes").value(60.0));
+
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/equipment/oee?equipmentId=" + equipmentId
+                                + "&from=2026-12-18&to=2026-12-18"),
+                        TENANT, USER, "EQUIPMENT_ENGINEER", PERMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.plannedMinutes").value(480.0))
+                .andExpect(jsonPath("$.data.downtimeMinutes").value(60.0))
+                .andExpect(jsonPath("$.data.runMinutes").value(420.0))
+                .andExpect(jsonPath("$.data.availability").value(87.5))
+                .andExpect(jsonPath("$.data.oee").isNumber());
+    }
 }

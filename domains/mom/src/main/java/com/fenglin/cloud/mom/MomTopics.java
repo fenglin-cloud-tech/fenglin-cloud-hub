@@ -12,6 +12,15 @@ final class MomTopics {
     /** 生产工单下达（生产计划与排程单元）：供 MOM-02 车间执行与领料投料。 */
     static final String WORK_ORDER_RELEASED = "fl.mom.workorder.released.v1";
 
+    /** 工序报工（车间执行单元）：供成本、库存与生产看板消费。 */
+    static final String PRODUCTION_REPORTED = "fl.mom.production.reported.v1";
+
+    /** 不良处理 NCR（质量管理单元）：供质量追溯、供应商绩效与返工任务消费。 */
+    static final String QUALITY_NCR = "fl.mom.quality.ncr.v1";
+
+    /** 设备停机（设备与 TPM 单元）：供 OEE、维修与排产调整消费。 */
+    static final String EQUIPMENT_DOWNTIME = "fl.mom.equipment.downtime.v1";
+
     private MomTopics() {
     }
 }

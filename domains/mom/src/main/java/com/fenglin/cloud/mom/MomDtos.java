@@ -270,4 +270,291 @@ public final class MomDtos {
                                          BigDecimal quantity, String plannedStartDate,
                                          String plannedEndDate, String remark) {
     }
+
+    // ---------------------------------------------------------------- MOM-02 车间执行
+
+    public record Team(String id, String plantId, String workshopId, String code, String name,
+                       String leader, String shift, String status, String statusLabel,
+                       String createdAt) {
+    }
+
+    public record TeamRequest(String plantId, String workshopId, String code, String name,
+                              String leader, String shift, String status) {
+    }
+
+    public record Workstation(String id, String plantId, String workshopId, String workCenterId,
+                              String teamId, String equipmentId, String code, String name,
+                              String status, String statusLabel, String createdAt) {
+    }
+
+    public record WorkstationRequest(String workshopId, String workCenterId, String teamId,
+                                     String equipmentId, String code, String name, String status) {
+    }
+
+    public record Dispatch(String id, String dispatchNo, String orderId, String orderNo,
+                           String materialId, String materialCode, String materialName,
+                           int operationSeq, String operationCode, String operationName,
+                           String workCenterId, String workCenterCode, String workCenterName,
+                           String workstationId, String workstationCode, String teamId,
+                           String teamCode, String assignedTo, BigDecimal plannedQty,
+                           BigDecimal goodQty, BigDecimal defectQty, BigDecimal runMinutesPerUnit,
+                           String status, String statusLabel, String plannedStart,
+                           String plannedEnd, String dispatchedBy, String dispatchedAt,
+                           String startedAt, String completedAt, String remark) {
+    }
+
+    public record DispatchRequest(String orderId, Integer operationSeq, String workstationId,
+                                  String teamId, String assignedTo, BigDecimal plannedQty,
+                                  String plannedStart, String plannedEnd, String remark) {
+    }
+
+    public record ProductionReport(String id, String reportNo, String dispatchId, String orderId,
+                                   String orderNo, int operationSeq, String operationCode,
+                                   String operationName, String workstationId, String teamId,
+                                   String equipmentId, String batchNo, BigDecimal goodQty,
+                                   BigDecimal defectQty, BigDecimal reworkQty,
+                                   BigDecimal laborMinutes, BigDecimal standardMinutes,
+                                   String shift, String defectReason, String reportedBy,
+                                   String reportedAt, String remark) {
+    }
+
+    public record ProductionReportRequest(String dispatchId, BigDecimal goodQty,
+                                          BigDecimal defectQty, BigDecimal reworkQty,
+                                          BigDecimal laborMinutes, String equipmentId,
+                                          String batchNo, String shift, String defectReason,
+                                          String remark) {
+    }
+
+    public record Barcode(String id, String barcode, String barcodeType, String orderId,
+                          String orderNo, String batchNo, Integer operationSeq, String materialId,
+                          String materialCode, BigDecimal quantity, String status,
+                          String statusLabel, String printedAt, String createdAt) {
+    }
+
+    public record BarcodeRequest(String barcodeType, String orderId, String batchNo,
+                                 Integer operationSeq, BigDecimal quantity, Boolean printed) {
+    }
+
+    public record Wip(String id, String orderId, String orderNo, int operationSeq,
+                      String operationCode, String workstationId, String batchNo,
+                      BigDecimal inputQty, BigDecimal goodQty, BigDecimal defectQty,
+                      BigDecimal wipQty, String status, String statusLabel, String updatedAt) {
+    }
+
+    public record AndonCall(String id, String callNo, String orderId, String orderNo,
+                            String dispatchId, String workstationId, String workCenterId,
+                            String callType, String callLevel, String description, String status,
+                            String statusLabel, String raisedBy, String raisedAt,
+                            String respondedBy, String respondedAt, String resolvedBy,
+                            String resolvedAt, String resolution) {
+    }
+
+    public record AndonCallRequest(String orderId, String dispatchId, String workstationId,
+                                   String callType, String callLevel, String description) {
+    }
+
+    public record ExecutionOrderProgress(String orderId, String orderNo, String materialCode,
+                                         String materialName, String status, BigDecimal plannedQty,
+                                         BigDecimal goodQty, BigDecimal defectQty,
+                                         BigDecimal achievementRate, int dispatchCount,
+                                         int completedDispatchCount) {
+    }
+
+    public record ExecutionDashboard(String plantId, int orderCount, int inProgressCount,
+                                     int completedCount, BigDecimal plannedQty,
+                                     BigDecimal goodQty, BigDecimal defectQty,
+                                     BigDecimal achievementRate, int openAndonCount,
+                                     List<ExecutionOrderProgress> items) {
+    }
+
+    // ---------------------------------------------------------------- MOM-03 质量管理
+
+    public record SamplingPlan(String id, String planNo, String name, String inspectionType,
+                               int lotSizeMin, int lotSizeMax, int sampleSize, BigDecimal aql,
+                               int acceptQty, int rejectQty, String status, String statusLabel,
+                               String remark, String createdAt) {
+    }
+
+    public record SamplingPlanRequest(String name, String inspectionType, Integer lotSizeMin,
+                                      Integer lotSizeMax, Integer sampleSize, BigDecimal aql,
+                                      Integer acceptQty, Integer rejectQty, String status,
+                                      String remark) {
+    }
+
+    public record InspectionItem(String id, int itemNo, String itemName, String itemType,
+                                 String standardValue, String measuredValue, int sampleQty,
+                                 int defectQty, String result, String resultLabel, String remark) {
+    }
+
+    public record InspectionItemInput(String itemName, String itemType, String standardValue,
+                                      String measuredValue, Integer sampleQty, Integer defectQty,
+                                      String remark) {
+    }
+
+    public record Inspection(String id, String inspectionNo, String inspectionType, String orderId,
+                             String orderNo, String materialId, String materialCode,
+                             String materialName, String batchNo, String serialNo,
+                             String samplingPlanId, BigDecimal lotQty, int sampleQty,
+                             int defectQty, String result, String resultLabel, String status,
+                             String statusLabel, String inspector, String inspectedAt,
+                             String remark, String createdAt, List<InspectionItem> items) {
+    }
+
+    public record InspectionRequest(String inspectionType, String orderId, String materialId,
+                                    String batchNo, String serialNo, String samplingPlanId,
+                                    BigDecimal lotQty, Integer sampleQty, String inspector,
+                                    String remark, List<InspectionItemInput> items) {
+    }
+
+    public record Ncr(String id, String ncrNo, String inspectionId, String inspectionNo,
+                      String orderId, String orderNo, String materialId, String materialCode,
+                      String materialName, String batchNo, BigDecimal defectQty,
+                      String defectType, String defectDesc, String severity, String disposition,
+                      String status, String statusLabel, String owner, String raisedBy,
+                      String raisedAt, String disposedBy, String disposedAt, String closedAt,
+                      String remark, String createdAt) {
+    }
+
+    public record NcrRequest(String inspectionId, String orderId, String materialId,
+                             String batchNo, BigDecimal defectQty, String defectType,
+                             String defectDesc, String severity, String owner, String remark) {
+    }
+
+    public record NcrActionRequest(String disposition, String comment) {
+    }
+
+    public record EightDReport(String id, String reportNo, String ncrId, String ncrNo, String title,
+                               String teamLeader, String teamMembers, String d1, String d2,
+                               String d3, String d4, String d5, String d6, String d7, String d8,
+                               String status, String statusLabel, String openedAt, String closedAt,
+                               String createdBy, String createdAt) {
+    }
+
+    public record EightDRequest(String ncrId, String title, String teamLeader, String teamMembers,
+                                String d1, String d2, String d3, String d4, String d5, String d6,
+                                String d7, String d8) {
+    }
+
+    public record TraceabilityRecord(String id, String traceNo, String traceType, String refNo,
+                                     String orderId, String orderNo, String materialId,
+                                     String materialCode, Integer operationSeq, String batchNo,
+                                     String serialNo, String parentRef, String eventType,
+                                     BigDecimal quantity, String occurredAt, String remark) {
+    }
+
+    public record SpcSample(String id, String chartType, String itemName, String materialCode,
+                            String batchNo, int subgroupNo, String sampleValues, int sampleSize,
+                            BigDecimal meanValue, BigDecimal rangeValue, BigDecimal stdDev,
+                            BigDecimal ucl, BigDecimal lcl, BigDecimal cl, String measuredAt,
+                            String recordedBy) {
+    }
+
+    public record SpcSampleRequest(String chartType, String itemName, String materialCode,
+                                   String batchNo, Integer subgroupNo,
+                                   List<BigDecimal> sampleValues, BigDecimal ucl, BigDecimal lcl,
+                                   String measuredAt) {
+    }
+
+    // ---------------------------------------------------------------- MOM-04 设备与 TPM
+
+    public record Equipment(String id, String equipmentNo, String name, String eamAssetId,
+                            String eamAssetNo, String equipmentType, String model, String spec,
+                            String plantId, String workCenterId, String workCenterCode,
+                            String location, String status, String statusLabel,
+                            String commissionedDate, String remark, String createdAt) {
+    }
+
+    public record EquipmentRequest(String equipmentNo, String name, String eamAssetId,
+                                   String eamAssetNo, String equipmentType, String model,
+                                   String spec, String plantId, String workCenterId,
+                                   String location, String status, String commissionedDate,
+                                   String remark) {
+    }
+
+    public record CheckPlan(String id, String planNo, String equipmentId, String equipmentNo,
+                            String planType, String name, int cycleDays,
+                            BigDecimal standardMinutes, String items, String nextDueDate,
+                            String assignee, String status, String statusLabel, String remark,
+                            String createdAt) {
+    }
+
+    public record CheckPlanRequest(String equipmentId, String planType, String name,
+                                   Integer cycleDays, BigDecimal standardMinutes, String items,
+                                   String nextDueDate, String assignee, String status,
+                                   String remark) {
+    }
+
+    public record CheckTask(String id, String taskNo, String planId, String equipmentId,
+                            String equipmentNo, String planType, String plannedDate,
+                            String status, String statusLabel, String result, String resultLabel,
+                            String executor, String executedAt, BigDecimal consumedMinutes,
+                            String remark, String createdAt) {
+    }
+
+    public record CheckTaskRequest(String planId, String plannedDate, String executor,
+                                   String remark) {
+    }
+
+    public record CheckTaskResultRequest(String result, BigDecimal consumedMinutes, String remark) {
+    }
+
+    public record MaintenanceOrder(String id, String orderNo, String equipmentId,
+                                   String equipmentNo, String maintenanceType, String priority,
+                                   String faultDesc, String status, String statusLabel,
+                                   String reportedBy, String reportedAt, String assignedTo,
+                                   String startedAt, String completedAt,
+                                   BigDecimal downtimeMinutes, String remark, String createdAt) {
+    }
+
+    public record MaintenanceOrderRequest(String equipmentId, String maintenanceType,
+                                          String priority, String faultDesc, String assignedTo,
+                                          String remark) {
+    }
+
+    public record MaintenanceCompleteRequest(BigDecimal downtimeMinutes, String remark) {
+    }
+
+    public record SparePartIssue(String id, String issueNo, String maintenanceOrderId,
+                                 String equipmentId, String eamAssetId, String scmMaterialId,
+                                 String materialCode, String materialName, String warehouseId,
+                                 BigDecimal quantity, String unit, String status,
+                                 String statusLabel, String issuedBy, String issuedAt,
+                                 String remark) {
+    }
+
+    public record SparePartIssueRequest(String maintenanceOrderId, String equipmentId,
+                                        String scmMaterialId, String materialCode,
+                                        String materialName, String warehouseId,
+                                        BigDecimal quantity, String unit, String remark) {
+    }
+
+    public record EquipmentDowntime(String id, String equipmentId, String equipmentNo,
+                                    String maintenanceOrderId, String orderId,
+                                    String downtimeType, String reasonCode, String reason,
+                                    String startAt, String endAt, BigDecimal minutes,
+                                    String recordedBy, String recordedAt, String remark) {
+    }
+
+    public record EquipmentDowntimeRequest(String equipmentId, String maintenanceOrderId,
+                                           String orderId, String downtimeType,
+                                           String reasonCode, String reason, String startAt,
+                                           String endAt, String remark) {
+    }
+
+    public record EquipmentOee(String equipmentId, String equipmentNo, String from, String to,
+                               BigDecimal plannedMinutes, BigDecimal downtimeMinutes,
+                               BigDecimal runMinutes, BigDecimal totalQty, BigDecimal goodQty,
+                               BigDecimal availability, BigDecimal performance, BigDecimal quality,
+                               BigDecimal oee) {
+    }
+
+    public record IotReading(String id, String equipmentId, String equipmentNo, String metric,
+                             BigDecimal value, String unit, String quality, String source,
+                             String collectedAt) {
+    }
+
+    public record IotReadingRequest(String equipmentId, String metric, BigDecimal value,
+                                    String unit, String quality, String source,
+                                    String collectedAt) {
+    }
 }

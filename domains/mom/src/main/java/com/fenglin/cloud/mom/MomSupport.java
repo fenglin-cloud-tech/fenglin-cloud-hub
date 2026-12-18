@@ -43,6 +43,50 @@ final class MomSupport {
     static final Set<String> PRIORITY_RULES = Set.of("DUE_DATE", "PRIORITY", "FIFO");
     static final Set<String> CALENDAR_STATUSES = Set.of("WORKING", "HOLIDAY");
 
+    // MOM-02 车间执行
+    static final Set<String> TEAM_STATUSES = Set.of("ACTIVE", "DISABLED");
+    static final Set<String> DISPATCH_STATUSES =
+            Set.of("DISPATCHED", "IN_PROGRESS", "COMPLETED", "CANCELLED");
+    static final Set<String> BARCODE_TYPES = Set.of("ORDER", "BATCH", "OPERATION");
+    static final Set<String> BARCODE_STATUSES = Set.of("ACTIVE", "VOID");
+    static final Set<String> ANDON_TYPES =
+            Set.of("EQUIPMENT", "MATERIAL", "QUALITY", "PROCESS", "SAFETY");
+    static final Set<String> ANDON_LEVELS = Set.of("L1", "L2", "L3");
+
+    // MOM-03 质量管理
+    static final Set<String> INSPECTION_TYPES = Set.of("IQC", "IPQC", "OQC");
+    static final Set<String> INSPECTION_RESULTS =
+            Set.of("PENDING", "PASS", "FAIL", "CONDITIONAL");
+    static final Set<String> INSPECTION_STATUSES = Set.of("DRAFT", "COMPLETED");
+    static final Set<String> INSPECTION_ITEM_TYPES = Set.of("MEASURE", "ATTRIBUTE", "VISUAL");
+    static final Set<String> NCR_DEFECT_TYPES =
+            Set.of("MATERIAL", "PROCESS", "FUNCTION", "APPEARANCE");
+    static final Set<String> NCR_SEVERITIES = Set.of("MINOR", "MAJOR", "CRITICAL");
+    static final Set<String> NCR_DISPOSITIONS =
+            Set.of("REWORK", "REPAIR", "SCRAP", "RETURN", "ACCEPT");
+    static final Set<String> NCR_STATUSES = Set.of("OPEN", "DISPOSED", "CLOSED");
+    static final Set<String> EIGHTD_STATUSES = Set.of("DRAFT", "IN_PROGRESS", "CLOSED");
+    static final Set<String> TRACE_TYPES = Set.of("BATCH", "SERIAL");
+    static final Set<String> TRACE_EVENTS = Set.of("PRODUCE", "CONSUME", "INSPECT", "DISPATCH");
+    static final Set<String> SPC_CHART_TYPES = Set.of("XBAR_R", "XR", "P", "NP");
+
+    // MOM-04 设备与 TPM
+    static final Set<String> EQUIPMENT_TYPES =
+            Set.of("MACHINE", "ROBOT", "INSTRUMENT", "UTILITY");
+    static final Set<String> EQUIPMENT_STATUSES =
+            Set.of("RUNNING", "IDLE", "MAINTENANCE", "FAULT", "SCRAPPED");
+    static final Set<String> CHECK_PLAN_TYPES = Set.of("CHECK", "MAINTENANCE");
+    static final Set<String> CHECK_PLAN_STATUSES = Set.of("ACTIVE", "PAUSED");
+    static final Set<String> CHECK_TASK_STATUSES = Set.of("PENDING", "DONE", "OVERDUE");
+    static final Set<String> CHECK_RESULTS = Set.of("OK", "NG");
+    static final Set<String> MAINTENANCE_TYPES = Set.of("REPAIR", "PREVENTIVE", "IMPROVE");
+    static final Set<String> MAINTENANCE_PRIORITIES = Set.of("HIGH", "MEDIUM", "LOW");
+    static final Set<String> MAINTENANCE_STATUSES =
+            Set.of("OPEN", "IN_PROGRESS", "COMPLETED", "CLOSED", "CANCELLED");
+    static final Set<String> SPARE_ISSUE_STATUSES = Set.of("ISSUED", "RETURNED");
+    static final Set<String> DOWNTIME_TYPES = Set.of("UNPLANNED", "PLANNED", "SETUP", "IDLE");
+    static final Set<String> QUALITY_FLAGS = Set.of("GOOD", "BAD");
+
     private MomSupport() {
     }
 
@@ -125,8 +169,27 @@ final class MomSupport {
         }
     }
 
-    static String enumValue(String value, Set<String> allowed, String field, String fallback) {
+    /**
+     * 时间解析：优先 ISO-8601 带时区（2026-12-18T08:00:00Z），也接受本地日期时间（空格或 T 分隔）。
+     */
+    static Timestamp timestamp(String value, String field, Timestamp fallback) {
         String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return fallback;
+        }
+        try {
+            return Timestamp.from(Instant.parse(trimmed));
+        } catch (DateTimeParseException ignored) {
+            // 继续按本地日期时间解析
+        }
+        try {
+            return Timestamp.valueOf(trimmed.replace('T', ' '));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest(field + " 必须为 ISO-8601 时间：" + value);
+        }
+    }
+
+    static String enumValue(String value, Set<String> allowed, String field, String fallback) {        String trimmed = trimToNull(value);
         if (trimmed == null) {
             if (fallback == null) {
                 throw ApiException.badRequest(field + "不能为空");
@@ -235,6 +298,115 @@ final class MomSupport {
             case "CLOSED" -> "已关闭";
             case "CANCELLED" -> "已取消";
             default -> status;
+        };
+    }
+
+    static String dispatchStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DISPATCHED" -> "已派工";
+            case "IN_PROGRESS" -> "执行中";
+            case "COMPLETED" -> "已完成";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String inspectionTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "IQC" -> "来料检验";
+            case "IPQC" -> "过程检验";
+            case "OQC" -> "出货检验";
+            default -> type;
+        };
+    }
+
+    static String inspectionResultLabel(String result) {
+        return switch (result == null ? "" : result) {
+            case "PASS" -> "合格";
+            case "FAIL" -> "不合格";
+            case "CONDITIONAL" -> "让步接收";
+            case "PENDING" -> "待判定";
+            case "OK" -> "正常";
+            case "NG" -> "异常";
+            default -> result;
+        };
+    }
+
+    static String ncrStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "OPEN" -> "待处置";
+            case "DISPOSED" -> "已处置";
+            case "CLOSED" -> "已关闭";
+            default -> status;
+        };
+    }
+
+    static String equipmentStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "RUNNING" -> "运行中";
+            case "IDLE" -> "待机";
+            case "MAINTENANCE" -> "保养中";
+            case "FAULT" -> "故障";
+            case "SCRAPPED" -> "已报废";
+            default -> status;
+        };
+    }
+
+    static String checkTaskStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "PENDING" -> "待执行";
+            case "DONE" -> "已完成";
+            case "OVERDUE" -> "已逾期";
+            default -> status;
+        };
+    }
+
+    static String maintenanceStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "OPEN" -> "待维修";
+            case "IN_PROGRESS" -> "维修中";
+            case "COMPLETED" -> "已完工";
+            case "CLOSED" -> "已关闭";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String barcodeTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "ORDER" -> "工单条码";
+            case "BATCH" -> "批次条码";
+            case "OPERATION" -> "工序条码";
+            default -> type;
+        };
+    }
+
+    static String andonTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "EQUIPMENT" -> "设备异常";
+            case "MATERIAL" -> "物料异常";
+            case "QUALITY" -> "质量异常";
+            case "PROCESS" -> "工艺异常";
+            case "SAFETY" -> "安全异常";
+            default -> type;
+        };
+    }
+
+    static String traceEventLabel(String event) {
+        return switch (event == null ? "" : event) {
+            case "PRODUCE" -> "生产";
+            case "CONSUME" -> "消耗";
+            case "INSPECT" -> "检验";
+            case "DISPATCH" -> "派工";
+            default -> event;
+        };
+    }
+
+    static String planTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "CHECK" -> "点检";
+            case "MAINTENANCE" -> "保养";
+            default -> type;
         };
     }
 

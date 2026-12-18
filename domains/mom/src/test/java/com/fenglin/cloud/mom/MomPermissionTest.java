@@ -67,4 +67,39 @@ class MomPermissionTest {
                         .header("X-FL-Perms", "mom:bom:read"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void executionQualityEquipmentPermissionsAreSeparated() throws Exception {
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/dispatches"), "tnt_demo", "u_exec_read",
+                        "WORKSHOP_SUPERVISOR", "mom:execution:read"))
+                .andExpect(status().isOk());
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/dispatches").contentType("application/json")
+                                .content("{}"), "tnt_demo", "u_exec_read", "WORKSHOP_SUPERVISOR",
+                        "mom:execution:read"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/production-reports")
+                                .contentType("application/json").content("{}"), "tnt_demo",
+                        "u_exec_write", "WORKSHOP_SUPERVISOR", "mom:execution:write"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/inspections"), "tnt_demo", "u_qc_read",
+                        "QUALITY_INSPECTOR", "mom:quality:read"))
+                .andExpect(status().isOk());
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/inspections")
+                                .contentType("application/json").content("{}"), "tnt_demo",
+                        "u_qc_write", "QUALITY_MANAGER", "mom:quality:write"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/equipment"), "tnt_demo", "u_eq_read",
+                        "EQUIPMENT_ENGINEER", "mom:equipment:read"))
+                .andExpect(status().isOk());
+        mockMvc.perform(MomTestSupport.as(post("/api/mom/equipment-check-tasks")
+                                .contentType("application/json").content("{}"), "tnt_demo",
+                        "u_eq_write", "EQUIPMENT_ENGINEER", "mom:equipment:write"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(MomTestSupport.as(get("/api/mom/equipment"), "tnt_demo", "u_qc_eq",
+                        "QUALITY_INSPECTOR", "mom:quality:read"))
+                .andExpect(status().isForbidden());
+    }
 }
