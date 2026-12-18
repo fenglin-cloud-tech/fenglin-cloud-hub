@@ -309,7 +309,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
           <span>类型</span>
           <select :value="type" aria-label="按类型筛选" @change="changeType">
             <option value="">全部类型</option>
-            <option v-for="item in types" :key="item" :value="item">{{ item }}</option>
+            <option v-for="item in types" :key="item.value || item" :value="item.value || item">{{ item.label || item }}</option>
           </select>
         </label>
         <label class="ai-search">
@@ -400,12 +400,12 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
                     type="checkbox"
                     :checked="selected.includes(ticket.id)"
                     :disabled="ticket.status !== 'PENDING'"
-                    :aria-label="`选择单据 ${ticket.id}`"
+                    :aria-label="`选择单据 ${ticket.no || ticket.id}`"
                     @change="toggleSelect(ticket.id)"
                   />
                 </td>
                 <td>
-                  <div class="ai-cell-main ai-num">{{ ticket.id }}</div>
+                  <div class="ai-cell-main ai-num">{{ ticket.no || ticket.id }}</div>
                   <div class="ai-cell-sub">{{ ticket.type }} · {{ ticket.vendor }}</div>
                 </td>
                 <td>
@@ -423,7 +423,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
                   <span class="ai-cell-sub">{{ levelMeta(ticket.level).label }}</span>
                 </td>
                 <td>
-                  <span class="ai-chip">{{ ticket.hitCount }} 条</span>
+                  <span class="ai-chip">{{ ticket.hitCount === null ? '命中待查' : `${ticket.hitCount} 条` }}</span>
                   <div class="ai-cell-sub">{{ ticket.rules.find(rule => rule.hit)?.name || '—' }}</div>
                 </td>
                 <td class="ai-num">{{ formatRelative(ticket.submittedAt) }}</td>

@@ -117,6 +117,10 @@ async function send(text, options = {}) {
         session.value.title = result.session.title
       }
     }
+    // 真实模式下每次提问即一条独立问答记录：用本次记录刷新会话视图，避免挂到上一条会话
+    if (result.session && !client.value.mock) {
+      session.value = { ...result.session, messages: rows }
+    }
     await loadSessions()
     scrollToBottom()
   } catch (e) {

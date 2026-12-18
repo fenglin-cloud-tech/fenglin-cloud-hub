@@ -37,7 +37,16 @@ const owners = computed(() => overview.value?.owners || [])
 const total = computed(() => overview.value?.total || 0)
 const maxDriver = computed(() => Math.max(1, ...drivers.value.map(item => item.contribution)))
 const followUpState = computed(() => riskFollowUpState({ customer: detail.value }))
-const canFollowUp = computed(() => followUpState.value.allowed && detail.value?.status !== 'RESOLVED')
+// 契约未提供风险跟进端点：真实模式下禁用跟进录入，跟进动作回到 CRM 客户成功流程
+const realMode = computed(() => !client.value.mock)
+const canFollowUp = computed(() =>
+  followUpState.value.allowed && detail.value?.status !== 'RESOLVED' && !realMode.value)
+const followUpBlockedReason = computed(() =>
+  realMode.value ? '真实模式下跟进记录由 CRM 客户成功流程维护，智能域契约未提供写入端点' : followUpState.value.reason)
+
+function metricOr(value, suffix = '') {
+  return value === null || value === undefined ? '—' : `${formatNumber(value, 0)}${suffix}`
+}
 
 function levelMeta(value) {
   return RISK_LEVEL_MAP[value] || RISK_LEVEL_MAP.LOW
@@ -196,7 +205,7 @@ watch(() => props.refreshToken, refresh)
             <em v-if="level === item.level">已筛选</em>
           </span>
           <strong class="ai-board-count">{{ item.count }}<em>家</em></strong>
-          <span class="ai-board-meta">占比 {{ item.share }}% · ARR {{ formatNumber(item.arr, 0) }} 万</span>
+          <span class="ai-board-meta">占比 {{ item.share }}%<template v-if="item.arr !== null"> · ARR {{ formatNumber(item.arr, 0) }} 万</template></span>
           <span class="ai-board-meta">平均风险分 {{ item.avgScore }}</span>
         </button>
       </section>
@@ -296,9 +305,9 @@ watch(() => props.refreshToken, refresh)
                       </span>
                     </div>
                   </td>
-                  <td class="ai-num">{{ formatNumber(customer.arr, 0) }}</td>
-                  <td>{{ customer.owner }}</td>
-                  <td class="ai-num">{{ customer.renewalDays }} 天</td>
+                  <td class="ai-num">{{ customer.arr === null ? '—' : formatNumber(customer.arr, 0) }}</td>
+                  <td>{{ customer.owner || '—' }}</td>
+                  <td class="ai-num">{{ customer.renewalDays === null ? '—' : `${customer.renewalDays} 天` }}</td>
                   <td>
                     <span class="ai-tag" :class="customer.status === 'RESOLVED' ? 'is-soft' : customer.status === 'FOLLOWING' ? 'is-info' : 'is-warn'">
                       {{ customer.status === 'RESOLVED' ? '已关闭' : customer.status === 'FOLLOWING' ? '跟进中' : '待跟进' }}
@@ -326,7 +335,7 @@ watch(() => props.refreshToken, refresh)
           <span class="ai-drawer-kicker">CUSTOMER RISK</span>
           <h2>{{ detail?.name || '客户风险详情' }}</h2>
           <p v-if="detail" class="ai-muted">
-            {{ detail.industry }} · {{ detail.region }} · 负责人 {{ detail.owner }}
+            <template v-if="detail.industry">{{ detail.industry }} · </template>{{ detail.region || '未标注区域' }}<template v-if="detail.owner"> · 负责人 {{ detail.owner }}</template>
           </p>
         </div>
         <button class="ai-icon-btn" type="button" aria-label="关闭详情" @click="closeDetail">×</button>
@@ -348,20 +357,32 @@ watch(() => props.refreshToken, refresh)
             <span class="ai-tag" :class="`tone-${levelMeta(detail.level).tone}`">{{ levelMeta(detail.level).label }}</span>
           </div>
           <div class="ai-risk-vitals">
-            <div><span>健康分</span><b>{{ detail.healthScore }}</b></div>
-            <div><span>ARR</span><b>{{ formatNumber(detail.arr, 0) }} 万</b></div>
-            <div><span>合约到期</span><b>{{ detail.renewalDays }} 天</b></div>
-            <div><span>活跃账号</span><b>{{ detail.activeUsers }}%</b></div>
-            <div><span>未结工单</span><b>{{ detail.openTickets }}</b></div>
-            <div><span>NPS</span><b>{{ detail.nps }}</b></div>
+            <div><span>健康分</span><b>{{ metricOr(detail.healthScore) }}</b></div>
+            <div><span>ARR</span><b>{{ detail.arr === null ? '—' : `${formatNumber(detail.arr, 0)} 万` }}</b></div>
+            <div><span>合约到期</span><b>{{ detail.renewalDays === null ? '—' : `${detail.renewalDays} 天` }}</b></div>
+            <div><span>活跃账号</span><b>{{ detail.activeUsers === null ? '—' : `${detail.activeUsers}%` }}</b></div>
+            <div><span>未结工单</span><b>{{ metricOr(detail.openTickets) }}</b></div>
+            <div><span>NPS</span><b>{{ metricOr(detail.nps) }}</b></div>
           </div>
         </div>
 
-        <div class="ai-detail-tags">
+        <div v-if="detail.tags.length || detail.contractStart || detail.lastActiveAt" class="ai-detail-tags">
           <span v-for="tag in detail.tags" :key="tag" class="ai-chip">{{ tag }}</span>
-          <span class="ai-chip">合约 {{ detail.contractStart }} ~ {{ detail.contractEnd }}</span>
-          <span class="ai-chip">最近活跃 {{ formatRelative(detail.lastActiveAt) }}</span>
+          <span v-if="detail.contractStart" class="ai-chip">合约 {{ detail.contractStart }} ~ {{ detail.contractEnd }}</span>
+          <span v-if="detail.lastActiveAt" class="ai-chip">最近活跃 {{ formatRelative(detail.lastActiveAt) }}</span>
         </div>
+
+        <section v-if="detail.orderCountRecent !== null" class="ai-detail-block">
+          <h3>订单与回款特征</h3>
+          <div class="ai-risk-vitals">
+            <div><span>近 3 月订单</span><b>{{ metricOr(detail.orderCountRecent) }}</b></div>
+            <div><span>前 3 月订单</span><b>{{ metricOr(detail.orderCountPrevious) }}</b></div>
+            <div><span>近 3 月金额</span><b>{{ detail.amountRecent === null ? '—' : `${formatNumber(detail.amountRecent, 0)} 元` }}</b></div>
+            <div><span>前 3 月金额</span><b>{{ detail.amountPrevious === null ? '—' : `${formatNumber(detail.amountPrevious, 0)} 元` }}</b></div>
+            <div><span>投诉次数</span><b>{{ metricOr(detail.complaintCount) }}</b></div>
+            <div><span>最近成交期</span><b>{{ detail.lastOrderPeriod || '—' }}</b></div>
+          </div>
+        </section>
 
         <section class="ai-detail-block">
           <h3>风险归因</h3>
@@ -392,14 +413,14 @@ watch(() => props.refreshToken, refresh)
           </table>
         </section>
 
-        <section class="ai-detail-block">
+        <section v-if="detail.suggestions.length" class="ai-detail-block">
           <h3>建议动作</h3>
           <ol class="ai-suggestion-list">
             <li v-for="(item, index) in detail.suggestions" :key="index">{{ item }}</li>
           </ol>
         </section>
 
-        <section class="ai-detail-block">
+        <section v-if="detail.contacts.length" class="ai-detail-block">
           <h3>关键联系人</h3>
           <div class="ai-contact-list">
             <div v-for="contact in detail.contacts" :key="contact.name" class="ai-contact">
@@ -420,13 +441,13 @@ watch(() => props.refreshToken, refresh)
               type="button"
               data-test="risk-followup"
               :disabled="!canFollowUp"
-              :title="canFollowUp ? '记录本次跟进动作' : followUpState.reason"
+              :title="canFollowUp ? '记录本次跟进动作' : followUpBlockedReason"
               @click="startFollowUp"
             >
               记录跟进
             </button>
           </div>
-          <p v-if="!canFollowUp" class="ai-warn-text">{{ followUpState.reason }}</p>
+          <p v-if="!canFollowUp" class="ai-warn-text">{{ followUpBlockedReason }}</p>
 
           <form v-if="followUpOpen" class="ai-followup-form" @submit.prevent="submitFollowUp">
             <div class="ai-followup-grid">

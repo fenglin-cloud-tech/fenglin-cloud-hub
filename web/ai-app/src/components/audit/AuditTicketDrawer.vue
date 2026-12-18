@@ -21,7 +21,8 @@ const localError = ref('')
 const levelMeta = computed(() => RISK_LEVEL_MAP[props.ticket?.level] || RISK_LEVEL_MAP.LOW)
 const scoreTone = computed(() => riskTone(props.ticket?.riskScore))
 const suggestion = computed(() => props.ticket?.suggestion || {})
-const suggestionMeta = computed(() => AUDIT_ACTION_MAP[suggestion.value.action] || AUDIT_ACTION_MAP.APPROVE)
+const suggestionMeta = computed(() =>
+  AUDIT_ACTION_MAP[suggestion.value.action] || { label: '待人工复核', tone: 'warn' })
 const pending = computed(() => props.ticket?.status === 'PENDING')
 
 function actionStateOf(action) {
@@ -57,7 +58,7 @@ function submit(action) {
     <header class="ai-drawer-head">
       <div>
         <span class="ai-drawer-kicker">AUDIT REVIEW</span>
-        <h2>{{ ticket?.id || '单据详情' }}</h2>
+        <h2>{{ ticket?.no || ticket?.id || '单据详情' }}</h2>
         <p v-if="ticket" class="ai-muted">
           {{ ticket.type }} · {{ ticket.applicant }} · {{ ticket.department }}
         </p>
@@ -85,8 +86,8 @@ function submit(action) {
           <div><span>供应商 / 收款方</span><b>{{ ticket.vendor }}</b></div>
           <div><span>提交时间</span><b>{{ formatDateTime(ticket.submittedAt) }}</b></div>
           <div><span>当前状态</span><b>{{ AUDIT_STATUS_LABELS[ticket.status] || ticket.status }}</b></div>
-          <div><span>命中规则</span><b>{{ ticket.hitCount }} 条</b></div>
-          <div><span>附件</span><b>{{ ticket.attachments.length }} 份</b></div>
+          <div><span>命中规则</span><b>{{ ticket.hitCount === null ? '—' : `${ticket.hitCount} 条` }}</b></div>
+          <div><span>附件</span><b>{{ ticket.attachmentCount ?? ticket.attachments.length }} 份</b></div>
         </div>
       </div>
 
@@ -94,7 +95,7 @@ function submit(action) {
         <div class="ai-suggestion-head">
           <span class="ai-kicker">AI 建议动作</span>
           <strong>{{ suggestionMeta.label }}</strong>
-          <span class="ai-chip">置信度 {{ Math.round((suggestion.confidence || 0) * 100) }}%</span>
+          <span v-if="suggestion.confidence !== null && suggestion.confidence !== undefined" class="ai-chip">置信度 {{ Math.round((suggestion.confidence || 0) * 100) }}%</span>
         </div>
         <p>{{ suggestion.reason }}</p>
       </section>
@@ -106,7 +107,7 @@ function submit(action) {
         </div>
         <table class="ai-table ai-rule-table">
           <thead>
-            <tr><th>规则</th><th>权重</th><th>结果</th><th>证据</th></tr>
+            <tr><th>规则</th><th>权重 / 级别</th><th>结果</th><th>证据</th></tr>
           </thead>
           <tbody>
             <tr v-for="rule in ticket.rules" :key="rule.code" :class="{ 'is-hit': rule.hit }">
@@ -114,7 +115,7 @@ function submit(action) {
                 <div class="ai-cell-main">{{ rule.name }}</div>
                 <div class="ai-cell-sub"><code>{{ rule.code }}</code> · {{ rule.description }}</div>
               </td>
-              <td class="ai-num">{{ rule.weight }}</td>
+              <td class="ai-num">{{ rule.weight ?? rule.level ?? '—' }}</td>
               <td>
                 <span class="ai-tag" :class="rule.hit ? 'tone-danger' : 'is-soft'">
                   {{ rule.hit ? '命中' : '未命中' }}
@@ -126,7 +127,7 @@ function submit(action) {
         </table>
       </section>
 
-      <section class="ai-detail-block">
+      <section v-if="ticket.attachments.length" class="ai-detail-block">
         <h3>附件与凭证</h3>
         <div class="ai-attachment-list">
           <span v-for="file in ticket.attachments" :key="file.name" class="ai-attachment">
@@ -136,8 +137,11 @@ function submit(action) {
           </span>
         </div>
       </section>
+      <p v-else class="ai-muted">
+        附件 {{ ticket.attachmentCount ?? 0 }} 份：接口契约仅提供附件数量，原件请在单据源系统查阅。
+      </p>
 
-      <section class="ai-detail-block">
+      <section v-if="ticket.history.length" class="ai-detail-block">
         <h3>处理轨迹</h3>
         <ol class="ai-timeline">
           <li v-for="(item, index) in ticket.history" :key="`${item.at}-${index}`">

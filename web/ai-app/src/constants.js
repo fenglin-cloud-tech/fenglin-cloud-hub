@@ -230,5 +230,13 @@ export const ANSWER_SOURCE_TYPES = {
   TABLE: '数据表',
   CALIBER: '口径',
   REPORT: '报表',
-  MODEL: '模型'
+  MODEL: '模型',
+  // 契约 AnswerSource.type 枚举
+  OBSERVATION_SERIES: '数据序列',
+  FORECAST_RUN: '预测批次',
+  CHURN_SCORE: '流失评分',
+  ANOMALY_POINT: '异常点',
+  REVIEW_RULE_SET: '审单规则',
+  REVIEW_CASE: '审单批次',
+  AI_RISK_MODEL: '风险模型'
 }

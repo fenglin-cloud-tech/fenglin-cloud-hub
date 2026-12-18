@@ -214,7 +214,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
               <div>
                 <span class="ai-kicker">{{ detail.metric }} · {{ detail.entity }}</span>
                 <h2>{{ detail.title }}</h2>
-                <p class="ai-muted">{{ detail.window }} · 归属 {{ detail.owner }}</p>
+                <p class="ai-muted">{{ detail.window }}<template v-if="detail.owner"> · 归属 {{ detail.owner }}</template></p>
               </div>
               <div class="ai-anomaly-badges">
                 <span class="ai-tag" :class="`tone-${levelMeta(detail.level).tone}`">{{ levelMeta(detail.level).label }}</span>
@@ -245,14 +245,32 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
               </div>
             </div>
 
-            <AnomalyChart :points="detail.points" :height="280" />
+            <AnomalyChart v-if="detail.points.length > 1" :points="detail.points" :height="280" />
+            <div v-else class="ai-anomaly-summary">
+              <div>
+                <span>实际值</span>
+                <strong>{{ detail.actual === null ? '—' : formatNumber(detail.actual, 2) }}</strong>
+              </div>
+              <div>
+                <span>滚动窗口期望</span>
+                <strong>{{ detail.expected === null ? '—' : formatNumber(detail.expected, 2) }}</strong>
+              </div>
+              <div>
+                <span>Z 分数</span>
+                <strong>{{ detail.zscore === null ? '—' : detail.zscore }}</strong>
+              </div>
+              <div>
+                <span>检测方法</span>
+                <strong>{{ detail.method }}</strong>
+              </div>
+            </div>
 
             <div class="ai-anomaly-notes">
               <section>
                 <h3>归因分析</h3>
                 <p>{{ detail.cause }}</p>
               </section>
-              <section>
+              <section v-if="detail.suggestion">
                 <h3>建议动作</h3>
                 <p>{{ detail.suggestion }}</p>
               </section>
@@ -271,7 +289,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
               </div>
             </section>
 
-            <table class="ai-table ai-anomaly-table">
+            <table v-if="detail.points.length" class="ai-table ai-anomaly-table">
               <thead>
                 <tr><th>周期</th><th>实际</th><th>预期基线</th><th>正常区间</th><th>偏离</th></tr>
               </thead>

@@ -225,23 +225,24 @@ onMounted(load)
       <section class="ai-kpi-strip">
         <article class="ai-kpi ai-panel">
           <span class="ai-kpi-label">下期预测 · {{ summary.nextPeriod }}</span>
-          <strong class="ai-kpi-value">{{ formatNumber(summary.forecastValue, 1) }}<em>万元</em></strong>
-          <span class="ai-kpi-note">区间 {{ formatNumber(summary.lower, 1) }}–{{ formatNumber(summary.upper, 1) }} 万</span>
+          <strong class="ai-kpi-value">{{ formatNumber(summary.forecastValue, 1) }}<em>{{ data.metric.unit }}</em></strong>
+          <span class="ai-kpi-note">区间 {{ formatNumber(summary.lower, 1) }}–{{ formatNumber(summary.upper, 1) }} {{ data.metric.unit }}</span>
         </article>
         <article class="ai-kpi ai-panel">
           <span class="ai-kpi-label">同比</span>
-          <strong class="ai-kpi-value" :class="summary.yoy >= 0 ? 'is-up' : 'is-down'">{{ summary.yoy }}<em>%</em></strong>
+          <strong v-if="summary.yoy !== null" class="ai-kpi-value" :class="summary.yoy >= 0 ? 'is-up' : 'is-down'">{{ summary.yoy }}<em>%</em></strong>
+          <strong v-else class="ai-kpi-value">—</strong>
           <span class="ai-kpi-note">相对去年同月实际值</span>
         </article>
         <article class="ai-kpi ai-panel">
           <span class="ai-kpi-label">未来 3 期累计</span>
-          <strong class="ai-kpi-value">{{ formatNumber(summary.cumulative3, 1) }}<em>万元</em></strong>
-          <span class="ai-kpi-note">按 {{ summary.confidence }}% 置信区间评估</span>
+          <strong class="ai-kpi-value">{{ formatNumber(summary.cumulative3, 1) }}<em>{{ data.metric.unit }}</em></strong>
+          <span class="ai-kpi-note">按 {{ summary.confidence === null ? '—' : `${summary.confidence}%` }} 置信区间评估</span>
         </article>
         <article class="ai-kpi ai-panel">
           <span class="ai-kpi-label">模型回测准确率</span>
-          <strong class="ai-kpi-value">{{ summary.accuracy }}<em>%</em></strong>
-          <span class="ai-kpi-note">{{ selectedModel?.family }} · MAPE {{ backtest.mape }}%</span>
+          <strong class="ai-kpi-value">{{ summary.accuracy === null ? '—' : summary.accuracy }}<em v-if="summary.accuracy !== null">%</em></strong>
+          <span class="ai-kpi-note">{{ selectedModel?.family }} · MAPE {{ backtest.mape === null ? '—' : `${backtest.mape}%` }}</span>
         </article>
       </section>
 
@@ -281,10 +282,10 @@ onMounted(load)
                   <strong>{{ model.name }}</strong>
                   <em>{{ model.family }}</em>
                 </span>
-                <span class="ai-model-bar"><i :style="{ width: `${model.accuracy}%` }"></i></span>
+                <span class="ai-model-bar"><i :style="{ width: `${model.accuracy || 0}%` }"></i></span>
                 <span class="ai-model-meta">
-                  回测准确率 <b>{{ model.accuracy }}%</b>
-                  <span class="ai-muted">MAPE {{ model.mape }}% · RMSE {{ model.rmse }}</span>
+                  回测准确率 <b>{{ model.accuracy === null ? '—' : `${model.accuracy}%` }}</b>
+                  <span class="ai-muted">MAPE {{ model.mape === null ? '—' : `${model.mape}%` }} · RMSE {{ model.rmse === null ? '—' : model.rmse }}</span>
                 </span>
               </button>
             </div>
@@ -299,9 +300,9 @@ onMounted(load)
               </div>
             </header>
             <div class="ai-stat-row">
-              <div><span>MAPE</span><strong>{{ backtest.mape }}%</strong></div>
-              <div><span>RMSE</span><strong>{{ backtest.rmse }}</strong></div>
-              <div><span>区间覆盖</span><strong>{{ backtest.coverage }}%</strong></div>
+              <div><span>MAPE</span><strong>{{ backtest.mape === null ? '—' : `${backtest.mape}%` }}</strong></div>
+              <div><span>RMSE</span><strong>{{ backtest.rmse === null ? '—' : backtest.rmse }}</strong></div>
+              <div><span>区间覆盖</span><strong>{{ backtest.coverage === null ? '—' : `${backtest.coverage}%` }}</strong></div>
             </div>
             <table class="ai-table ai-backtest-table">
               <thead>
@@ -326,7 +327,7 @@ onMounted(load)
         <header class="ai-panel-head">
           <div>
             <h2>预测明细</h2>
-            <p class="ai-muted">实际、模型拟合、预测值与置信区间；金额单位万元</p>
+            <p class="ai-muted">实际、模型拟合、预测值与置信区间；金额单位{{ data.metric.unit }}</p>
           </div>
           <span class="ai-chip">{{ series.length }} 期</span>
         </header>
@@ -364,7 +365,7 @@ onMounted(load)
 
       <p class="ai-footnote">
         口径：销售收入按签收或验收确认，含税金额折算为不含税；经营现金流剔除票据贴现与内部往来。
-        预测由 Fusion 集成模型生成，置信区间基于残差分布估计，仅供经营决策参考。
+        预测由「{{ selectedModel?.family || '时序模型' }}」算法生成，置信区间基于残差分布估计，仅供经营决策参考。
       </p>
     </template>
   </div>

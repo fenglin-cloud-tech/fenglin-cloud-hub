@@ -1,33 +1,63 @@
-// 真实接口适配层：/api/ai/** 契约由后端产出，所有字段映射集中在此文件，
-// 页面组件只消费统一的视图模型。契约未定稿前兼容常见别名（snake_case / 简写）。
-//
-// 适配点：
-// - 预测序列可能为 series 或 points，置信区间字段兼容 lower/upper、confidenceLower/confidenceUpper
-// - 风险客户可能返回 items + levels/board + drivers/featureContributions，字段兼容 snake_case
-// - 审单规则兼容 ruleCode/ruleName/hit/matched，复核结果兼容 ticket/review 包装
-// - 问答引用兼容 citations/sources，回答兼容 message/answer 包装
+// 真实接口适配层：契约事实源为 ecosystem/contracts/openapi/ai.yaml（FL-DAI-04）。
+// api.js 按契约聚合请求，本文件只做「契约字段 → 页面视图模型」的映射，
+// 后端业务语义不得在此改写；契约未提供的字段统一置为 null / 空数组，由视图降级展示。
 
-function listOf(payload) {
-  if (Array.isArray(payload)) {
-    return payload
-  }
-  if (!payload || typeof payload !== 'object') {
-    return []
-  }
-  return payload.items || payload.content || payload.records || payload.list || []
+const ALGORITHM_LABELS = {
+  MOVING_AVERAGE: '移动平均',
+  EXPONENTIAL_SMOOTHING: '指数平滑',
+  LINEAR_REGRESSION: '线性回归'
 }
 
-function pick(source, keys, fallback = undefined) {
-  if (!source || typeof source !== 'object') {
-    return fallback
-  }
-  for (const key of keys) {
-    const value = source[key]
-    if (value !== undefined && value !== null && value !== '') {
-      return value
-    }
-  }
-  return fallback
+const TARGET_LABELS = {
+  SALES: '销售收入',
+  CASHFLOW: '经营现金流'
+}
+
+const SUBJECT_LABELS = {
+  CUSTOMER: '客户',
+  MATERIAL: '物料',
+  REGION: '区域',
+  WAREHOUSE: '仓库',
+  TOTAL: '总账'
+}
+
+const SERIES_LABELS = {
+  REVENUE: '营业收入',
+  COST: '成本',
+  INVENTORY: '库存',
+  COLLECTION: '回款'
+}
+
+const DOC_TYPE_LABELS = {
+  EXPENSE: '报销单',
+  INVOICE: '发票',
+  CONTRACT: '合同'
+}
+
+const SEVERITY_LEVEL = {
+  HIGH: 'P1',
+  MEDIUM: 'P2',
+  LOW: 'P3'
+}
+
+// 预警状态 → 页面状态：契约 OPEN/ACKNOWLEDGED/CLOSED
+const ALERT_STATUS = {
+  OPEN: 'OPEN',
+  ACKNOWLEDGED: 'FOLLOWING',
+  CLOSED: 'RESOLVED'
+}
+
+// 异常事件只区分待确认 / 已确认 / 已忽略
+const ANOMALY_STATUS = {
+  OPEN: 'OPEN',
+  ACKNOWLEDGED: 'CONFIRMED',
+  CLOSED: 'IGNORED'
+}
+
+const AUDIT_ACTION_LABELS = {
+  APPROVE: '通过',
+  RETURN: '退回',
+  ESCALATE: '转人工'
 }
 
 function text(value, fallback = '') {
@@ -39,239 +69,275 @@ function numberOr(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
-function boolOr(value, fallback = false) {
-  if (value === null || value === undefined) {
-    return fallback
+function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') {
+    return null
   }
-  return value === true || value === 'true' || value === 1
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function round(value, digits = 2) {
+  const factor = Math.pow(10, digits)
+  return Math.round(numberOr(value) * factor) / factor
 }
 
 function normalizeLevel(value) {
   const level = text(value, 'LOW').toUpperCase()
-  if (['HIGH', 'MEDIUM', 'LOW'].includes(level)) {
-    return level
-  }
-  if (['P1', 'CRITICAL', 'SEVERE'].includes(level)) {
-    return 'HIGH'
-  }
-  if (['P3', 'MINOR'].includes(level)) {
-    return 'LOW'
-  }
-  return 'MEDIUM'
+  return ['HIGH', 'MEDIUM', 'LOW'].includes(level) ? level : 'MEDIUM'
 }
 
-function normalizeMetric(metric) {
-  const key = text(pick(metric, ['key', 'metric', 'code'], 'sales'), 'sales')
-  return {
-    key,
-    label: text(pick(metric, ['label', 'name'], key === 'cashflow' ? '经营现金流' : '销售收入')),
-    unit: text(pick(metric, ['unit'], '万元'), '万元'),
-    format: text(pick(metric, ['format'], 'currency'), 'currency')
-  }
-}
-
-function normalizeModels(payload) {
-  return listOf(payload).map(item => ({
-    id: text(pick(item, ['id', 'modelId', 'code'])),
-    name: text(pick(item, ['name', 'modelName'])),
-    family: text(pick(item, ['family', 'algorithm', 'type'], '时序模型')),
-    accuracy: numberOr(pick(item, ['accuracy', 'accuracyRate', 'backtestAccuracy'])),
-    mape: numberOr(pick(item, ['mape', 'MAPE'])),
-    rmse: numberOr(pick(item, ['rmse', 'RMSE'])),
-    coverage: numberOr(pick(item, ['coverage', 'intervalCoverage'])),
-    status: text(pick(item, ['status'], 'READY'), 'READY').toUpperCase(),
-    description: text(pick(item, ['description', 'remark'])),
-    trainedAt: text(pick(item, ['trainedAt', 'trained_at', 'updatedAt']))
-  }))
-}
-
-function normalizeForecastPoint(point = {}) {
-  const actual = pick(point, ['actual', 'actualValue', 'historyValue'])
-  return {
-    period: text(pick(point, ['period', 'month', 'label'])),
-    label: text(pick(point, ['label', 'period', 'month'])).slice(2),
-    actual: actual === undefined || actual === null ? null : numberOr(actual),
-    fitted: numberOr(pick(point, ['fitted', 'fittedValue', 'predicted']), null),
-    forecast: pick(point, ['forecast', 'forecastValue', 'value']) === undefined
-      ? null
-      : numberOr(pick(point, ['forecast', 'forecastValue', 'value'])),
-    lower: pick(point, ['lower', 'confidenceLower', 'lowerBound']) === undefined
-      ? null
-      : numberOr(pick(point, ['lower', 'confidenceLower', 'lowerBound'])),
-    upper: pick(point, ['upper', 'confidenceUpper', 'upperBound']) === undefined
-      ? null
-      : numberOr(pick(point, ['upper', 'confidenceUpper', 'upperBound'])),
-    errorRate: pick(point, ['errorRate', 'error']) === undefined
-      ? null
-      : numberOr(pick(point, ['errorRate', 'error'])),
-    isFuture: boolOr(pick(point, ['isFuture', 'future']), actual === undefined || actual === null)
-  }
-}
-
-function normalizeBacktest(payload, points) {
-  const source = payload.backtest || payload.backtestResult || {}
-  const rows = listOf(source.points || source.items || source.samples)
-  const derived = rows.length
-    ? rows.map(row => ({
-      period: text(pick(row, ['period', 'month'])),
-      actual: numberOr(pick(row, ['actual', 'actualValue'])),
-      fitted: numberOr(pick(row, ['fitted', 'predicted', 'forecast'])),
-      errorRate: numberOr(pick(row, ['errorRate', 'error']))
-    }))
-    : points.filter(point => !point.isFuture).slice(-6).map(point => ({
-      period: point.period,
-      actual: point.actual,
-      fitted: point.fitted,
-      errorRate: point.errorRate
-    }))
-  return {
-    samples: numberOr(pick(source, ['samples', 'sampleCount'], derived.length), derived.length),
-    mape: numberOr(pick(source, ['mape', 'MAPE'])),
-    rmse: numberOr(pick(source, ['rmse', 'RMSE'])),
-    coverage: numberOr(pick(source, ['coverage', 'intervalCoverage'])),
-    points: derived
-  }
-}
-
-function normalizeRun(payload) {
-  if (!payload) {
+function durationMs(from, to) {
+  const start = Date.parse(from || '')
+  const end = Date.parse(to || '')
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) {
     return null
   }
+  return end - start
+}
+
+function latestByCreatedAt(rows) {
+  return [...rows].sort((left, right) =>
+    (Date.parse(right.createdAt || right.completedAt || '') || 0)
+    - (Date.parse(left.createdAt || left.completedAt || '') || 0))[0] || null
+}
+
+// ---------------------------------------------------------------- 智能预测
+
+function toModelView(profile, runs) {
+  const id = text(profile.code || profile.id)
+  const matched = runs.filter(run => run.modelCode === id || run.algorithm === profile.algorithm)
+  const latest = latestByCreatedAt(matched)
   return {
-    id: text(pick(payload, ['id', 'runId'])),
-    metric: text(pick(payload, ['metric', 'metricKey'], 'sales')),
-    dimension: text(pick(payload, ['dimension', 'dimensionValue'], 'ALL')),
-    dimensionLabel: text(pick(payload, ['dimensionLabel', 'dimensionName'])),
-    modelId: text(pick(payload, ['modelId', 'model'])),
-    modelName: text(pick(payload, ['modelName', 'model'])),
-    periods: numberOr(pick(payload, ['periods', 'horizon']), 6),
-    at: text(pick(payload, ['at', 'runAt', 'createdAt'])),
-    by: text(pick(payload, ['by', 'operator', 'createdBy'])),
-    status: text(pick(payload, ['status'], 'SUCCESS'), 'SUCCESS').toUpperCase(),
-    durationMs: numberOr(pick(payload, ['durationMs', 'duration'])),
-    message: text(pick(payload, ['message', 'remark']))
+    id,
+    name: text(profile.name, id || text(profile.algorithm)),
+    family: ALGORITHM_LABELS[profile.algorithm] || text(profile.algorithm, '时序模型'),
+    accuracy: numberOrNull(latest?.accuracyRate),
+    mape: numberOrNull(latest?.mape),
+    rmse: null,
+    coverage: null,
+    status: profile.status === 'INACTIVE' ? 'INACTIVE' : 'READY',
+    description: text(profile.description),
+    trainedAt: text(latest?.completedAt || profile.updatedAt)
   }
 }
 
-export function toForecastOverview(payload = {}) {
-  const points = listOf(payload.series || payload.points).map(normalizeForecastPoint)
-  const summarySource = payload.summary || {}
-  const models = normalizeModels(payload.models)
-  const modelId = text(pick(payload, ['modelId', 'model'], models[0]?.id || 'ensemble'))
-  return {
-    metric: normalizeMetric(payload.metric),
-    dimension: text(pick(payload, ['dimension', 'dimensionValue'], 'ALL')),
-    dimensionLabel: text(pick(payload, ['dimensionLabel', 'dimensionName'], '全集团')),
-    periods: numberOr(pick(payload, ['periods', 'horizon']), 6),
-    modelId,
-    dimensions: listOf(payload.dimensions).map(item => ({
-      value: text(pick(item, ['value', 'key'])),
-      label: text(pick(item, ['label', 'name']))
-    })),
-    periodsOptions: (payload.periodsOptions || [6, 9, 12]).map(Number),
-    models: models.length ? models : [],
-    series: points,
-    backtest: normalizeBacktest(payload, points),
-    summary: {
-      nextPeriod: text(pick(summarySource, ['nextPeriod', 'next'])),
-      forecastValue: numberOr(pick(summarySource, ['forecastValue', 'nextForecast', 'value'])),
-      lower: numberOr(pick(summarySource, ['lower', 'confidenceLower'])),
-      upper: numberOr(pick(summarySource, ['upper', 'confidenceUpper'])),
-      mom: numberOr(pick(summarySource, ['mom', 'monthOverMonth'])),
-      yoy: numberOr(pick(summarySource, ['yoy', 'yearOverYear'])),
-      cumulative3: numberOr(pick(summarySource, ['cumulative3', 'nextThreePeriods'])),
-      confidence: numberOr(pick(summarySource, ['confidence', 'confidenceLevel']), 90),
-      accuracy: numberOr(pick(summarySource, ['accuracy', 'backtestAccuracy']), models.find(item => item.id === modelId)?.accuracy || 0)
-    },
-    run: normalizeRun(payload.run || payload.lastRun),
-    updatedAt: text(pick(payload, ['updatedAt', 'generatedAt']))
+function deriveModels(profiles, runs) {
+  if (profiles.length) {
+    return profiles.map(profile => toModelView(profile, runs))
   }
-}
-
-export function toForecastRunResult(payload = {}) {
-  const overview = payload.overview || payload
-  return {
-    run: normalizeRun(payload.run || payload.lastRun || payload),
-    overview: toForecastOverview(overview)
-  }
-}
-
-function normalizeFeature(item = {}) {
-  return {
-    key: text(pick(item, ['key', 'featureKey', 'code'])),
-    label: text(pick(item, ['label', 'name', 'featureName'])),
-    unit: text(pick(item, ['unit'])),
-    benchmark: text(pick(item, ['benchmark', 'threshold'])),
-    value: numberOr(pick(item, ['value', 'featureValue'])),
-    impact: text(pick(item, ['impact', 'direction']), 'SAFE').toUpperCase() === 'RISK' ? 'RISK' : 'SAFE',
-    contribution: numberOr(pick(item, ['contribution', 'weight', 'importance']))
-  }
-}
-
-function normalizeFollowUp(item = {}) {
-  return {
-    id: text(pick(item, ['id', 'followUpId'])),
-    at: text(pick(item, ['at', 'createdAt', 'followUpAt'])),
-    by: text(pick(item, ['by', 'actor', 'owner'])),
-    channel: text(pick(item, ['channel', 'type'], 'PHONE'), 'PHONE').toUpperCase(),
-    note: text(pick(item, ['note', 'content', 'remark'])),
-    result: text(pick(item, ['result', 'outcome'])),
-    nextAction: text(pick(item, ['nextAction', 'nextFollowUpAt']))
-  }
-}
-
-export function toRiskCustomer(item = {}) {
-  const features = listOf(item.features || item.featureContributions).map(normalizeFeature)
-  const arr = pick(item, ['arr', 'annualRevenue', 'annual_revenue'])
-  return {
-    id: text(pick(item, ['id', 'customerId'])),
-    name: text(pick(item, ['name', 'customerName'])),
-    shortName: text(pick(item, ['shortName'], text(pick(item, ['name', 'customerName'])))),
-    industry: text(pick(item, ['industry'])),
-    region: text(pick(item, ['region', 'area'])),
-    owner: text(pick(item, ['owner', 'ownerName', 'csm'])),
-    level: normalizeLevel(pick(item, ['level', 'riskLevel'])),
-    churnScore: numberOr(pick(item, ['churnScore', 'churn_score', 'riskScore', 'score'])),
-    healthScore: numberOr(pick(item, ['healthScore', 'health_score', 'health'])),
-    arr: numberOr(arr),
-    contractStart: text(pick(item, ['contractStart', 'contract_start', 'contractStartDate'])),
-    contractEnd: text(pick(item, ['contractEnd', 'contract_end', 'contractEndDate'])),
-    renewalDays: numberOr(pick(item, ['renewalDays', 'daysToRenewal'])),
-    seats: numberOr(pick(item, ['seats', 'seatCount'])),
-    activeUsers: numberOr(pick(item, ['activeUsers', 'active_users', 'activeUsersPercent'])),
-    lastActiveAt: text(pick(item, ['lastActiveAt', 'last_active_at', 'lastActiveTime'])),
-    openTickets: numberOr(pick(item, ['openTickets', 'open_tickets', 'openTicketCount'])),
-    nps: numberOr(pick(item, ['nps'])),
-    status: text(pick(item, ['status'], 'OPEN'), 'OPEN').toUpperCase(),
-    tags: Array.isArray(item.tags) ? item.tags : [],
-    features,
-    reasons: (Array.isArray(item.reasons) ? item.reasons : []).map(reason =>
-      (typeof reason === 'string' ? reason : text(pick(reason, ['text', 'reason'])))),
-    suggestions: (Array.isArray(item.suggestions) ? item.suggestions : []).map(suggestion =>
-      (typeof suggestion === 'string' ? suggestion : text(pick(suggestion, ['text', 'action'])))),
-    contacts: (Array.isArray(item.contacts) ? item.contacts : []).map(contact => ({
-      name: text(pick(contact, ['name'])),
-      title: text(pick(contact, ['title', 'position'])),
-      phone: text(pick(contact, ['phone', 'mobile']))
-    })),
-    followUps: listOf(item.followUps).map(normalizeFollowUp),
-    updatedAt: text(pick(item, ['updatedAt', 'updated_at']))
-  }
-}
-
-function normalizeBoard(payload, customers) {
-  const rows = listOf(payload.board || payload.levels)
-  if (rows.length) {
-    return rows.map(item => ({
-      level: normalizeLevel(pick(item, ['level'])),
-      label: text(pick(item, ['label', 'name'])),
-      tone: text(pick(item, ['tone'])),
-      count: numberOr(pick(item, ['count', 'customerCount'])),
-      share: numberOr(pick(item, ['share', 'ratio'])),
-      arr: numberOr(pick(item, ['arr', 'annualRevenue'])),
-      avgScore: numberOr(pick(item, ['avgScore', 'averageScore']))
+  const seen = new Set()
+  return runs
+    .filter(run => {
+      const key = text(run.modelCode || run.algorithm)
+      if (!key || seen.has(key)) {
+        return false
+      }
+      seen.add(key)
+      return true
+    })
+    .map(run => ({
+      id: text(run.modelCode || run.algorithm),
+      name: text(run.modelCode || ALGORITHM_LABELS[run.algorithm], run.algorithm),
+      family: ALGORITHM_LABELS[run.algorithm] || text(run.algorithm),
+      accuracy: numberOrNull(run.accuracyRate),
+      mape: numberOrNull(run.mape),
+      rmse: null,
+      coverage: null,
+      status: 'READY',
+      description: '',
+      trainedAt: text(run.completedAt)
     }))
+}
+
+function deriveDimensions(runs) {
+  const seen = new Set()
+  const options = [{ value: 'ALL', label: '默认预测对象' }]
+  runs.forEach(run => {
+    const value = `${run.subjectType}:${run.subjectId}`
+    if (!run.subjectId || seen.has(value)) {
+      return
+    }
+    seen.add(value)
+    options.push({
+      value,
+      label: `${text(run.subjectName, run.subjectId)}（${SUBJECT_LABELS[run.subjectType] || run.subjectType}）`
+    })
+  })
+  return options
+}
+
+function toForecastRunView(run, models) {
+  if (!run) {
+    return null
   }
+  const model = models.find(item => item.id === run.modelCode)
+  return {
+    id: text(run.id),
+    metric: run.targetType === 'CASHFLOW' ? 'cashflow' : 'sales',
+    dimension: `${run.subjectType}:${run.subjectId}`,
+    dimensionLabel: text(run.subjectName, run.subjectId),
+    modelId: text(run.modelCode),
+    modelName: model?.name || text(run.modelCode, run.algorithm),
+    periods: numberOr(run.horizon, 3),
+    at: text(run.completedAt || run.createdAt),
+    by: text(run.operatorName || run.operatorId, '—'),
+    status: run.status === 'FAILED' ? 'FAILED' : 'SUCCESS',
+    durationMs: durationMs(run.createdAt, run.completedAt),
+    message: `${text(run.runNo)} · ${ALGORITHM_LABELS[run.algorithm] || run.algorithm}`
+      + ` · 回测 MAPE ${run.mape === null || run.mape === undefined ? '—' : run.mape}%`
+  }
+}
+
+/**
+ * 预测总览：模型配置 + 历史批次 + 批次详情（预测点 / 回测样本）+ 准确率。
+ * 契约中预测点只含未来期，历史实际值来自 backtest 样本。
+ */
+export function toForecastOverview({ models: profiles = [], runs = [], detail = null,
+  accuracy = null, query = {} } = {}) {
+  const models = deriveModels(profiles, runs)
+  const run = detail?.run || null
+  const historyPoints = (detail?.backtest || []).map(item => ({
+    period: text(item.period),
+    label: text(item.period).slice(2),
+    actual: numberOrNull(item.actual),
+    fitted: numberOrNull(item.predicted),
+    forecast: null,
+    lower: null,
+    upper: null,
+    errorRate: numberOrNull(item.errorRate),
+    isFuture: false
+  }))
+  const futurePoints = (detail?.points || []).map(item => ({
+    period: text(item.period),
+    label: text(item.period).slice(2),
+    actual: numberOrNull(item.actualValue),
+    fitted: null,
+    forecast: numberOrNull(item.forecastValue),
+    lower: numberOrNull(item.lowerBound),
+    upper: numberOrNull(item.upperBound),
+    errorRate: null,
+    isFuture: true
+  }))
+  const series = [...historyPoints, ...futurePoints]
+  const first = futurePoints[0] || null
+  const second = futurePoints[1] || null
+  return {
+    metric: {
+      key: query.metric === 'cashflow' || run?.targetType === 'CASHFLOW' ? 'cashflow' : 'sales',
+      label: TARGET_LABELS[run?.targetType || (query.metric === 'cashflow' ? 'CASHFLOW' : 'SALES')],
+      unit: '元',
+      format: 'currency'
+    },
+    dimension: run ? `${run.subjectType}:${run.subjectId}` : text(query.dimension, 'ALL'),
+    dimensionLabel: text(run?.subjectName, run?.subjectId, '全集团'),
+    periods: numberOr(run?.horizon, numberOr(query.periods, 3)),
+    modelId: text(run?.modelCode, query.modelId || models[0]?.id || ''),
+    dimensions: deriveDimensions(runs),
+    periodsOptions: [3, 6, 9, 12].filter(item => item <= 12),
+    models,
+    series,
+    backtest: {
+      samples: (detail?.backtest || []).length,
+      mape: numberOrNull(run?.mape),
+      rmse: null,
+      coverage: null,
+      points: historyPoints.map(item => ({
+        period: item.period,
+        actual: item.actual,
+        fitted: item.fitted,
+        errorRate: item.errorRate
+      }))
+    },
+    summary: {
+      nextPeriod: text(first?.period),
+      forecastValue: numberOrNull(first?.forecast),
+      lower: numberOrNull(first?.lower),
+      upper: numberOrNull(first?.upper),
+      yoy: null,
+      cumulative3: round(futurePoints.slice(0, 3).reduce((sum, item) => sum + numberOr(item.forecast), 0)),
+      confidence: run?.confidenceLevel === null || run?.confidenceLevel === undefined
+        ? null
+        : Math.round(numberOr(run.confidenceLevel) * 100),
+      accuracy: accuracy ? numberOrNull(accuracy.accuracyRate) : numberOrNull(run?.accuracyRate),
+      biasRate: accuracy ? numberOrNull(accuracy.biasRate) : numberOrNull(run?.biasRate),
+      secondPeriod: text(second?.period)
+    },
+    run: toForecastRunView(run, models),
+    updatedAt: text(run?.completedAt || run?.createdAt)
+  }
+}
+
+export function toForecastRunResult({ overview } = {}) {
+  return {
+    run: overview?.run || null,
+    overview
+  }
+}
+
+// ---------------------------------------------------------------- 风险预警
+
+function toChurnFeature(item = {}) {
+  const contribution = numberOr(item.contribution)
+  return {
+    key: text(item.code),
+    label: text(item.label, item.code),
+    unit: '',
+    benchmark: `权重 ${round(numberOr(item.weight) * 100, 0)}%`,
+    value: numberOrNull(item.dimensionScore),
+    impact: numberOr(item.dimensionScore) >= 40 ? 'RISK' : 'SAFE',
+    contribution: round(contribution, 2),
+    note: text(item.value)
+  }
+}
+
+function churnReasons(features) {
+  return features
+    .filter(item => item.value !== null && item.value >= 40)
+    .map(item => `${item.label}：${item.note || '—'}（维度风险分 ${round(item.value, 1)}）`)
+}
+
+export function toRiskCustomer(item = {}, alert = null) {
+  const features = (item.features || []).map(toChurnFeature)
+  return {
+    id: text(item.customerId),
+    name: text(item.customerName),
+    shortName: text(item.customerName),
+    industry: '',
+    region: text(item.region),
+    owner: '',
+    level: normalizeLevel(item.level),
+    churnScore: round(item.score, 2),
+    healthScore: null,
+    arr: null,
+    contractStart: '',
+    contractEnd: '',
+    renewalDays: null,
+    seats: null,
+    activeUsers: null,
+    lastActiveAt: '',
+    openTickets: numberOrNull(item.ticketCount),
+    nps: null,
+    status: ALERT_STATUS[alert?.status] || 'OPEN',
+    tags: [],
+    features,
+    reasons: churnReasons(features),
+    suggestions: [],
+    contacts: [],
+    followUps: [],
+    orderCountRecent: numberOrNull(item.orderCountRecent),
+    orderCountPrevious: numberOrNull(item.orderCountPrevious),
+    amountRecent: numberOrNull(item.amountRecent),
+    amountPrevious: numberOrNull(item.amountPrevious),
+    complaintCount: numberOrNull(item.complaintCount),
+    ticketCount: numberOrNull(item.ticketCount),
+    lastOrderPeriod: text(item.lastOrderPeriod),
+    modelCode: text(item.modelCode),
+    updatedAt: text(item.evaluatedAt)
+  }
+}
+
+function buildBoard(customers) {
   const total = customers.length || 1
   return ['HIGH', 'MEDIUM', 'LOW'].map(level => {
     const focus = customers.filter(item => item.level === level)
@@ -281,301 +347,361 @@ function normalizeBoard(payload, customers) {
       tone: level === 'HIGH' ? 'danger' : level === 'MEDIUM' ? 'warn' : 'ok',
       count: focus.length,
       share: Math.round(focus.length / total * 1000) / 10,
-      arr: Math.round(focus.reduce((sum, item) => sum + item.arr, 0) * 10) / 10,
-      avgScore: focus.length ? Math.round(focus.reduce((sum, item) => sum + item.churnScore, 0) / focus.length) : 0
+      arr: null,
+      avgScore: focus.length
+        ? round(focus.reduce((sum, item) => sum + item.churnScore, 0) / focus.length, 1)
+        : 0
     }
   })
 }
 
-export function toRiskOverview(payload = {}) {
-  const customers = listOf(payload.items || payload.customers).map(toRiskCustomer)
-  return {
-    items: customers,
-    total: numberOr(pick(payload, ['total', 'totalCount']), customers.length),
-    board: normalizeBoard(payload, customers),
-    drivers: listOf(payload.drivers || payload.featureContributions).map(item => ({
-      key: text(pick(item, ['key', 'featureKey', 'code'])),
-      label: text(pick(item, ['label', 'name'])),
-      contribution: numberOr(pick(item, ['contribution', 'weight'])),
-      benchmark: text(pick(item, ['benchmark', 'threshold'])),
-      impact: text(pick(item, ['impact', 'direction']), 'SAFE').toUpperCase() === 'RISK' ? 'RISK' : 'SAFE',
-      riskCount: numberOr(pick(item, ['riskCount', 'count']))
-    })),
-    owners: (payload.owners || []).map(item => text(item)),
-    updatedAt: text(pick(payload, ['updatedAt', 'generatedAt']))
-  }
-}
-
-export function toRiskCustomerDetail(payload = {}) {
-  return toRiskCustomer(payload)
-}
-
-export function toFollowUpResult(payload = {}) {
-  return {
-    followUp: normalizeFollowUp(payload.followUp || payload),
-    customer: payload.customer ? toRiskCustomer(payload.customer) : null
-  }
-}
-
-export function toAnomaly(item = {}) {
-  const points = listOf(item.points || item.series).map(point => ({
-    period: text(pick(point, ['period', 'label', 'week'])),
-    actual: numberOr(pick(point, ['actual', 'actualValue'])),
-    expected: numberOr(pick(point, ['expected', 'baseline', 'expectedValue'])),
-    lower: numberOr(pick(point, ['lower', 'confidenceLower'])),
-    upper: numberOr(pick(point, ['upper', 'confidenceUpper']))
-  }))
-  return {
-    id: text(pick(item, ['id', 'anomalyId'])),
-    title: text(pick(item, ['title', 'name'])),
-    metric: text(pick(item, ['metric', 'metricName'])),
-    entity: text(pick(item, ['entity', 'dimension', 'objectName'])),
-    level: text(pick(item, ['level', 'severity'], 'P3'), 'P3').toUpperCase(),
-    status: text(pick(item, ['status'], 'OPEN'), 'OPEN').toUpperCase(),
-    deviation: numberOr(pick(item, ['deviation', 'deviationRate'])),
-    direction: text(pick(item, ['direction'], 'DOWN'), 'DOWN').toUpperCase(),
-    window: text(pick(item, ['window', 'periodRange'])),
-    detectedAt: text(pick(item, ['detectedAt', 'detected_at', 'createdAt'])),
-    owner: text(pick(item, ['owner', 'ownerName'])),
-    impact: text(pick(item, ['impact'])),
-    cause: text(pick(item, ['cause', 'causeSummary', 'reason'])),
-    suggestion: text(pick(item, ['suggestion', 'advice'])),
-    points,
-    relatedCustomers: listOf(item.relatedCustomers).map(customer => ({
-      id: text(pick(customer, ['id', 'customerId'])),
-      name: text(pick(customer, ['name', 'customerName'])),
-      level: normalizeLevel(pick(customer, ['level'])),
-      churnScore: numberOr(pick(customer, ['churnScore', 'riskScore']))
-    }))
-  }
-}
-
-export function toAnomalyList(payload = {}) {
-  const items = listOf(payload.items || payload.anomalies).map(toAnomaly)
-  const summarySource = payload.summary || {}
-  return {
-    items,
-    total: numberOr(pick(payload, ['total']), items.length),
-    summary: {
-      open: numberOr(pick(summarySource, ['open', 'openCount'])),
-      p1: numberOr(pick(summarySource, ['p1', 'p1Count'])),
-      confirmed: numberOr(pick(summarySource, ['confirmed', 'confirmedCount'])),
-      total: numberOr(pick(summarySource, ['total']), items.length)
-    },
-    updatedAt: text(pick(payload, ['updatedAt']))
-  }
-}
-
-export function toAnomalyDetail(payload = {}) {
-  return toAnomaly(payload)
-}
-
-function normalizeRule(item = {}) {
-  return {
-    code: text(pick(item, ['code', 'ruleCode'])),
-    name: text(pick(item, ['name', 'ruleName'])),
-    weight: numberOr(pick(item, ['weight', 'score'])),
-    description: text(pick(item, ['description', 'ruleDescription'])),
-    hit: boolOr(pick(item, ['hit', 'matched', 'isHit'])),
-    evidence: text(pick(item, ['evidence', 'detail', 'reason'])),
-    contribution: numberOr(pick(item, ['contribution', 'score']))
-  }
-}
-
-function normalizeHistory(item = {}) {
-  return {
-    at: text(pick(item, ['at', 'createdAt', 'operatedAt'])),
-    actor: text(pick(item, ['actor', 'operator', 'by'])),
-    action: text(pick(item, ['action', 'type'])),
-    label: text(pick(item, ['label', 'actionLabel'])),
-    note: text(pick(item, ['note', 'comment', 'remark']))
-  }
-}
-
-export function toAuditTicket(item = {}) {
-  const suggestion = item.suggestion || item.aiSuggestion || {}
-  return {
-    id: text(pick(item, ['id', 'ticketId', 'no'])),
-    type: text(pick(item, ['type', 'typeName', 'businessType'])),
-    typeCode: text(pick(item, ['typeCode', 'code'])),
-    applicant: text(pick(item, ['applicant', 'applicantName', 'submitter'])),
-    department: text(pick(item, ['department', 'departmentName', 'orgName'])),
-    amount: numberOr(pick(item, ['amount', 'totalAmount'])),
-    currency: text(pick(item, ['currency'], 'CNY'), 'CNY'),
-    vendor: text(pick(item, ['vendor', 'vendorName', 'supplier'])),
-    level: normalizeLevel(pick(item, ['level', 'riskLevel'])),
-    riskScore: numberOr(pick(item, ['riskScore', 'score'])),
-    status: text(pick(item, ['status'], 'PENDING'), 'PENDING').toUpperCase(),
-    submittedAt: text(pick(item, ['submittedAt', 'submitTime', 'createdAt'])),
-    summary: text(pick(item, ['summary', 'title'])),
-    rules: listOf(item.rules || item.hitRules).map(normalizeRule),
-    hitCount: numberOr(pick(item, ['hitCount', 'matchedCount'])),
-    suggestion: {
-      action: text(pick(suggestion, ['action', 'suggestedAction'], 'APPROVE'), 'APPROVE').toUpperCase(),
-      confidence: numberOr(pick(suggestion, ['confidence', 'score'])),
-      reason: text(pick(suggestion, ['reason', 'description']))
-    },
-    attachments: (Array.isArray(item.attachments) ? item.attachments : []).map(attachment => ({
-      name: text(pick(attachment, ['name', 'fileName'])),
-      size: text(pick(attachment, ['size', 'fileSize'])),
-      type: text(pick(attachment, ['type'], 'SUPPORT'), 'SUPPORT').toUpperCase()
-    })),
-    history: listOf(item.history || item.timeline).map(normalizeHistory),
-    reviewedAt: text(pick(item, ['reviewedAt', 'reviewTime'])),
-    reviewer: text(pick(item, ['reviewer', 'reviewerName'])),
-    reviewComment: text(pick(item, ['reviewComment', 'comment']))
-  }
-}
-
-function normalizeTrail(item = {}) {
-  return {
-    id: text(pick(item, ['id', 'trailId'])),
-    ticketId: text(pick(item, ['ticketId', 'businessId'])),
-    actor: text(pick(item, ['actor', 'operator'])),
-    action: text(pick(item, ['action', 'type'])),
-    actionLabel: text(pick(item, ['actionLabel', 'label'])),
-    fromStatus: text(pick(item, ['fromStatus', 'beforeStatus'])),
-    toStatus: text(pick(item, ['toStatus', 'afterStatus'])),
-    comment: text(pick(item, ['comment', 'note', 'remark'])),
-    at: text(pick(item, ['at', 'createdAt', 'operatedAt'])),
-    ip: text(pick(item, ['ip', 'clientIp']))
-  }
-}
-
-function normalizeAuditSummary(payload = {}) {
-  return {
-    pending: numberOr(pick(payload, ['pending', 'pendingCount'])),
-    highRisk: numberOr(pick(payload, ['highRisk', 'highRiskCount'])),
-    reviewedToday: numberOr(pick(payload, ['reviewedToday', 'reviewedCount'])),
-    avgScore: numberOr(pick(payload, ['avgScore', 'averageScore'])),
-    pendingAmount: numberOr(pick(payload, ['pendingAmount'])),
-    highRiskAmount: numberOr(pick(payload, ['highRiskAmount'])),
-    total: numberOr(pick(payload, ['total', 'totalCount']))
-  }
-}
-
-export function toAuditOverview(payload = {}) {
-  const items = listOf(payload.items || payload.tickets).map(toAuditTicket)
-  return {
-    items,
-    total: numberOr(pick(payload, ['total', 'totalCount']), items.length),
-    summary: normalizeAuditSummary(payload.summary || payload),
-    types: (payload.types || [...new Set(items.map(item => item.type))]).map(item =>
-      (typeof item === 'string' ? item : text(pick(item, ['label', 'name'])))),
-    trail: listOf(payload.trail || payload.auditTrail).map(normalizeTrail),
-    updatedAt: text(pick(payload, ['updatedAt']))
-  }
-}
-
-export function toAuditTicketDetail(payload = {}) {
-  const ticket = toAuditTicket(payload)
-  return {
-    ...ticket,
-    trail: listOf(payload.trail || payload.auditTrail).map(normalizeTrail)
-  }
-}
-
-export function toAuditReviewResult(payload = {}) {
-  const ticketSource = payload.ticket || payload.review || payload
-  return {
-    ticket: toAuditTicket(ticketSource),
-    trail: normalizeTrail(payload.trail || payload.auditTrail || {}),
-    summary: payload.summary ? normalizeAuditSummary(payload.summary) : null
-  }
-}
-
-export function toAuditBatchResult(payload = {}) {
-  return {
-    processed: Array.isArray(payload.processed) ? payload.processed : [],
-    skipped: Array.isArray(payload.skipped) ? payload.skipped : [],
-    summary: payload.summary ? normalizeAuditSummary(payload.summary) : null,
-    trail: listOf(payload.trail || payload.auditTrail).map(normalizeTrail)
-  }
-}
-
-function normalizeCitation(item = {}) {
-  return {
-    id: text(pick(item, ['id', 'citationId'])),
-    type: text(pick(item, ['type'], 'METRIC'), 'METRIC').toUpperCase(),
-    name: text(pick(item, ['name', 'title', 'metricName'])),
-    ref: text(pick(item, ['ref', 'code', 'uri'])),
-    detail: text(pick(item, ['detail', 'description', 'caliber'])),
-    period: text(pick(item, ['period', 'timeRange'])),
-    owner: text(pick(item, ['owner', 'ownerName']))
-  }
-}
-
-function normalizeAnswer(item = {}) {
-  return {
-    id: text(pick(item, ['id', 'messageId'])),
-    role: 'assistant',
-    text: text(pick(item, ['text', 'content', 'answer', 'message'])),
-    at: text(pick(item, ['at', 'createdAt'])),
-    points: listOf(item.points || item.metrics).map(point => ({
-      label: text(pick(point, ['label', 'name'])),
-      value: text(pick(point, ['value'])),
-      note: text(pick(point, ['note', 'delta']))
-    })),
-    citations: listOf(item.citations || item.sources).map(normalizeCitation),
-    followUps: (item.followUps || item.suggestions || []).map(followUp =>
-      (typeof followUp === 'string' ? followUp : text(pick(followUp, ['text', 'question'])))),
-    latencyMs: numberOr(pick(item, ['latencyMs', 'latency'])),
-    followUpOf: text(pick(item, ['followUpOf']))
-  }
-}
-
-function normalizeMessage(item = {}) {
-  const role = text(pick(item, ['role'], 'user'), 'user').toLowerCase()
-  if (role === 'assistant') {
-    return normalizeAnswer(item)
-  }
-  return {
-    id: text(pick(item, ['id', 'messageId'])),
-    role: 'user',
-    text: text(pick(item, ['text', 'content', 'question'])),
-    at: text(pick(item, ['at', 'createdAt']))
-  }
-}
-
-export function toAssistantSessions(payload = {}) {
-  const items = listOf(payload.items || payload.sessions).map(item => ({
-    id: text(pick(item, ['id', 'sessionId'])),
-    title: text(pick(item, ['title'])),
-    pinned: boolOr(pick(item, ['pinned'])),
-    messageCount: numberOr(pick(item, ['messageCount', 'count'])),
-    updatedAt: text(pick(item, ['updatedAt', 'lastActiveAt'])),
-    lastQuestion: text(pick(item, ['lastQuestion', 'question']))
-  }))
-  return {
-    items,
-    total: numberOr(pick(payload, ['total']), items.length)
-  }
-}
-
-export function toAssistantSession(payload = {}) {
-  return {
-    id: text(pick(payload, ['id', 'sessionId'])),
-    title: text(pick(payload, ['title'])),
-    pinned: boolOr(pick(payload, ['pinned'])),
-    updatedAt: text(pick(payload, ['updatedAt'])),
-    messages: listOf(payload.messages).map(normalizeMessage)
-  }
-}
-
-export function toAssistantAnswer(payload = {}) {
-  const answer = payload.answer || payload.message || payload
-  return {
-    sessionId: text(pick(payload, ['sessionId'])),
-    session: payload.session
-      ? {
-        id: text(pick(payload.session, ['id', 'sessionId'])),
-        title: text(pick(payload.session, ['title'])),
-        pinned: boolOr(pick(payload.session, ['pinned'])),
-        messageCount: numberOr(pick(payload.session, ['messageCount'])),
-        updatedAt: text(pick(payload.session, ['updatedAt']))
+function buildDrivers(customers) {
+  const order = ['activity', 'frequency', 'decline', 'complaint']
+  const features = customers.flatMap(item => item.features)
+  return order
+    .map(code => {
+      const rows = features.filter(item => item.key === code)
+      if (!rows.length) {
+        return null
       }
-      : null,
-    userMessage: payload.userMessage ? normalizeMessage(payload.userMessage) : null,
-    answer: normalizeAnswer(answer)
+      const contribution = rows.reduce((sum, item) => sum + item.contribution, 0) / rows.length
+      return {
+        key: code,
+        label: rows[0].label,
+        contribution: round(contribution, 1),
+        benchmark: rows[0].benchmark,
+        impact: contribution >= 10 ? 'RISK' : 'SAFE',
+        riskCount: rows.filter(item => item.value !== null && item.value >= 40).length
+      }
+    })
+    .filter(Boolean)
+}
+
+export function toRiskOverview({ churn = [], alerts = [] } = {}) {
+  const alertOf = customerId => alerts
+    .filter(item => item.riskType === 'CHURN' && item.subjectId === customerId)
+    .sort((left, right) => (Date.parse(right.detectedAt || '') || 0)
+      - (Date.parse(left.detectedAt || '') || 0))[0] || null
+  const items = churn.map(item => toRiskCustomer(item, alertOf(item.customerId)))
+  return {
+    items,
+    total: items.length,
+    board: buildBoard(items),
+    drivers: buildDrivers(items),
+    owners: [],
+    updatedAt: items.length ? text(items[0].updatedAt) : ''
+  }
+}
+
+export function toRiskCustomerDetail(item = {}, alert = null) {
+  return toRiskCustomer(item, alert)
+}
+
+// ---------------------------------------------------------------- 经营异常
+
+export function anomalyKey(point = {}) {
+  return `${point.seriesType}:${point.subjectId}:${point.period}`
+}
+
+export function toAnomaly(point = {}, alert = null) {
+  const deviation = round(numberOr(point.deviationRate) * 100, 2)
+  const severity = normalizeLevel(point.severity)
+  const actual = numberOrNull(point.actualValue)
+  const expected = numberOrNull(point.expectedValue)
+  const seriesLabel = SERIES_LABELS[point.seriesType] || text(point.seriesType)
+  return {
+    id: anomalyKey(point),
+    title: `${seriesLabel}异常：${text(point.period)} ${text(point.subjectName, point.subjectId)}`,
+    metric: seriesLabel,
+    entity: text(point.subjectName, point.subjectId),
+    level: SEVERITY_LEVEL[severity],
+    severity,
+    status: ANOMALY_STATUS[alert?.status] || 'OPEN',
+    deviation,
+    direction: text(point.direction, 'LOW'),
+    window: `Z 分数 ${round(point.zscore, 2)}`,
+    method: text(point.method, 'ZSCORE'),
+    detectedAt: text(point.detectedAt),
+    owner: '',
+    impact: Math.abs(deviation) >= 30 ? '重大影响' : Math.abs(deviation) >= 15 ? '中等影响' : '轻微影响',
+    cause: `实际 ${actual === null ? '—' : actual} 元，滚动窗口期望 `
+      + `${expected === null ? '—' : expected} 元，Z 分数 ${round(point.zscore, 2)}`,
+    suggestion: '',
+    actual,
+    expected,
+    zscore: numberOrNull(point.zscore),
+    period: text(point.period),
+    seriesType: text(point.seriesType),
+    points: [],
+    relatedCustomers: [],
+    alertId: text(alert?.id)
+  }
+}
+
+export function toAnomalyList({ items = [], alerts = [] } = {}) {
+  const alertOf = key => alerts.find(item => item.sourceId === key) || null
+  const rows = items.map(item => toAnomaly(item, alertOf(anomalyKey(item))))
+  return {
+    items: rows,
+    total: rows.length,
+    summary: {
+      open: rows.filter(item => item.status === 'OPEN').length,
+      p1: rows.filter(item => item.level === 'P1').length,
+      confirmed: rows.filter(item => item.status === 'CONFIRMED').length,
+      total: rows.length
+    },
+    updatedAt: rows.length ? text(rows[0].detectedAt) : ''
+  }
+}
+
+export function toAnomalyDetail({ point = null, alert = null } = {}) {
+  return point ? toAnomaly(point, alert) : null
+}
+
+// ---------------------------------------------------------------- 智能审单
+
+const AUDIT_STATUS = {
+  PENDING: 'PENDING',
+  CONFIRMED: 'APPROVED',
+  REJECTED: 'RETURNED',
+  ESCALATED: 'ESCALATED'
+}
+
+function toReviewRule(finding = {}) {
+  return {
+    code: text(finding.ruleCode),
+    name: text(finding.findingType, finding.ruleCode),
+    description: text(finding.message),
+    weight: null,
+    level: normalizeLevel(finding.severity),
+    hit: true,
+    evidence: text(finding.evidence),
+    contribution: null,
+    source: text(finding.source, 'RULE'),
+    createdAt: text(finding.createdAt)
+  }
+}
+
+export function toAuditTicket(reviewCase = {}, findings = null) {
+  return {
+    id: text(reviewCase.id),
+    no: text(reviewCase.caseNo),
+    type: DOC_TYPE_LABELS[reviewCase.docType] || text(reviewCase.docType),
+    typeCode: text(reviewCase.docType),
+    applicant: text(reviewCase.applicantName, '—'),
+    department: text(reviewCase.department, '—'),
+    amount: numberOr(reviewCase.amount),
+    currency: text(reviewCase.currency, 'CNY'),
+    vendor: text(reviewCase.vendorName, '—'),
+    level: normalizeLevel(reviewCase.riskLevel),
+    riskScore: round(reviewCase.riskScore, 2),
+    status: AUDIT_STATUS[reviewCase.status] || 'PENDING',
+    rawStatus: text(reviewCase.status),
+    submittedAt: text(reviewCase.submittedAt),
+    summary: text(reviewCase.title),
+    modelCode: text(reviewCase.modelCode),
+    rules: (findings || []).map(toReviewRule),
+    // 列表端点不返回命中明细，未提供 findings 时命中数为未知
+    hitCount: findings ? findings.length : null,
+    suggestion: {
+      action: null,
+      confidence: null,
+      reason: text(reviewCase.recommendation, '未提供建议文案')
+    },
+    attachments: [],
+    attachmentCount: numberOr(reviewCase.attachmentCount),
+    history: [],
+    reviewedAt: text(reviewCase.reviewedAt),
+    reviewer: text(reviewCase.reviewerName, '—'),
+    decision: text(reviewCase.decision),
+    reviewComment: text(reviewCase.reviewComment)
+  }
+}
+
+function toTrail(caseRow = {}) {
+  if (!caseRow.reviewedAt) {
+    return null
+  }
+  const action = caseRow.decision === 'REJECT' ? 'RETURN'
+    : caseRow.decision === 'ESCALATE' ? 'ESCALATE'
+      : 'APPROVE'
+  return {
+    id: `trail_${text(caseRow.id)}`,
+    ticketId: text(caseRow.id),
+    actor: text(caseRow.reviewerName || caseRow.reviewerId, '—'),
+    action,
+    actionLabel: AUDIT_ACTION_LABELS[action],
+    fromStatus: 'PENDING',
+    toStatus: AUDIT_STATUS[caseRow.status] || '',
+    comment: text(caseRow.reviewComment),
+    at: text(caseRow.reviewedAt),
+    ip: ''
+  }
+}
+
+export function toAuditOverview({ cases = [], allCases = null } = {}) {
+  const source = Array.isArray(allCases) ? allCases : cases
+  const all = source.map(item => ({
+    row: item,
+    trail: toTrail(item)
+  }))
+  const pending = source.filter(item => item.status === 'PENDING')
+  const reviewed = all.filter(item => item.trail)
+  const items = cases.map(item => toAuditTicket(item))
+  return {
+    items,
+    total: items.length,
+    summary: {
+      pending: pending.length,
+      pendingAmount: pending.reduce((sum, item) => sum + numberOr(item.amount), 0),
+      highRisk: pending.filter(item => item.riskLevel === 'HIGH').length,
+      highRiskAmount: pending
+        .filter(item => item.riskLevel === 'HIGH')
+        .reduce((sum, item) => sum + numberOr(item.amount), 0),
+      avgScore: pending.length
+        ? round(pending.reduce((sum, item) => sum + numberOr(item.riskScore), 0) / pending.length, 1)
+        : 0,
+      reviewedToday: reviewed.length,
+      total: source.length
+    },
+    types: [...new Set(source.map(item => item.docType))]
+      .map(code => ({ value: code, label: DOC_TYPE_LABELS[code] || code })),
+    trail: reviewed
+      .map(item => item.trail)
+      .sort((left, right) => (Date.parse(right.at || '') || 0) - (Date.parse(left.at || '') || 0))
+      .slice(0, 10),
+    updatedAt: ''
+  }
+}
+
+export function toAuditTicketDetail({ reviewCase = null, findings = [] } = {}) {
+  if (!reviewCase) {
+    return null
+  }
+  const trail = toTrail(reviewCase)
+  return {
+    ...toAuditTicket(reviewCase, findings),
+    trail: trail ? [trail] : []
+  }
+}
+
+export function toAuditReviewResult({ reviewCase = null, findings = [] } = {}) {
+  return {
+    ticket: reviewCase ? toAuditTicket(reviewCase, findings) : null,
+    trail: toTrail(reviewCase || {}),
+    summary: null
+  }
+}
+
+export function toAuditBatchResult({ processed = [], skipped = [] } = {}) {
+  return {
+    processed: processed.map(item => toAuditTicket(item)),
+    skipped,
+    summary: null,
+    trail: []
+  }
+}
+
+// ---------------------------------------------------------------- 智能问答
+
+function toCitation(source = {}) {
+  return {
+    id: `${text(source.type, 'SOURCE')}:${text(source.id)}`,
+    type: text(source.type, 'METRIC').toUpperCase(),
+    name: text(source.name),
+    ref: text(source.id),
+    detail: text(source.detail),
+    period: '',
+    owner: ''
+  }
+}
+
+function toCaliberCitation(caliber = {}) {
+  return {
+    id: `CALIBER:${text(caliber.code)}`,
+    type: 'CALIBER',
+    name: text(caliber.name, caliber.code),
+    ref: text(caliber.code),
+    detail: `${text(caliber.caliber)}（口径版本 v${text(caliber.version, '1')}）`,
+    period: '',
+    owner: text(caliber.sourceDomain)
+  }
+}
+
+function toAnswerView(record = {}) {
+  return {
+    id: text(record.questionId),
+    role: 'assistant',
+    text: text(record.answer),
+    at: text(record.askedAt),
+    status: text(record.status, 'ANSWERED'),
+    intent: text(record.intent),
+    confidence: numberOrNull(record.confidence),
+    points: [],
+    citations: [
+      ...(record.sources || []).map(toCitation),
+      ...(record.calibers || []).map(toCaliberCitation)
+    ],
+    followUps: [],
+    latencyMs: null,
+    followUpOf: ''
+  }
+}
+
+function toUserMessage(record = {}) {
+  return {
+    id: `${text(record.questionId)}_q`,
+    role: 'user',
+    text: text(record.question),
+    at: text(record.askedAt)
+  }
+}
+
+export function toAssistantSessions({ questions = [] } = {}) {
+  const items = questions.map(record => ({
+    id: text(record.questionId),
+    title: text(record.question, text(record.questionNo)),
+    pinned: false,
+    messageCount: 2,
+    updatedAt: text(record.askedAt),
+    lastQuestion: text(record.question)
+  }))
+  return {
+    items,
+    total: items.length
+  }
+}
+
+export function toAssistantSession({ record = null } = {}) {
+  if (!record) {
+    return null
+  }
+  return {
+    id: text(record.questionId),
+    title: text(record.question),
+    pinned: false,
+    updatedAt: text(record.askedAt),
+    messages: [toUserMessage(record), toAnswerView(record)]
+  }
+}
+
+export function toAssistantAnswer({ record = null } = {}) {
+  if (!record) {
+    return { sessionId: '', session: null, userMessage: null, answer: null }
+  }
+  const answer = toAnswerView(record)
+  const question = text(record.question)
+  return {
+    // 契约以单条提问为记录单位：questionId 即本次会话标识
+    sessionId: text(record.questionId),
+    session: {
+      id: text(record.questionId),
+      title: question,
+      pinned: false,
+      updatedAt: text(record.askedAt),
+      messages: [toUserMessage(record), answer]
+    },
+    userMessage: toUserMessage(record),
+    answer
   }
 }
