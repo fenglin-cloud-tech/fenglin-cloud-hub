@@ -6,7 +6,7 @@ import ModalShell from '../ModalShell.vue'
 import { BARCODE_STATUSES } from '../../constants'
 import { integer, timeText } from '../../format'
 
-const { client, showToast } = inject('mom')
+const { client } = inject('mom')
 
 const state = reactive({ loading: true, error: '', items: [], total: 0 })
 const summary = reactive({ total: 0, inProcess: 0, finished: 0, hold: 0, qty: 0 })
@@ -217,13 +217,6 @@ onMounted(load)
         可在「质量管理 · 批次追溯」中输入批次号查看完整链路。
       </p>
       <template #footer>
-        <button
-          class="mom-btn"
-          type="button"
-          @click="showToast('演示模式未接入标签打印机，真实模式由 MES 打印服务下发')"
-        >
-          补打标签
-        </button>
         <button class="mom-btn primary" type="button" @click="selected = null">关闭</button>
       </template>
     </ModalShell>
