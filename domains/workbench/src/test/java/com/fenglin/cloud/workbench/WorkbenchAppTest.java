@@ -35,9 +35,9 @@ class WorkbenchAppTest {
     void catalogReturnsSubscribedAndAvailableApps() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(21))
+                .andExpect(jsonPath("$.data.subscribedCount").value(24))
                 .andExpect(jsonPath("$.data.availableCount").value(2))
-                .andExpect(jsonPath("$.data.items.length()").value(23))
+                .andExpect(jsonPath("$.data.items.length()").value(26))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-exp"))
                 .andExpect(jsonPath("$.data.subscribed[0].availability").value("READY"))
                 .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/expense"))
@@ -103,7 +103,7 @@ class WorkbenchAppTest {
 
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(22))
+                .andExpect(jsonPath("$.data.subscribedCount").value(25))
                 .andExpect(jsonPath("$.data.availableCount").value(1));
     }
 

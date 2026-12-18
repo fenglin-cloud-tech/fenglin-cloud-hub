@@ -1,0 +1,344 @@
+package com.fenglin.cloud.crm;
+
+import com.fenglin.cloud.common.api.ApiException;
+import com.fenglin.cloud.common.tenant.TenantContext;
+import org.springframework.http.HttpStatus;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 客户域通用工具：租户上下文、ID 与单号生成、金额/折扣/概率精度、日期解析、状态标签。
+ */
+final class CrmSupport {
+
+    static final String CURRENCY = "CNY";
+    static final BigDecimal ZERO_AMOUNT = new BigDecimal("0.00");
+    static final BigDecimal ZERO_QTY = new BigDecimal("0.0000");
+
+    /** 折扣率超过 10% 的报价必须由具备 crm:quote:approve 的审批人批准。 */
+    static final BigDecimal DISCOUNT_APPROVAL_THRESHOLD = new BigDecimal("0.10");
+
+    static final Set<String> ACCOUNT_LEVELS = Set.of("KA", "A", "B", "C");
+    static final Set<String> ACCOUNT_SCALES = Set.of("LARGE", "MEDIUM", "SMALL", "MICRO");
+    static final Set<String> ACCOUNT_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    static final Set<String> CONTACT_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    static final Set<String> ACTIVITY_TYPES = Set.of("CALL", "VISIT", "EMAIL", "MEETING", "NOTE");
+    static final Set<String> LEAD_SOURCES = Set.of("WEBSITE", "PHONE", "EXHIBITION", "REFERRAL",
+            "PARTNER", "ADVERTISEMENT", "OTHER");
+    static final Set<String> LEAD_STATUSES = Set.of("NEW", "QUALIFIED", "CONVERTED", "INVALID");
+    static final Set<String> OPPORTUNITY_STAGES =
+            Set.of("QUALIFICATION", "SOLUTION", "NEGOTIATION", "WON", "LOST");
+    static final Set<String> QUOTE_STATUSES = Set.of("DRAFT", "PENDING", "APPROVED", "REJECTED");
+    static final Set<String> CONTRACT_STATUSES =
+            Set.of("DRAFT", "PENDING", "SIGNED", "PERFORMING", "COMPLETED", "TERMINATED");
+
+    private CrmSupport() {
+    }
+
+    static String requireTenant() {
+        String tenantId = TenantContext.tenantId();
+        if (tenantId == null || tenantId.isBlank()) {
+            throw ApiException.unauthorized("尚未选择租户，请先完成租户选择");
+        }
+        return tenantId;
+    }
+
+    static String operatorId() {
+        String userId = TenantContext.userId();
+        return userId == null || userId.isBlank() ? "system" : userId;
+    }
+
+    static String operatorName() {
+        String name = TenantContext.userName();
+        return name == null || name.isBlank() ? operatorId() : name;
+    }
+
+    static String id(String prefix) {
+        return prefix + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    }
+
+    static BigDecimal amount(BigDecimal value) {
+        return (value == null ? ZERO_AMOUNT : value).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    static BigDecimal money(BigDecimal quantity, BigDecimal unitPrice) {
+        BigDecimal q = quantity == null ? ZERO_QTY : quantity;
+        BigDecimal p = unitPrice == null ? ZERO_QTY : unitPrice;
+        return amount(q.multiply(p));
+    }
+
+    static BigDecimal qty(BigDecimal value) {
+        return (value == null ? ZERO_QTY : value).setScale(4, RoundingMode.HALF_UP);
+    }
+
+    static BigDecimal unitPrice(BigDecimal value, String field) {
+        BigDecimal resolved = (value == null ? ZERO_QTY : value).setScale(4, RoundingMode.HALF_UP);
+        if (resolved.signum() < 0) {
+            throw ApiException.badRequest(field + "不能为负数");
+        }
+        return resolved;
+    }
+
+    /** 折扣率口径为小数（0.10 = 10%），取值 0-1，四位小数。 */
+    static BigDecimal rate(BigDecimal value, String field) {
+        BigDecimal resolved = value == null ? BigDecimal.ZERO : value;
+        if (resolved.signum() < 0 || resolved.compareTo(BigDecimal.ONE) > 0) {
+            throw ApiException.badRequest(field + "取值范围为 0-1（0.10 表示 10%）");
+        }
+        return resolved.setScale(4, RoundingMode.HALF_UP);
+    }
+
+    static int probability(Integer value, int fallback, String field) {
+        int resolved = value == null ? fallback : value;
+        if (resolved < 0 || resolved > 100) {
+            throw ApiException.badRequest(field + "取值范围为 0-100");
+        }
+        return resolved;
+    }
+
+    static BigDecimal forecast(BigDecimal amountValue, int probability) {
+        BigDecimal base = amount(amountValue);
+        return base.multiply(BigDecimal.valueOf(probability))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    static int defaultProbability(String stage) {
+        return switch (stage == null ? "" : stage) {
+            case "SOLUTION" -> 40;
+            case "NEGOTIATION" -> 60;
+            case "WON" -> 100;
+            case "LOST" -> 0;
+            default -> 20;
+        };
+    }
+
+    static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    static String requireText(String value, String field) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            throw ApiException.badRequest(field + "不能为空");
+        }
+        return trimmed;
+    }
+
+    static LocalDate date(String value, String field, LocalDate fallback) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return fallback;
+        }
+        try {
+            return LocalDate.parse(trimmed);
+        } catch (DateTimeParseException ex) {
+            throw ApiException.badRequest(field + " 必须为 yyyy-MM-dd 格式：" + value);
+        }
+    }
+
+    static Instant instant(String value, String field, Instant fallback) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return fallback;
+        }
+        try {
+            return Instant.parse(trimmed);
+        } catch (DateTimeParseException ex) {
+            throw ApiException.badRequest(field + " 必须为 ISO-8601 时间：" + value);
+        }
+    }
+
+    static String enumValue(String value, Set<String> allowed, String field, String fallback) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            if (fallback == null) {
+                throw ApiException.badRequest(field + "不能为空");
+            }
+            return fallback;
+        }
+        String resolved = trimmed.toUpperCase();
+        if (!allowed.contains(resolved)) {
+            throw ApiException.badRequest(field + " 取值非法：" + value);
+        }
+        return resolved;
+    }
+
+    static int intValue(Integer value, int fallback, String field, int min, int max) {
+        int resolved = value == null ? fallback : value;
+        if (resolved < min || resolved > max) {
+            throw ApiException.badRequest(field + " 取值范围为 " + min + "-" + max);
+        }
+        return resolved;
+    }
+
+    static int page(String value) {
+        int page = parseInt(value, 1, "page");
+        if (page < 1) {
+            throw ApiException.badRequest("page 必须大于等于 1");
+        }
+        return page;
+    }
+
+    static int size(String value) {
+        int size = parseInt(value, 20, "size");
+        if (size < 1 || size > 100) {
+            throw ApiException.badRequest("size 取值范围为 1-100");
+        }
+        return size;
+    }
+
+    private static int parseInt(String value, int fallback, String field) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException ex) {
+            throw ApiException.badRequest(field + " 必须为整数：" + value);
+        }
+    }
+
+    static String iso(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant().toString();
+    }
+
+    static String iso(Instant instant) {
+        return instant == null ? null : instant.toString();
+    }
+
+    static String dateText(LocalDate date) {
+        return date == null ? null : date.toString();
+    }
+
+    static String accountLevelLabel(String level) {
+        return switch (level == null ? "" : level) {
+            case "KA" -> "战略客户";
+            case "A" -> "重点客户";
+            case "B" -> "普通客户";
+            case "C" -> "潜在客户";
+            default -> level;
+        };
+    }
+
+    static String accountScaleLabel(String scale) {
+        return switch (scale == null ? "" : scale) {
+            case "LARGE" -> "大型企业";
+            case "MEDIUM" -> "中型企业";
+            case "SMALL" -> "小型企业";
+            case "MICRO" -> "微型企业";
+            default -> scale;
+        };
+    }
+
+    static String accountStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "ACTIVE" -> "合作中";
+            case "INACTIVE" -> "已停用";
+            default -> status;
+        };
+    }
+
+    static String activityTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "CALL" -> "电话";
+            case "VISIT" -> "拜访";
+            case "EMAIL" -> "邮件";
+            case "MEETING" -> "会议";
+            case "NOTE" -> "备注";
+            default -> type;
+        };
+    }
+
+    static String leadSourceLabel(String source) {
+        return switch (source == null ? "" : source) {
+            case "WEBSITE" -> "官网";
+            case "PHONE" -> "电话";
+            case "EXHIBITION" -> "展会";
+            case "REFERRAL" -> "转介绍";
+            case "PARTNER" -> "渠道伙伴";
+            case "ADVERTISEMENT" -> "广告投放";
+            case "OTHER" -> "其他";
+            default -> source;
+        };
+    }
+
+    static String leadStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "NEW" -> "新线索";
+            case "QUALIFIED" -> "已确认";
+            case "CONVERTED" -> "已转化";
+            case "INVALID" -> "无效线索";
+            default -> status;
+        };
+    }
+
+    static String opportunityStageLabel(String stage) {
+        return switch (stage == null ? "" : stage) {
+            case "QUALIFICATION" -> "资格确认";
+            case "SOLUTION" -> "方案设计";
+            case "NEGOTIATION" -> "商务谈判";
+            case "WON" -> "已赢单";
+            case "LOST" -> "已输单";
+            default -> stage;
+        };
+    }
+
+    static String quoteStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "PENDING" -> "待审批";
+            case "APPROVED" -> "已审批";
+            case "REJECTED" -> "已驳回";
+            default -> status;
+        };
+    }
+
+    static String contractStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "PENDING" -> "待签署";
+            case "SIGNED" -> "已签署";
+            case "PERFORMING" -> "履约中";
+            case "COMPLETED" -> "已完成";
+            case "TERMINATED" -> "已终止";
+            default -> status;
+        };
+    }
+
+    static ApiException conflict(String message) {
+        return new ApiException("FL100409", message, HttpStatus.CONFLICT);
+    }
+
+    static <T> List<T> emptyIfNull(List<T> items) {
+        return items == null ? List.of() : items;
+    }
+
+    static String joinTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return null;
+        }
+        String joined = tags.stream().map(CrmSupport::trimToNull).filter(tag -> tag != null)
+                .distinct().reduce((left, right) -> left + "," + right).orElse(null);
+        return joined;
+    }
+
+    static List<String> splitTags(String tags) {
+        if (tags == null || tags.isBlank()) {
+            return List.of();
+        }
+        return List.of(tags.split(",")).stream().map(String::trim).filter(tag -> !tag.isEmpty())
+                .toList();
+    }
+}
