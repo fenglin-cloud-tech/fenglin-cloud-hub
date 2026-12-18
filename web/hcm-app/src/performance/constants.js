@@ -21,6 +21,8 @@ export const PERF_SECTIONS = [
 ]
 
 export const CYCLE_STATUSES = [
+  { value: 'DRAFT', label: '草稿', tone: 'gray' },
+  { value: 'ACTIVE', label: '执行中', tone: 'warn' },
   { value: 'GOAL_SETTING', label: '目标制定', tone: 'info' },
   { value: 'IN_PROGRESS', label: '执行中', tone: 'warn' },
   { value: 'SELF_REVIEW', label: '自评中', tone: 'info' },
@@ -54,6 +56,7 @@ export const GOAL_TYPES = [
 export const GOAL_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
   { value: 'ACTIVE', label: '进行中', tone: 'info' },
+  { value: 'ACHIEVED', label: '已达成', tone: 'ok' },
   { value: 'DONE', label: '已完成', tone: 'ok' },
   { value: 'CLOSED', label: '已关闭', tone: 'gray' }
 ]
@@ -101,7 +104,8 @@ export const RESULT_GRADES = [
   { value: 'A', label: 'A · 优秀', tone: 'ok' },
   { value: 'B+', label: 'B+ · 良好', tone: 'info' },
   { value: 'B', label: 'B · 达标', tone: 'gray' },
-  { value: 'C', label: 'C · 待改进', tone: 'warn' }
+  { value: 'C', label: 'C · 待改进', tone: 'warn' },
+  { value: 'D', label: 'D · 不合格', tone: 'danger' }
 ]
 
 export const GRADE_MAP = RESULT_GRADES.reduce((acc, item) => {

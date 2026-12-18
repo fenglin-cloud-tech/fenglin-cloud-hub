@@ -1,15 +1,16 @@
-// 绩效真实接口适配层：把 /api/hcm/performance/** 的契约响应转换为视图模型。
+// 绩效真实接口适配层：把 /api/hcm/performance/** 的契约响应转换为组件视图模型。
 // 仅真实模式使用；mock 传输层已直接返回视图模型，两者字段保持一致。
-// 说明：hcm.yaml 当前由后端维护，尚未登记绩效域路径；本层按 /api/hcm/performance/** 约定命名。
+// 字段以 ecosystem/contracts/openapi/hcm.yaml 的 performance 部分为准：
+// 周期 DRAFT/ACTIVE/CALIBRATION/CLOSED、目标 DRAFT/ACTIVE/ACHIEVED/CLOSED、
+// 评价 SELF/MANAGER/PEER（DRAFT/SUBMITTED，单值 score 0-100 与 A/B/C/D 等级）。
 
-function pickName(value) {
-  if (!value) {
-    return ''
-  }
-  if (typeof value === 'string') {
-    return value
-  }
-  return value.name || value.displayName || value.id || ''
+const GRADE_ALIASES = {
+  S: 'A',
+  A: 'A',
+  'B+': 'B',
+  B: 'B',
+  C: 'C',
+  D: 'D'
 }
 
 function num(value, fallback = 0) {
@@ -33,6 +34,13 @@ function listOf(payload, keys = ['items']) {
   return []
 }
 
+function formatDateTime(value) {
+  if (!value) {
+    return ''
+  }
+  return String(value).replace('T', ' ').slice(0, 19)
+}
+
 function employeeOf(source = {}) {
   const employee = source.employee || {}
   return {
@@ -44,31 +52,36 @@ function employeeOf(source = {}) {
 }
 
 function cycleCore(item = {}) {
+  const periodType = item.periodType || 'ANNUAL'
   return {
     id: item.id,
     code: item.code || '',
     name: item.name || '',
-    type: item.type || 'HALF_YEAR',
+    type: periodType,
     periodStart: item.periodStart || '',
     periodEnd: item.periodEnd || '',
-    status: item.status || 'GOAL_SETTING',
-    owner: pickName(item.owner),
-    participants: num(item.participants ?? item.participantCount),
-    departmentCount: num(item.departmentCount),
-    description: item.description || '',
-    createdAt: item.createdAt || '',
-    closeAt: item.closeAt || item.dueDate || '',
-    phases: listOf(item, ['phases']).map(phase => ({
-      key: phase.key || phase.status || '',
-      label: phase.label || '',
-      start: phase.start || phase.startDate || '',
-      end: phase.end || phase.endDate || '',
-      status: phase.status || 'PENDING'
-    })),
-    stats: item.stats || {},
-    selfDone: num(item.selfDone),
-    managerDone: num(item.managerDone),
-    peerDone: num(item.peerDone)
+    status: item.status || 'DRAFT',
+    owner: item.closedBy || '',
+    participants: num(item.goalCount ?? item.reviewCount),
+    goalCount: num(item.goalCount),
+    reviewCount: num(item.reviewCount),
+    departmentCount: 0,
+    description: item.scopeType === 'DEPARTMENT' ? `范围：${item.scopeDepartmentName || '指定部门'}` : '',
+    scopeType: item.scopeType || 'ALL',
+    createdAt: formatDateTime(item.createdAt),
+    closeAt: formatDateTime(item.closedAt),
+    selfReviewDue: item.selfReviewDue || '',
+    managerReviewDue: item.managerReviewDue || '',
+    phases: [
+      { key: 'DRAFT', label: '目标制定', status: item.status === 'DRAFT' ? 'CURRENT' : 'DONE' },
+      { key: 'ACTIVE', label: '执行与评价', status: item.status === 'ACTIVE' ? 'CURRENT' : (item.status === 'DRAFT' ? 'PENDING' : 'DONE') },
+      { key: 'CALIBRATION', label: '校准', status: item.status === 'CALIBRATION' ? 'CURRENT' : (['DRAFT', 'ACTIVE'].includes(item.status) ? 'PENDING' : 'DONE') },
+      { key: 'CLOSED', label: '结果发布', status: item.status === 'CLOSED' ? 'CURRENT' : 'PENDING' }
+    ],
+    stats: {},
+    selfDone: 0,
+    managerDone: 0,
+    peerDone: 0
   }
 }
 
@@ -81,10 +94,11 @@ export function toCycleList(payload) {
   return {
     items,
     total: num(payload?.total, items.length),
-    summary: payload?.summary || {
-      active: items.filter(item => item.status !== 'CLOSED').length,
+    summary: {
+      active: items.filter(item => item.status === 'ACTIVE').length,
       closed: items.filter(item => item.status === 'CLOSED').length,
-      calibration: items.filter(item => item.status === 'CALIBRATION').length
+      calibration: items.filter(item => item.status === 'CALIBRATION').length,
+      draft: items.filter(item => item.status === 'DRAFT').length
     }
   }
 }
@@ -93,42 +107,46 @@ export function toCycleDetail(payload) {
   if (!payload) {
     return null
   }
+  const reviews = listOf(payload, ['reviews']).map(toReviewView)
+  const results = listOf(payload, ['results'])
   return {
     cycle: toCycleView(payload.cycle || payload),
     goals: listOf(payload, ['goals']).map(toGoalView),
-    reviews: listOf(payload, ['reviews']).map(toReviewView),
-    results: listOf(payload, ['results']).map(toCalibrationRow),
-    distribution: payload.distribution || []
+    reviews,
+    results: results.map(toCalibrationRow),
+    calibrations: listOf(payload, ['calibrations']),
+    distribution: buildDistribution(results)
   }
 }
 
 export function toGoalView(item = {}) {
   const owner = employeeOf(item)
+  const progress = num(item.progress)
   const keyResults = listOf(item, ['keyResults', 'krs']).map((kr, index) => ({
     id: kr.id || `kr_${index + 1}`,
     title: kr.title || '',
-    target: num(kr.target),
-    current: num(kr.current),
+    target: kr.targetValue === null || kr.targetValue === undefined ? 0 : num(kr.targetValue),
+    current: kr.currentValue === null || kr.currentValue === undefined ? 0 : num(kr.currentValue),
     unit: kr.unit || '',
     weight: num(kr.weight),
     progress: num(kr.progress)
   }))
   return {
     id: item.id,
-    cycleId: item.cycleId || item.cycle?.id || '',
+    cycleId: item.cycleId || '',
     ownerId: owner.id,
     ownerName: owner.name,
-    departmentId: item.department?.id || item.departmentId || '',
+    departmentId: item.departmentId || '',
     departmentName: owner.departmentName,
     positionName: owner.positionName,
-    scope: item.scope || 'INDIVIDUAL',
-    type: item.type || 'OKR',
-    objective: item.objective || item.title || '',
+    scope: 'INDIVIDUAL',
+    type: item.category || 'OKR',
+    objective: item.objective || '',
     weight: num(item.weight),
-    progress: num(item.progress),
-    confidence: item.confidence || 'ON_TRACK',
+    progress,
+    confidence: progress >= 80 ? 'ON_TRACK' : progress >= 60 ? 'AT_RISK' : 'OFF_TRACK',
     status: item.status || 'ACTIVE',
-    updatedAt: item.updatedAt || '',
+    updatedAt: formatDateTime(item.updatedAt || item.createdAt),
     keyResults
   }
 }
@@ -137,8 +155,8 @@ export function toGoalList(payload) {
   const items = listOf(payload).map(toGoalView)
   return {
     items,
-    total: num(payload?.total, items.length),
-    summary: payload?.summary || {
+    total: items.length,
+    summary: {
       total: items.length,
       onTrack: items.filter(item => item.confidence === 'ON_TRACK').length,
       atRisk: items.filter(item => item.confidence !== 'ON_TRACK').length,
@@ -149,22 +167,19 @@ export function toGoalList(payload) {
   }
 }
 
-export function toGoalRequest(body = {}) {
+export function toGoalRequest(body = {}, employeeId) {
   return {
-    cycleId: body.cycleId,
-    ownerId: body.ownerId || null,
-    scope: body.scope || 'INDIVIDUAL',
-    type: body.type || 'OKR',
+    employeeId: body.ownerId || body.employeeId || employeeId,
     objective: body.objective,
-    weight: num(body.weight, 20),
+    category: body.type || 'OKR',
+    weight: num(body.weight, 100),
     progress: num(body.progress),
-    confidence: body.confidence || 'ON_TRACK',
-    status: body.status || 'ACTIVE',
+    status: body.status === 'DONE' ? 'ACHIEVED' : (body.status || 'ACTIVE'),
     keyResults: (body.keyResults || []).map(kr => ({
       title: kr.title,
-      target: num(kr.target),
-      current: num(kr.current),
-      unit: kr.unit || '',
+      targetValue: kr.target === undefined ? null : num(kr.target),
+      currentValue: kr.current === undefined ? null : num(kr.current),
+      unit: kr.unit || null,
       weight: num(kr.weight),
       progress: num(kr.progress)
     }))
@@ -173,20 +188,17 @@ export function toGoalRequest(body = {}) {
 
 export function toGoalUpdate(body = {}) {
   return {
-    type: body.type,
     objective: body.objective,
+    category: body.type,
     weight: body.weight === undefined ? undefined : num(body.weight),
     progress: body.progress === undefined ? undefined : num(body.progress),
-    confidence: body.confidence,
-    status: body.status,
-    scope: body.scope,
+    status: body.status === 'DONE' ? 'ACHIEVED' : body.status,
     keyResults: Array.isArray(body.keyResults)
       ? body.keyResults.map(kr => ({
-          id: kr.id,
           title: kr.title,
-          target: num(kr.target),
-          current: num(kr.current),
-          unit: kr.unit || '',
+          targetValue: kr.target === undefined ? null : num(kr.target),
+          currentValue: kr.current === undefined ? null : num(kr.current),
+          unit: kr.unit || null,
           weight: num(kr.weight),
           progress: num(kr.progress)
         }))
@@ -197,11 +209,14 @@ export function toGoalUpdate(body = {}) {
 export function toGoalProgressRequest(body = {}) {
   return {
     progress: body.progress === undefined ? undefined : num(body.progress),
-    confidence: body.confidence,
+    status: body.status === 'DONE' ? 'ACHIEVED' : body.status,
     keyResults: Array.isArray(body.keyResults)
       ? body.keyResults.map(kr => ({
-          id: kr.id,
-          current: num(kr.current),
+          title: kr.title,
+          targetValue: kr.target === undefined ? null : num(kr.target),
+          currentValue: kr.current === undefined ? null : num(kr.current),
+          unit: kr.unit || null,
+          weight: num(kr.weight),
           progress: num(kr.progress)
         }))
       : undefined
@@ -210,67 +225,77 @@ export function toGoalProgressRequest(body = {}) {
 
 export function toReviewView(item = {}) {
   const employee = employeeOf(item)
-  const scores = item.scores || {}
-  const values = [scores.performance, scores.capability, scores.values]
-    .map(Number)
-    .filter(value => value > 0)
+  const score = item.score === null || item.score === undefined ? null : num(item.score)
+  // 契约使用单值 score（0-100），前端表单按三维 1-5 分展示，等分还原
+  const dimension = score === null ? 0 : Math.max(1, Math.round(score / 20))
   return {
     id: item.id,
-    cycleId: item.cycleId || item.cycle?.id || '',
+    cycleId: item.cycleId || '',
     employeeId: employee.id,
     employeeName: employee.name,
     departmentName: employee.departmentName,
     positionName: employee.positionName,
-    type: item.type || 'SELF',
-    typeLabel: item.typeLabel || '',
-    reviewerId: item.reviewer?.id || item.reviewerId || '',
-    reviewerName: pickName(item.reviewer) || item.reviewerName || '',
-    status: item.status || 'PENDING',
-    dueDate: item.dueDate || '',
-    scores: {
-      performance: num(scores.performance),
-      capability: num(scores.capability),
-      values: num(scores.values)
-    },
-    score: item.score === undefined
-      ? (values.length ? round1(values.reduce((sum, value) => sum + value, 0) / values.length) : 0)
-      : num(item.score),
-    overall: item.overall || item.grade || '',
-    highlights: item.highlights || '',
-    improvements: item.improvements || '',
+    type: item.reviewType || 'SELF',
+    reviewerId: item.reviewerEmployeeId || '',
+    reviewerName: item.reviewerName || '',
+    status: item.status || 'DRAFT',
+    dueDate: '',
+    scores: { performance: dimension, capability: dimension, values: dimension },
+    score: score === null ? 0 : score,
+    overall: item.grade || '',
+    highlights: '',
+    improvements: '',
     comment: item.comment || '',
-    submittedAt: item.submittedAt || ''
+    submittedAt: formatDateTime(item.submittedAt)
   }
 }
 
-export function toReviewList(payload) {
+export function toReviewList(payload, cycle) {
   const items = listOf(payload).map(toReviewView)
+  const total = items.length
   return {
     items,
-    total: num(payload?.total, items.length),
-    summary: payload?.summary || {
-      total: items.length,
+    total,
+    summary: {
+      total,
       submitted: items.filter(item => item.status === 'SUBMITTED').length,
       pending: items.filter(item => item.status !== 'SUBMITTED').length,
       self: items.filter(item => item.type === 'SELF').length,
       manager: items.filter(item => item.type === 'MANAGER').length,
-      peer: items.filter(item => item.type === 'PEER').length
+      peer: items.filter(item => item.type === 'PEER').length,
+      cycleStatus: cycle?.status || ''
     }
   }
 }
 
-export function toReviewSubmitRequest(body = {}) {
+export function toReviewSubmitRequest(body = {}, submit = true) {
+  const values = [body.scores?.performance, body.scores?.capability, body.scores?.values]
+    .map(Number)
+    .filter(value => Number.isFinite(value) && value > 0)
+  const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+  const comment = [body.highlights ? `亮点：${body.highlights}` : '',
+    body.improvements ? `改进：${body.improvements}` : '',
+    body.comment || ''].filter(Boolean).join('；')
   return {
-    scores: {
-      performance: num(body.scores?.performance),
-      capability: num(body.scores?.capability),
-      values: num(body.scores?.values)
-    },
-    overall: body.overall,
-    highlights: body.highlights || '',
-    improvements: body.improvements || '',
-    comment: body.comment || ''
+    score: Math.round((average / 5) * 100),
+    grade: GRADE_ALIASES[body.overall] || null,
+    comment: comment || null,
+    submit
   }
+}
+
+function buildDistribution(results = []) {
+  const counts = results.reduce((acc, item) => {
+    const grade = item.grade || '未评级'
+    acc[grade] = (acc[grade] || 0) + 1
+    return acc
+  }, {})
+  const total = results.length || 1
+  return Object.entries(counts).map(([grade, count]) => ({
+    grade,
+    count,
+    ratio: round1((count / total) * 100)
+  }))
 }
 
 export function toCalibrationRow(item = {}) {
@@ -280,39 +305,121 @@ export function toCalibrationRow(item = {}) {
     cycleId: item.cycleId || '',
     employeeId: employee.id,
     employeeName: employee.name,
-    departmentId: item.department?.id || item.departmentId || '',
+    departmentId: '',
     departmentName: employee.departmentName,
     positionName: employee.positionName,
     selfScore: num(item.selfScore),
     managerScore: num(item.managerScore),
-    peerScore: num(item.peerScore),
-    finalScore: num(item.finalScore),
+    peerScore: 0,
+    finalScore: num(item.finalScore, num(item.calibratedScore)),
     grade: item.grade || '',
-    calibratedGrade: item.calibratedGrade || '',
+    calibratedGrade: item.calibratedGrade || (item.status === 'CALIBRATED' ? item.grade : ''),
     status: item.status || 'PENDING',
-    remark: item.remark || '',
-    updatedAt: item.updatedAt || ''
+    remark: item.comment || '',
+    updatedAt: formatDateTime(item.updatedAt || item.createdAt)
   }
 }
 
-export function toCalibrationList(payload) {
-  const items = listOf(payload).map(toCalibrationRow)
+export function toCalibrationList(detail) {
+  if (!detail) {
+    return { items: [], total: 0, distribution: [], summary: {} }
+  }
+  const cycle = detail.cycle || {}
+  const reviews = listOf(detail, ['reviews'])
+  const calibrations = listOf(detail, ['calibrations'])
+  const results = listOf(detail, ['results'])
+  const rows = new Map()
+  const ensure = (employeeId, employeeName) => {
+    if (!rows.has(employeeId)) {
+      rows.set(employeeId, {
+        id: `cal_${employeeId}`,
+        cycleId: cycle.id || '',
+        employeeId,
+        employeeName: employeeName || '',
+        departmentId: '',
+        departmentName: '',
+        positionName: '',
+        selfScore: 0,
+        managerScore: 0,
+        peerScore: 0,
+        finalScore: 0,
+        grade: '',
+        calibratedGrade: '',
+        status: 'PENDING',
+        remark: '',
+        updatedAt: ''
+      })
+    }
+    return rows.get(employeeId)
+  }
+  reviews.filter(item => item.status === 'SUBMITTED').forEach(item => {
+    const row = ensure(item.employeeId, item.employeeName)
+    if (item.reviewType === 'SELF') {
+      row.selfScore = num(item.score)
+    } else if (item.reviewType === 'MANAGER') {
+      row.managerScore = num(item.score)
+    }
+  })
+  calibrations.forEach(item => {
+    const row = ensure(item.employeeId, item.employeeName)
+    row.calibratedGrade = item.calibratedGrade || row.calibratedGrade
+    row.remark = item.comment || row.remark
+    row.status = 'CALIBRATED'
+    row.updatedAt = formatDateTime(item.createdAt)
+  })
+  results.forEach(item => {
+    const row = ensure(item.employeeId, item.employeeName)
+    row.selfScore = item.selfScore === null || item.selfScore === undefined ? row.selfScore : num(item.selfScore)
+    row.managerScore = item.managerScore === null || item.managerScore === undefined ? row.managerScore : num(item.managerScore)
+    row.finalScore = num(item.finalScore)
+    row.grade = item.grade || row.grade
+    row.calibratedGrade = row.calibratedGrade || item.grade || ''
+    row.status = 'PUBLISHED'
+  })
+  const items = Array.from(rows.values()).map(row => {
+    if (!row.finalScore) {
+      row.finalScore = row.managerScore || row.selfScore
+    }
+    if (!row.grade && row.finalScore) {
+      row.grade = row.calibratedGrade || gradeOf(row.finalScore)
+    }
+    return row
+  })
   return {
     items,
-    total: num(payload?.total, items.length),
-    distribution: payload?.distribution || [],
-    summary: payload?.summary || {
+    total: items.length,
+    distribution: buildDistribution(results),
+    summary: {
       total: items.length,
       pending: items.filter(item => item.status === 'PENDING').length,
       calibrated: items.filter(item => item.status === 'CALIBRATED').length,
-      published: items.filter(item => item.status === 'PUBLISHED').length
+      published: items.filter(item => item.status === 'PUBLISHED').length,
+      cycleStatus: cycle.status || ''
     }
   }
 }
 
-export function toCalibrationRequest(body = {}) {
+function gradeOf(score) {
+  const value = num(score)
+  if (value >= 90) {
+    return 'A'
+  }
+  if (value >= 80) {
+    return 'B'
+  }
+  if (value >= 70) {
+    return 'C'
+  }
+  return 'D'
+}
+
+export function toCalibrationRequest(body = {}, calibratedScore) {
   return {
-    grade: body.grade,
-    remark: body.remark
+    employeeId: body.employeeId,
+    calibratedScore: body.calibratedScore === undefined
+      ? num(calibratedScore)
+      : num(body.calibratedScore),
+    grade: GRADE_ALIASES[body.grade] || body.grade || null,
+    comment: body.remark || body.comment || null
   }
 }

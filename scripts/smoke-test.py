@@ -131,7 +131,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 12
+          and summary.get('subscribedAppCount') == 14
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -173,10 +173,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 12 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 12
+    check('应用清单 14 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 14
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 14,
+          and len(apps.get('items', [])) == 16,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -202,6 +202,16 @@ def main():
           pay_app.get('name') == '薪酬与个税' and pay_app.get('availability') == 'READY'
           and pay_app.get('entryPath') == '/apps/pay',
           str(pay_app))
+    recruit_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-hcm-recruit'), {})
+    check('招聘与人才应用已上线并返回 /apps/hcm?tab=recruit',
+          recruit_app.get('availability') == 'READY'
+          and recruit_app.get('entryPath') == '/apps/hcm?tab=recruit',
+          str(recruit_app))
+    perf_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-hcm-perf'), {})
+    check('绩效与目标应用已上线并返回 /apps/hcm?tab=performance',
+          perf_app.get('availability') == 'READY'
+          and perf_app.get('entryPath') == '/apps/hcm?tab=performance',
+          str(perf_app))
 
     status, payload = call('POST', f'{USER}/api/workbench/apps/fl-exp/launch', tenant_token)
     check('启动费用应用', status == 200 and payload.get('data', {}).get('entryPath') == '/apps/expense',

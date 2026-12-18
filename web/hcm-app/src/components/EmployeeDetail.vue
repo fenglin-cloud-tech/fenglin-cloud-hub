@@ -20,6 +20,15 @@ const employment = computed(() => props.detail?.employment || null)
 const contract = computed(() => props.detail?.contract || null)
 const timeline = computed(() => props.detail?.timeline || [])
 const movements = computed(() => props.detail?.movements || [])
+const iamAccount = computed(() => projectIamAccount(props.detail?.employee?.iamAccount))
+const IAM_STATUS_LABELS = { PENDING: '待激活', ACTIVE: '已启用', DISABLED: '已停用' }
+
+function projectIamAccount(account) {
+  if (!account) {
+    return null
+  }
+  return { ...account, statusLabel: IAM_STATUS_LABELS[account.status] || account.status || '' }
+}
 
 const canRegularize = computed(() =>
   props.canWrite && employee.value?.status === 'PROBATION'
@@ -130,6 +139,14 @@ const canOffboardNow = computed(() =>
             <dt>合同结束</dt><dd>{{ contract.endDate }}</dd>
             <dt>签订次数</dt><dd>{{ contract.signCount }} 次</dd>
             <dt>合同状态</dt><dd>{{ contract.status }}</dd>
+          </dl>
+        </div>
+
+        <div v-if="iamAccount" class="hcm-card">
+          <div class="hcm-card-head"><h3>系统账号</h3></div>
+          <dl class="hcm-kv">
+            <dt>IAM 账号</dt><dd>{{ iamAccount.username }}</dd>
+            <dt>账号状态</dt><dd>{{ iamAccount.statusLabel }}</dd>
           </dl>
         </div>
 

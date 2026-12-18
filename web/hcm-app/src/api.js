@@ -3,6 +3,7 @@ import { createAttendanceMockTransport } from './attendance/mock'
 import { createRecruitMockTransport } from './recruit/mock'
 import { createPerformanceMockTransport } from './performance/mock'
 import {
+  toCandidateConvertRequest as toRecruitConvertRequest,
   toCandidateDetail as toRecruitCandidateDetail,
   toCandidatePage as toRecruitCandidatePage,
   toFeedbackRequest as toRecruitFeedbackRequest,
@@ -13,9 +14,9 @@ import {
   toRequisitionDetail as toRecruitRequisitionDetail,
   toRequisitionPage as toRecruitRequisitionPage,
   toRequisitionRequest as toRecruitRequisitionRequest,
+  toRequisitionStatusRequest as toRecruitRequisitionStatusRequest,
   toRequisitionUpdate as toRecruitRequisitionUpdate,
   toRequisitionView as toRecruitRequisitionView,
-  toCandidateView as toRecruitCandidateView,
   toOfferView as toRecruitOfferView,
   toInterviewView as toRecruitInterviewView
 } from './recruit/backend'
@@ -150,6 +151,7 @@ function unwrap(payload) {
 export function createApi({
   token,
   tenantId,
+  userName = '',
   apiBase = BASE,
   mock = isMockEnabled(),
   transport,
@@ -459,85 +461,234 @@ export function createApi({
       request(`/api/hcm/recruit/offers/${id}/accept`, { method: 'POST', body })
   }
 
+  // 契约无 /meta 与员工检索接口：招聘元数据复用组织人事选项，面试官按姓名匹配员工
+  let employeeCache = null
+  async function loadEmployees() {
+    if (!employeeCache) {
+      employeeCache = await request(withQuery('/api/hcm/employees', { page: 1, size: 100 }))
+        .then(data => data?.items || [])
+        .catch(() => [])
+    }
+    return employeeCache
+  }
+
+  async function employeeIdByName(name) {
+    const keyword = String(name || '').trim()
+    if (!keyword) {
+      return null
+    }
+    const employees = await loadEmployees()
+    const matched = employees.find(item => item.name === keyword)
+      || employees.find(item => item.name && item.name.includes(keyword))
+    return matched?.id || null
+  }
+
+  function decodeTokenSubject(value) {
+    try {
+      const payload = String(value || '').split('.')[1]
+      if (!payload || typeof atob !== 'function') {
+        return ''
+      }
+      const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+      const text = decodeURIComponent(Array.from(atob(normalized))
+        .map(char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+        .join(''))
+      return JSON.parse(text).sub || ''
+    } catch {
+      return ''
+    }
+  }
+
+  // 当前登录人对应的员工档案（契约无 /me 接口，用令牌 sub 匹配 IAM 绑定）
+  let selfEmployeeIdCache
+  async function resolveSelfEmployeeId() {
+    if (selfEmployeeIdCache !== undefined) {
+      return selfEmployeeIdCache
+    }
+    const subject = decodeTokenSubject(token)
+    const employees = await loadEmployees()
+    const matched = (userName
+      ? employees.find(item => item.iamAccount?.username === userName)
+      : null)
+      || (subject
+        ? employees.find(item => item.iamAccount?.userId === subject)
+          || employees.find(item => item.iamAccount?.username === subject)
+        : null)
+    selfEmployeeIdCache = matched?.id || null
+    return selfEmployeeIdCache
+  }
+
   const recruitReal = {
-    recruitMeta: () => request('/api/hcm/recruit/meta'),
+    recruitMeta: () => request('/api/hcm/meta/options'),
     requisitions: async (params = {}) =>
-      toRecruitRequisitionPage(await request(withQuery('/api/hcm/recruit/requisitions', params))),
-    requisition: async id =>
-      toRecruitRequisitionDetail(await request(`/api/hcm/recruit/requisitions/${id}`)),
+      toRecruitRequisitionPage(await request(withQuery('/api/hcm/recruit/requisitions', {
+        status: params.status || 'ALL',
+        departmentId: params.departmentId,
+        keyword: params.keyword,
+        page: params.page,
+        size: params.size
+      }))),
+    requisition: async id => {
+      const [detail, candidates, offers] = await Promise.all([
+        request(`/api/hcm/recruit/requisitions/${id}`),
+        request(withQuery('/api/hcm/recruit/candidates', { requisitionId: id, size: 100 })),
+        request(withQuery('/api/hcm/recruit/offers', { size: 100 }))
+      ])
+      return toRecruitRequisitionDetail(detail, candidates, offers)
+    },
     createRequisition: async body =>
       toRecruitRequisitionView(await request('/api/hcm/recruit/requisitions', {
         method: 'POST',
-        body: toRecruitRequisitionRequest(body)
+        body: toRecruitRequisitionRequest({
+          ...body,
+          code: body.code || `REQ-${Date.now().toString().slice(-10)}`
+        })
       })),
-    updateRequisition: async (id, body) =>
-      toRecruitRequisitionView(await request(`/api/hcm/recruit/requisitions/${id}`, {
+    updateRequisition: async (id, body) => {
+      if (body?.status) {
+        return toRecruitRequisitionView(await request(
+          `/api/hcm/recruit/requisitions/${id}/status`, {
+            method: 'POST',
+            body: toRecruitRequisitionStatusRequest(body.status)
+          }))
+      }
+      const current = await request(`/api/hcm/recruit/requisitions/${id}`)
+      const patch = toRecruitRequisitionUpdate(body)
+      return toRecruitRequisitionView(await request(`/api/hcm/recruit/requisitions/${id}`, {
         method: 'PUT',
-        body: toRecruitRequisitionUpdate(body)
-      })),
-    candidates: async (params = {}) =>
-      toRecruitCandidatePage(await request(withQuery('/api/hcm/recruit/candidates', params))),
+        body: {
+          requisitionNo: current.requisitionNo,
+          title: patch.title ?? current.title,
+          departmentId: current.departmentId,
+          positionId: current.positionId,
+          headcount: patch.headcount ?? current.headcount,
+          employmentType: patch.employmentType ?? current.employmentType,
+          ownerEmployeeId: current.ownerEmployeeId ?? null,
+          description: patch.description ?? current.description
+        }
+      }))
+    },
+    candidates: async (params = {}) => {
+      const [page, offers] = await Promise.all([
+        request(withQuery('/api/hcm/recruit/candidates', {
+          requisitionId: params.requisitionId,
+          stage: params.stage || 'ALL',
+          keyword: params.keyword,
+          page: params.page,
+          size: params.size || 100
+        })),
+        request(withQuery('/api/hcm/recruit/offers', { size: 100 }))
+      ])
+      const mapped = toRecruitCandidatePage(page, offers)
+      if (!params.includeRejected) {
+        mapped.items = mapped.items.filter(item => item.status !== 'REJECTED')
+      }
+      return mapped
+    },
     candidate: async id =>
       toRecruitCandidateDetail(await request(`/api/hcm/recruit/candidates/${id}`)),
-    moveCandidateStage: async (id, stage) =>
-      toRecruitCandidateView(await request(`/api/hcm/recruit/candidates/${id}/stage`, {
+    moveCandidateStage: async (id, stage) => {
+      if (stage === 'ONBOARD') {
+        throw new Error('候选人接受 Offer 后请通过「转员工」办理入职')
+      }
+      const detail = await recruitReal.moveCandidateStageRaw(id, stage)
+      return detail.candidate
+    },
+    moveCandidateStageRaw: async (id, stage, reason) =>
+      toRecruitCandidateDetail(await request(`/api/hcm/recruit/candidates/${id}/stage`, {
         method: 'POST',
-        body: { stage }
+        body: { stage, reason: reason || null }
       })),
-    advanceCandidate: async id =>
-      toRecruitCandidateView(await request(`/api/hcm/recruit/candidates/${id}/advance`, {
-        method: 'POST',
-        body: {}
-      })),
-    rejectCandidate: async (id, body) =>
-      toRecruitCandidateView(await request(`/api/hcm/recruit/candidates/${id}/reject`, {
-        method: 'POST',
-        body
-      })),
-    restoreCandidate: async id =>
-      toRecruitCandidateView(await request(`/api/hcm/recruit/candidates/${id}/restore`, {
-        method: 'POST',
-        body: {}
-      })),
+    advanceCandidate: async id => {
+      const detail = toRecruitCandidateDetail(await request(`/api/hcm/recruit/candidates/${id}`))
+      const order = ['NEW', 'SCREENING', 'INTERVIEW', 'OFFER']
+      const index = order.indexOf(detail.candidate.stage)
+      if (index < 0 || index >= order.length - 1) {
+        throw new Error('候选人已处于最后阶段，请通过「转员工」完成入职')
+      }
+      return recruitReal.moveCandidateStage(id, order[index + 1])
+    },
+    rejectCandidate: async (id, body = {}) => {
+      const detail = await recruitReal.moveCandidateStageRaw(id, 'REJECTED', body.reason)
+      return detail.candidate
+    },
+    restoreCandidate: async () => {
+      throw new Error('候选人状态机不支持从已淘汰恢复，请重新录入候选人')
+    },
     convertCandidate: async (id, body = {}) =>
-      toRecruitCandidateView(await request(`/api/hcm/recruit/candidates/${id}/convert`, {
+      toRecruitCandidateDetail(await request(`/api/hcm/recruit/candidates/${id}/convert`, {
         method: 'POST',
-        body
+        body: toRecruitConvertRequest(body)
       })),
-    interviews: async (params = {}) =>
-      toRecruitInterviewList(await request(withQuery('/api/hcm/recruit/interviews', params))),
-    scheduleInterview: async body =>
-      toRecruitInterviewView(await request('/api/hcm/recruit/interviews', {
-        method: 'POST',
-        body: toRecruitInterviewRequest(body)
-      })),
+    interviews: async (params = {}) => {
+      const stages = ['INTERVIEW', 'OFFER', 'HIRED']
+      const pages = await Promise.all(stages.map(stage =>
+        request(withQuery('/api/hcm/recruit/candidates', { stage, size: 100 }))))
+      const candidates = pages.flatMap(page => page?.items || [])
+      const lists = await Promise.all(candidates.map(item =>
+        request(`/api/hcm/recruit/candidates/${item.id}/interviews`).catch(() => [])))
+      const mapped = toRecruitInterviewList(lists.flatMap(list => (Array.isArray(list) ? list : [])), {
+        items: candidates
+      })
+      if (params.status && params.status !== 'ALL') {
+        mapped.items = mapped.items.filter(item => item.status === params.status)
+      }
+      return mapped
+    },
+    scheduleInterview: async body => {
+      const interviewerEmployeeId = body.interviewerEmployeeId
+        || await employeeIdByName(body.interviewer)
+      return toRecruitInterviewView(await request(
+        `/api/hcm/recruit/candidates/${body.candidateId}/interviews`, {
+          method: 'POST',
+          body: toRecruitInterviewRequest({ ...body, interviewerEmployeeId })
+        }))
+    },
     submitInterviewFeedback: async (id, body) =>
       toRecruitInterviewView(await request(`/api/hcm/recruit/interviews/${id}/feedback`, {
         method: 'POST',
         body: toRecruitFeedbackRequest(body)
       })),
     offers: async (params = {}) =>
-      toRecruitOfferList(await request(withQuery('/api/hcm/recruit/offers', params))),
-    createOffer: async body =>
-      toRecruitOfferView(await request('/api/hcm/recruit/offers', {
-        method: 'POST',
-        body: toRecruitOfferRequest(body)
-      })),
+      toRecruitOfferList(await request(withQuery('/api/hcm/recruit/offers', {
+        status: params.status || 'ALL',
+        page: params.page,
+        size: params.size || 100
+      }))),
+    createOffer: async body => {
+      const detail = toRecruitCandidateDetail(await request(
+        `/api/hcm/recruit/candidates/${body.candidateId}/offers`, {
+          method: 'POST',
+          body: toRecruitOfferRequest(body)
+        }))
+      return detail.offers?.[detail.offers.length - 1] || null
+    },
     approveOffer: async (id, body = {}) =>
       toRecruitOfferView(await request(`/api/hcm/recruit/offers/${id}/approve`, {
         method: 'POST',
-        body
+        body: { comment: body.comment || null }
       })),
-    rejectOffer: async (id, body) =>
+    rejectOffer: async (id, body = {}) =>
       toRecruitOfferView(await request(`/api/hcm/recruit/offers/${id}/reject`, {
         method: 'POST',
-        body
+        body: { comment: body.comment || null }
       })),
-    acceptOffer: async (id, body = {}) =>
-      toRecruitOfferView(await request(`/api/hcm/recruit/offers/${id}/accept`, {
+    acceptOffer: async (id, body = {}) => {
+      const offer = toRecruitOfferView(await request(`/api/hcm/recruit/offers/${id}/accept`, {
         method: 'POST',
-        body
+        body: body || {}
       }))
+      // 契约要求候选人处于 OFFER 阶段才能转员工：接受后补齐阶段（INTERVIEW → OFFER）
+      const detail = toRecruitCandidateDetail(
+        await request(`/api/hcm/recruit/candidates/${offer.candidateId}`))
+      if (detail.candidate.stage === 'INTERVIEW') {
+        await request(`/api/hcm/recruit/candidates/${offer.candidateId}/stage`, {
+          method: 'POST',
+          body: { stage: 'OFFER' }
+        })
+      }
+      return offer
+    }
   }
 
   // 绩效与目标：mock 与真实接口共用同一组 /api/hcm/performance/** 路径
@@ -565,24 +716,63 @@ export function createApi({
       request(`/api/hcm/performance/calibration/${employeeId}`, { method: 'POST', body })
   }
 
+  // 契约以周期为路径主体：评价与校准均挂在 /cycles/{cycleId} 下
+  const reviewIndex = new Map()
+  let calibrationCycleId = ''
+
+  async function submitReviewPayload(id, body, submit) {
+    const meta = reviewIndex.get(id)
+    if (!meta) {
+      throw new Error('评价上下文已失效，请刷新评价列表后重试')
+    }
+    const payload = toPerfReviewSubmitRequest(body, submit)
+    return toPerfReviewView(await request(
+      `/api/hcm/performance/cycles/${meta.cycleId}/reviews`, {
+        method: 'POST',
+        body: {
+          employeeId: meta.employeeId,
+          reviewType: meta.reviewType,
+          ...payload
+        }
+      }))
+  }
+
   const performanceReal = {
-    performanceMeta: () => request('/api/hcm/performance/meta'),
+    performanceMeta: () => request('/api/hcm/meta/options'),
     perfCycles: async (params = {}) =>
-      toPerfCycleList(await request(withQuery('/api/hcm/performance/cycles', params))),
+      toPerfCycleList(await request(withQuery('/api/hcm/performance/cycles', {
+        status: params.status || 'ALL',
+        page: params.page,
+        size: params.size
+      }))),
     perfCycle: async id =>
       toPerfCycleDetail(await request(`/api/hcm/performance/cycles/${id}`)),
-    closePerfCycle: async (id, body = {}) =>
-      toPerfCycleView(await request(`/api/hcm/performance/cycles/${id}/close`, {
+    startPerfCalibration: async (id, body = {}) =>
+      toPerfCycleView(await request(`/api/hcm/performance/cycles/${id}/status`, {
         method: 'POST',
-        body
+        body: { status: 'CALIBRATION', comment: body.comment || null }
+      })),
+    closePerfCycle: async (id, body = {}) =>
+      toPerfCycleView(await request(`/api/hcm/performance/cycles/${id}/status`, {
+        method: 'POST',
+        body: { status: 'CLOSED', comment: body.comment || null }
       })),
     perfGoals: async (params = {}) =>
-      toPerfGoalList(await request(withQuery('/api/hcm/performance/goals', params))),
-    createPerfGoal: async body =>
-      toPerfGoalView(await request('/api/hcm/performance/goals', {
-        method: 'POST',
-        body: toPerfGoalRequest(body)
-      })),
+      toPerfGoalList(await request(
+        withQuery(`/api/hcm/performance/cycles/${params.cycleId}/goals`, {
+          employeeId: params.employeeId
+        }))),
+    createPerfGoal: async body => {
+      const employeeId = body.ownerId || body.employeeId || await resolveSelfEmployeeId()
+      if (!employeeId) {
+        throw new Error('未找到当前登录人对应的员工档案，无法创建目标')
+      }
+      return toPerfGoalView(await request(
+        `/api/hcm/performance/cycles/${body.cycleId}/goals`, {
+          method: 'POST',
+          body: toPerfGoalRequest(body, employeeId)
+        }))
+    },
     updatePerfGoal: async (id, body) =>
       toPerfGoalView(await request(`/api/hcm/performance/goals/${id}`, {
         method: 'PUT',
@@ -593,27 +783,107 @@ export function createApi({
         method: 'POST',
         body: toPerfGoalProgressRequest(body)
       })),
-    perfReviews: async (params = {}) =>
-      toPerfReviewList(await request(withQuery('/api/hcm/performance/reviews', params))),
-    perfReview: async id =>
-      toPerfReviewView(await request(`/api/hcm/performance/reviews/${id}`)),
-    submitReview: async (id, body) =>
-      toPerfReviewView(await request(`/api/hcm/performance/reviews/${id}/submit`, {
+    perfReviews: async (params = {}) => {
+      const [items, detail] = await Promise.all([
+        request(withQuery(`/api/hcm/performance/cycles/${params.cycleId}/reviews`, {})),
+        request(`/api/hcm/performance/cycles/${params.cycleId}`).catch(() => null)
+      ])
+      const mapped = toPerfReviewList(items, detail?.cycle || null)
+      // 契约按提交即时建行，界面的「评价任务」按周期目标补齐待填写任务
+      const existing = new Set(mapped.items.map(item => `${item.employeeId}:${item.type}`))
+      const pending = []
+      ;(detail?.goals || []).forEach(goal => {
+        ;['SELF', 'MANAGER'].forEach(type => {
+          if (existing.has(`${goal.employeeId}:${type}`)) {
+            return
+          }
+          pending.push({
+            id: `pending_${goal.employeeId}_${type}`,
+            cycleId: params.cycleId,
+            employeeId: goal.employeeId,
+            employeeName: goal.employeeName,
+            departmentName: '',
+            positionName: '',
+            type,
+            reviewerId: '',
+            reviewerName: '',
+            status: 'PENDING',
+            dueDate: '',
+            scores: { performance: 0, capability: 0, values: 0 },
+            score: 0,
+            overall: '',
+            highlights: '',
+            improvements: '',
+            comment: '',
+            submittedAt: ''
+          })
+        })
+      })
+      const all = [...mapped.items, ...pending]
+      all.forEach(item => {
+        reviewIndex.set(item.id, {
+          cycleId: params.cycleId,
+          employeeId: item.employeeId,
+          reviewType: item.type,
+          pending: item.status === 'PENDING'
+        })
+      })
+      let list = all
+      if (params.type && params.type !== 'ALL') {
+        list = list.filter(item => item.type === params.type)
+      }
+      if (params.status && params.status !== 'ALL') {
+        list = list.filter(item => item.status === params.status)
+      }
+      return {
+        ...mapped,
+        items: list,
+        total: list.length,
+        summary: {
+          total: all.length,
+          submitted: all.filter(item => item.status === 'SUBMITTED').length,
+          pending: all.filter(item => item.status !== 'SUBMITTED').length,
+          self: all.filter(item => item.type === 'SELF').length,
+          manager: all.filter(item => item.type === 'MANAGER').length,
+          peer: all.filter(item => item.type === 'PEER').length
+        }
+      }
+    },
+    perfReview: async id => {
+      const meta = reviewIndex.get(id)
+      if (!meta) {
+        throw new Error('评价上下文已失效，请刷新评价列表后重试')
+      }
+      const items = await request(
+        withQuery(`/api/hcm/performance/cycles/${meta.cycleId}/reviews`, {}))
+      const item = (items || []).find(row => row.id === id)
+      return item ? toPerfReviewView(item) : null
+    },
+    submitReview: async (id, body) => submitReviewPayload(id, body, true),
+    saveReviewDraft: async (id, body) => submitReviewPayload(id, body, false),
+    perfCalibration: async (params = {}) => {
+      calibrationCycleId = params.cycleId
+      const detail = await request(`/api/hcm/performance/cycles/${params.cycleId}`)
+      return toPerfCalibrationList(detail)
+    },
+    calibrateEmployee: async (employeeId, body = {}) => {
+      const cycleId = body.cycleId || calibrationCycleId
+      if (!cycleId) {
+        throw new Error('请先加载校准列表后重试')
+      }
+      const reviews = await request(
+        withQuery(`/api/hcm/performance/cycles/${cycleId}/reviews`, { employeeId }))
+      const submitted = (reviews || []).filter(item => item.status === 'SUBMITTED')
+      const manager = submitted.find(item => item.reviewType === 'MANAGER')
+      const self = submitted.find(item => item.reviewType === 'SELF')
+      const calibratedScore = manager?.score ?? self?.score ?? 0
+      await request(`/api/hcm/performance/cycles/${cycleId}/calibrations`, {
         method: 'POST',
-        body: toPerfReviewSubmitRequest(body)
-      })),
-    saveReviewDraft: async (id, body) =>
-      toPerfReviewView(await request(`/api/hcm/performance/reviews/${id}/draft`, {
-        method: 'POST',
-        body: toPerfReviewSubmitRequest(body)
-      })),
-    perfCalibration: async (params = {}) =>
-      toPerfCalibrationList(await request(withQuery('/api/hcm/performance/calibration', params))),
-    calibrateEmployee: async (employeeId, body) =>
-      toPerfCalibrationList(await request(`/api/hcm/performance/calibration/${employeeId}`, {
-        method: 'POST',
-        body: toPerfCalibrationRequest(body)
-      }))
+        body: toPerfCalibrationRequest({ ...body, employeeId }, calibratedScore)
+      })
+      const detail = await request(`/api/hcm/performance/cycles/${cycleId}`)
+      return toPerfCalibrationList(detail)
+    }
   }
 
   // mock 数据已按视图模型构造，真实接口需经 backend.js 适配到同一套字段

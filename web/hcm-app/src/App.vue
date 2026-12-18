@@ -10,6 +10,7 @@ import StatusState from './components/StatusState.vue'
 import AttendanceView from './attendance/AttendanceView.vue'
 import RecruitView from './recruit/RecruitView.vue'
 import PerformanceView from './performance/PerformanceView.vue'
+import { toCandidateConvertRequest } from './recruit/backend'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   HCM_PERMISSIONS,
@@ -73,6 +74,7 @@ const isMock = computed(() => mockEnabled.value)
 
 const client = computed(() => createApi({
   token: props.token,
+  userName: props.userName,
   apiBase: props.apiBase,
   mock: mockEnabled.value
 }))
@@ -456,6 +458,20 @@ function handleCandidateConvert(candidate) {
 async function handleFormSubmit(payload) {
   const mode = form.mode
   if (mode === 'onboard') {
+    const conversion = pendingConversion.value
+    if (conversion) {
+      // 转员工由后端 convert 接口一次性完成建档、开通 IAM 与回写招聘状态
+      const detail = await client.value.convertCandidate(
+        conversion.id, toCandidateConvertRequest(payload))
+      return {
+        employee: {
+          id: detail?.candidate?.convertedEmployeeId || '',
+          name: payload.name,
+          employeeNo: payload.employeeNo
+        },
+        candidate: detail?.candidate || null
+      }
+    }
     return client.value.createEmployee(payload)
   }
   const id = form.employee?.id
@@ -472,15 +488,9 @@ function onFormSubmitted(result) {
   const employee = result?.employee || result
   const conversion = pendingConversion.value
   pendingConversion.value = null
-  if (conversion && employee?.id) {
-    client.value.convertCandidate(conversion.id, { employeeId: employee.id })
-      .then(() => {
-        recruitKey.value += 1
-        showToast(`候选人「${conversion.name}」已转为员工：${employee.name || ''} ${employee.employeeNo || ''}`.trim())
-      })
-      .catch(e => {
-        showToast(`入职已提交，但招聘状态回写失败：${e.message || '请稍后重试'}`)
-      })
+  if (conversion) {
+    recruitKey.value += 1
+    showToast(`候选人「${conversion.name}」已转为员工：${employee?.name || ''} ${employee?.employeeNo || ''}`.trim())
   } else {
     showToast(`${form.mode === 'onboard' ? '入职办理' : '员工变更'}已提交：${employee?.name || ''} ${employee?.employeeNo || ''}`.trim())
   }

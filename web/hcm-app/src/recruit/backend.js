@@ -1,7 +1,35 @@
 // 招聘真实接口适配层：把 /api/hcm/recruit/** 的契约响应转换为组件视图模型。
 // 仅真实模式使用；mock 传输层已直接返回视图模型，两者字段保持一致。
-// 说明：hcm.yaml 当前由后端维护，尚未登记招聘域路径；本层按 /api/hcm/recruit/** 约定命名，
-// 待后端补充契约后只需校对字段映射，不改动组件。
+// 字段以 ecosystem/contracts/openapi/hcm.yaml 的 recruit 部分为准：
+// 需求 DRAFT/OPEN/PAUSED/CLOSED、候选人 NEW/SCREENING/INTERVIEW/OFFER/HIRED/REJECTED、
+// 面试 SCHEDULED/DONE/CANCELLED、Offer PENDING_APPROVAL/APPROVED/REJECTED/ACCEPTED/DECLINED。
+
+const SOURCE_LABELS = {
+  JOB_BOARD: '招聘平台',
+  REFERRAL: '内推',
+  HEADHUNTER: '猎头',
+  CAMPUS: '校园招聘',
+  INTERNAL: '内部竞聘'
+}
+
+const SOURCE_VALUES = Object.entries(SOURCE_LABELS).reduce((acc, [value, label]) => {
+  acc[label] = value
+  return acc
+}, {})
+
+const EMPLOYMENT_LABELS = {
+  FULL_TIME: '全职',
+  PART_TIME: '兼职',
+  INTERN: '实习',
+  DISPATCH: '劳务派遣'
+}
+
+const EMPLOYMENT_VALUES = Object.entries(EMPLOYMENT_LABELS).reduce((acc, [value, label]) => {
+  acc[label] = value
+  return acc
+}, {})
+
+const MODE_LABELS = { ONSITE: '现场面试', VIDEO: '飞书会议', PHONE: '电话面试' }
 
 function pickName(value) {
   if (!value) {
@@ -35,10 +63,69 @@ function listPayload(payload, mapper) {
     items: listOf(payload).map(mapper),
     total: num(payload?.total, listOf(payload).length),
     page: num(payload?.page, 1),
-    size: num(payload?.size, 20),
-    summary: payload?.summary || {},
-    stageCounts: payload?.stageCounts || {}
+    size: num(payload?.size, 20)
   }
+}
+
+function formatDateTime(value) {
+  if (!value) {
+    return ''
+  }
+  return String(value).replace('T', ' ').slice(0, 19)
+}
+
+function toIsoDateTime(value) {
+  if (!value) {
+    return null
+  }
+  const text = String(value).trim().replace(' ', 'T')
+  return text.length === 16 ? `${text}:00` : text
+}
+
+export function parseMoney(value) {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  if (typeof value === 'number') {
+    return value
+  }
+  const text = String(value).replace(/[,，\s]/g, '')
+  const matched = text.match(/(\d+(?:\.\d+)?)/)
+  if (!matched) {
+    return null
+  }
+  const base = Number(matched[1])
+  if (!Number.isFinite(base)) {
+    return null
+  }
+  if (/[kK]/.test(text)) {
+    return Math.round(base * 1000)
+  }
+  if (/[wW万]/.test(text)) {
+    return Math.round(base * 10000)
+  }
+  return base
+}
+
+function offerStatusOf(offers = []) {
+  if (!offers.length) {
+    return null
+  }
+  const sorted = offers.slice().sort((left, right) =>
+    String(right.createdAt || '').localeCompare(String(left.createdAt || '')))
+  return sorted[0]
+}
+
+function stageOf(candidate, offer) {
+  const stage = candidate?.stage || 'NEW'
+  if (stage === 'REJECTED') {
+    return 'REJECTED'
+  }
+  if (stage === 'OFFER' && offer?.status === 'ACCEPTED') {
+    // 契约中候选人接受 Offer 后仍为 OFFER，前端「待入职」列据此派生
+    return 'ONBOARD'
+  }
+  return stage
 }
 
 function departmentOf(source) {
@@ -60,27 +147,30 @@ function requisitionCore(item = {}) {
   const position = positionOf(item)
   return {
     id: item.id,
-    code: item.code || item.requisitionNo || '',
-    title: item.title || item.name || '',
+    code: item.requisitionNo || '',
+    title: item.title || '',
     departmentId: department.id,
     departmentName: department.name,
     positionId: position.id,
     positionName: position.name,
     headcount: num(item.headcount),
-    hired: num(item.hired ?? item.hiredCount),
-    inPipeline: num(item.inPipeline ?? item.candidateCount),
-    priority: item.priority || 'MEDIUM',
-    status: item.status || 'OPEN',
-    owner: pickName(item.owner || item.recruiter),
-    channel: item.channel || '社会招聘',
-    location: item.location || item.workLocation || '',
-    createdAt: item.createdAt || '',
-    targetDate: item.targetDate || item.deadline || '',
-    salaryRange: item.salaryRange || '',
+    hired: num(item.filledCount),
+    inPipeline: num(item.inPipeline),
+    priority: 'MEDIUM',
+    status: item.status || 'DRAFT',
+    employmentType: EMPLOYMENT_LABELS[item.employmentType] || item.employmentType || '',
+    owner: item.ownerName || '',
+    channel: EMPLOYMENT_LABELS[item.employmentType] || '',
+    location: '',
+    createdAt: formatDateTime(item.createdAt),
+    targetDate: '',
+    salaryRange: '',
     description: item.description || '',
-    requirements: item.requirements || '',
+    requirements: '',
     offerCount: num(item.offerCount),
     interviewCount: num(item.interviewCount),
+    openedAt: formatDateTime(item.openedAt),
+    closedAt: formatDateTime(item.closedAt),
     stageCounts: item.stageCounts || {}
   }
 }
@@ -93,204 +183,334 @@ export function toRequisitionPage(payload) {
   return listPayload(payload, toRequisitionView)
 }
 
-export function toRequisitionDetail(payload) {
+export function toRequisitionDetail(payload, candidatesPayload, offersPayload) {
   if (!payload) {
     return null
   }
-  const requisition = toRequisitionView(payload.requisition || payload)
+  const raw = payload.requisition || payload
+  const offers = listOf(offersPayload)
+    .filter(offer => !raw.id || offer.requisitionId === raw.id)
+  const candidates = listOf(candidatesPayload).map(item => {
+    const related = offers.filter(offer => offer.candidateId === item.id)
+    return toCandidateView(item, offerStatusOf(related))
+  })
+  const stageCounts = candidates.reduce((acc, item) => {
+    if (item.status === 'REJECTED') {
+      return acc
+    }
+    acc[item.stage] = (acc[item.stage] || 0) + 1
+    return acc
+  }, {})
+  const requisition = {
+    ...toRequisitionView(raw),
+    inPipeline: candidates.filter(item => item.status !== 'REJECTED').length,
+    offerCount: offers.length,
+    interviewCount: num(raw.interviewCount),
+    stageCounts
+  }
   return {
     requisition,
-    candidates: listOf(payload, ['candidates']).map(toCandidateView),
-    stageCounts: payload.stageCounts || {},
-    interviews: listOf(payload, ['interviews']).map(toInterviewView),
-    offers: listOf(payload, ['offers']).map(toOfferView)
+    candidates,
+    stageCounts,
+    interviews: [],
+    offers: offers.map(toOfferView)
   }
 }
 
 export function toRequisitionRequest(body = {}) {
+  const employmentType = EMPLOYMENT_VALUES[body.channel] || EMPLOYMENT_VALUES[body.employmentType]
+    || 'FULL_TIME'
+  const description = [body.description, body.requirements ? `岗位要求：${body.requirements}` : '']
+    .filter(Boolean)
+    .join('\n')
   return {
-    code: body.code || null,
+    requisitionNo: body.code || body.requisitionNo || '',
     title: body.title,
     departmentId: body.departmentId,
-    positionId: body.positionId || null,
+    positionId: body.positionId,
     headcount: num(body.headcount, 1),
-    priority: body.priority || 'MEDIUM',
-    status: body.status || 'OPEN',
-    owner: body.owner || null,
-    channel: body.channel || '社会招聘',
-    location: body.location || null,
-    targetDate: body.targetDate || null,
-    salaryRange: body.salaryRange || null,
-    description: body.description || null,
-    requirements: body.requirements || null
+    employmentType,
+    ownerEmployeeId: body.ownerEmployeeId || null,
+    description: description || null
   }
 }
 
 export function toRequisitionUpdate(body = {}) {
-  return {
-    title: body.title,
-    headcount: body.headcount === undefined ? undefined : num(body.headcount, 1),
-    priority: body.priority,
-    status: body.status,
-    owner: body.owner,
-    targetDate: body.targetDate,
-    salaryRange: body.salaryRange,
-    description: body.description,
-    requirements: body.requirements
+  const patch = {}
+  if (body.title !== undefined) {
+    patch.title = body.title
   }
+  if (body.headcount !== undefined) {
+    patch.headcount = num(body.headcount, 1)
+  }
+  if (body.description !== undefined) {
+    patch.description = body.description
+  }
+  if (body.channel !== undefined) {
+    patch.employmentType = EMPLOYMENT_VALUES[body.channel] || 'FULL_TIME'
+  }
+  return patch
 }
 
-export function toCandidateView(item = {}) {
+export function toCandidateView(item = {}, offer = null) {
   const requisition = item.requisition || {}
   const department = departmentOf(requisition.id ? requisition : item)
   const position = positionOf(requisition.id ? requisition : item)
+  const stage = stageOf(item, offer)
   return {
     id: item.id,
     name: item.name || '',
-    gender: item.gender || '',
-    phone: item.phone || item.mobile || '',
+    phone: item.mobile || '',
     email: item.email || '',
-    years: num(item.years ?? item.workYears),
-    education: item.education || '',
-    school: item.school || '',
     currentCompany: item.currentCompany || '',
-    expectedSalary: item.expectedSalary || '',
+    expectedSalary: item.expectedSalary === null || item.expectedSalary === undefined
+      ? ''
+      : String(item.expectedSalary),
     requisitionId: requisition.id || item.requisitionId || '',
-    requisitionTitle: requisition.title || item.requisitionTitle || '',
+    requisitionTitle: requisition.title || item.requisitionTitle || item.requisitionNo || '',
     departmentId: department.id,
     departmentName: department.name,
     positionId: position.id,
     positionName: position.name,
-    stage: item.stage || 'NEW',
-    status: item.status || 'ACTIVE',
-    source: item.source || item.channel || '',
-    owner: pickName(item.owner || item.recruiter),
-    appliedAt: item.appliedAt || item.createdAt || '',
-    updatedAt: item.updatedAt || '',
-    rating: num(item.rating),
-    skills: Array.isArray(item.skills) ? item.skills : [],
-    resumeSummary: item.resumeSummary || item.summary || '',
-    note: item.note || item.remark || '',
-    convertedEmployeeId: item.convertedEmployeeId || '',
-    offerId: item.offer?.id || item.offerId || '',
-    offer: item.offer ? toOfferView(item.offer) : null,
+    stage,
+    status: item.stage === 'REJECTED' ? 'REJECTED' : 'ACTIVE',
+    source: SOURCE_LABELS[item.source] || item.source || '',
+    owner: item.ownerName || '',
+    appliedAt: formatDateTime(item.createdAt),
+    updatedAt: formatDateTime(item.updatedAt),
+    rating: 0,
+    skills: [],
+    resumeSummary: item.resume?.fileName ? `简历附件：${item.resume.fileName}` : '',
+    note: item.rejectReason || '',
+    rejectReason: item.rejectReason || '',
+    convertedEmployeeId: item.employeeId || '',
+    offerId: offer?.id || '',
+    offer: offer ? toOfferView(offer) : null,
     interviewCount: num(item.interviewCount),
-    pendingFeedback: num(item.pendingFeedback),
-    nextInterviewAt: item.nextInterviewAt || ''
+    pendingFeedback: 0,
+    nextInterviewAt: ''
   }
 }
 
-export function toCandidatePage(payload) {
-  return listPayload(payload, toCandidateView)
+export function toCandidatePage(payload, offersPayload) {
+  const offers = listOf(offersPayload)
+  const items = listOf(payload).map(item =>
+    toCandidateView(item, offerStatusOf(offers.filter(offer => offer.candidateId === item.id))))
+  const stageCounts = items.reduce((acc, item) => {
+    if (item.status === 'REJECTED') {
+      return acc
+    }
+    acc[item.stage] = (acc[item.stage] || 0) + 1
+    return acc
+  }, {})
+  return {
+    ...listPayload(payload, item => toCandidateView(item, offerStatusOf(
+      offers.filter(offer => offer.candidateId === item.id)))),
+    items,
+    stageCounts,
+    summary: {
+      total: items.filter(item => item.status !== 'REJECTED').length,
+      interview: stageCounts.INTERVIEW || 0,
+      offer: (stageCounts.OFFER || 0) + (stageCounts.ONBOARD || 0),
+      onboard: stageCounts.ONBOARD || 0,
+      rejected: items.filter(item => item.status === 'REJECTED').length
+    }
+  }
 }
 
 export function toCandidateDetail(payload) {
   if (!payload) {
     return null
   }
+  const raw = payload.candidate || payload
+  const offers = listOf(payload, ['offers'])
+  const offer = offerStatusOf(offers)
+  const interviews = listOf(payload, ['interviews']).map(toInterviewView)
+  const timeline = []
+  if (raw.createdAt) {
+    timeline.push({ at: formatDateTime(raw.createdAt), title: '候选人入库', operator: raw.ownerName || '' })
+  }
+  interviews.slice().sort((left, right) => left.scheduledAt.localeCompare(right.scheduledAt))
+    .forEach(item => {
+      timeline.push({
+        at: item.scheduledAt,
+        title: `安排第 ${item.round} 轮面试`,
+        operator: item.interviewer
+      })
+      if (item.feedback) {
+        timeline.push({ at: item.feedback.submittedAt || item.scheduledAt, title: '面试反馈已提交', operator: item.feedback.interviewer })
+      }
+    })
+  offers.forEach(item => {
+    timeline.push({
+      at: formatDateTime(item.approvedAt || item.createdAt),
+      title: `Offer ${item.status}`,
+      operator: item.approver || item.createdBy
+    })
+  })
+  if (raw.employeeId) {
+    timeline.push({ at: '', title: '已转员工建档', operator: raw.employeeId })
+  }
   return {
-    candidate: toCandidateView(payload.candidate || payload),
-    interviews: listOf(payload, ['interviews']).map(toInterviewView),
-    offer: payload.offer ? toOfferView(payload.offer) : null,
-    timeline: listOf(payload, ['timeline']).map(item => ({
-      at: item.at || item.occurredAt || '',
-      title: item.title || item.event || '',
-      operator: pickName(item.operator || item.actor)
-    }))
+    candidate: toCandidateView({ ...raw, requisition: payload.requisition || raw.requisition }, offer),
+    interviews,
+    offer: offer ? toOfferView(offer) : null,
+    offers: offers.map(toOfferView),
+    timeline,
+    // 契约候选人状态机 REJECTED 为终态，不支持恢复
+    canRestore: false
   }
 }
 
 export function toInterviewView(item = {}) {
   const candidate = item.candidate || {}
   const requisition = item.requisition || {}
+  const status = item.status === 'DONE' ? 'COMPLETED'
+    : item.status === 'CANCELLED' ? 'CANCELED' : (item.status || 'SCHEDULED')
+  const score = item.score === null || item.score === undefined ? null : num(item.score)
+  let result = 'PENDING'
+  if (item.feedback) {
+    if (score === null) {
+      result = 'PASS'
+    } else if (score >= 80) {
+      result = 'PASS'
+    } else if (score >= 60) {
+      result = 'HOLD'
+    } else {
+      result = 'FAIL'
+    }
+  }
   return {
     id: item.id,
     candidateId: candidate.id || item.candidateId || '',
     candidateName: candidate.name || item.candidateName || '',
     requisitionId: requisition.id || item.requisitionId || '',
-    requisitionTitle: requisition.title || item.requisitionTitle || '',
-    round: num(item.round, 1),
-    type: item.type || 'TECH',
-    scheduledAt: item.scheduledAt || item.startAt || '',
-    duration: num(item.duration ?? item.durationMinutes, 60),
-    interviewer: pickName(item.interviewer || item.interviewers),
-    location: item.location || '',
-    status: item.status || 'SCHEDULED',
-    result: item.result || 'PENDING',
+    requisitionTitle: requisition.title || item.requisitionNo || '',
+    round: num(item.roundNo, 1),
+    type: item.roundName || 'TECH',
+    scheduledAt: formatDateTime(item.scheduledAt),
+    duration: num(item.durationMinutes, 60),
+    interviewer: item.interviewerName || '',
+    location: MODE_LABELS[item.mode] || item.mode || '',
+    status,
+    result,
     feedback: item.feedback
       ? {
-          score: num(item.feedback.score),
-          strengths: item.feedback.strengths || '',
-          concerns: item.feedback.concerns || '',
-          conclusion: item.feedback.conclusion || '',
-          interviewer: pickName(item.feedback.interviewer) || pickName(item.interviewer),
-          submittedAt: item.feedback.submittedAt || ''
+          score: score === null ? 0 : Math.max(1, Math.round(score / 20)),
+          strengths: '',
+          concerns: '',
+          conclusion: item.feedback,
+          interviewer: item.interviewerName || '',
+          submittedAt: formatDateTime(item.updatedAt || item.scheduledAt)
         }
       : null
   }
 }
 
-export function toInterviewList(payload) {
-  const items = listOf(payload).map(toInterviewView)
+export function toInterviewList(items, candidatesPayload) {
+  const candidateMap = new Map(listOf(candidatesPayload).map(item => [item.id, item]))
+  const list = listOf(items).map(item => {
+    const candidate = candidateMap.get(item.candidateId)
+    const view = toInterviewView(item)
+    if (candidate) {
+      view.candidateName = view.candidateName || candidate.name || ''
+      view.requisitionTitle = view.requisitionTitle || candidate.requisitionTitle || ''
+    }
+    return view
+  })
   return {
-    items,
-    total: num(payload?.total, items.length),
-    summary: payload?.summary || {
-      scheduled: items.filter(item => item.status === 'SCHEDULED').length,
-      completed: items.filter(item => item.status === 'COMPLETED').length,
-      pendingFeedback: items.filter(item => item.status === 'COMPLETED' && item.result === 'PENDING').length
+    items: list,
+    total: list.length,
+    summary: {
+      scheduled: list.filter(item => item.status === 'SCHEDULED').length,
+      completed: list.filter(item => item.status === 'COMPLETED').length,
+      pendingFeedback: list.filter(item => item.status === 'COMPLETED' && item.result === 'PENDING').length
     }
   }
 }
 
 export function toInterviewRequest(body = {}) {
+  const location = String(body.location || '')
+  const mode = /电话/.test(location) ? 'PHONE'
+    : /飞书|视频|腾讯|会议/.test(location) ? 'VIDEO' : 'ONSITE'
   return {
-    candidateId: body.candidateId,
-    round: num(body.round, 1),
-    type: body.type || 'TECH',
-    scheduledAt: body.scheduledAt,
+    roundNo: num(body.round, 1),
+    roundName: body.type || null,
+    interviewerEmployeeId: body.interviewerEmployeeId || null,
+    scheduledAt: toIsoDateTime(body.scheduledAt),
     durationMinutes: num(body.duration, 60),
-    interviewer: body.interviewer,
-    location: body.location || null
+    mode
   }
 }
 
 export function toFeedbackRequest(body = {}) {
+  const score = Math.round((num(body.score, 3) / 5) * 100)
+  const parts = [body.conclusion ? `结论：${body.conclusion}` : '']
+  if (body.strengths) {
+    parts.push(`亮点：${body.strengths}`)
+  }
+  if (body.concerns) {
+    parts.push(`顾虑：${body.concerns}`)
+  }
   return {
-    score: num(body.score),
-    result: body.result || 'PENDING',
-    strengths: body.strengths || '',
-    concerns: body.concerns || '',
-    conclusion: body.conclusion
+    feedback: parts.filter(Boolean).join('；') || '面试反馈',
+    score,
+    result: body.result || null
   }
 }
 
 export function toOfferView(item = {}) {
-  const candidate = item.candidate || {}
-  const requisition = item.requisition || {}
+  const trail = []
+  if (item.createdAt) {
+    trail.push({
+      action: '提交审批',
+      operator: item.createdBy || '',
+      at: formatDateTime(item.createdAt),
+      comment: ''
+    })
+  }
+  if (item.approvedAt) {
+    trail.push({
+      action: item.status === 'REJECTED' ? '审批驳回' : '审批通过',
+      operator: item.approverName || '',
+      at: formatDateTime(item.approvedAt),
+      comment: item.approvalComment || ''
+    })
+  }
+  if (item.acceptedAt) {
+    trail.push({ action: '候选人接受', operator: item.candidateName || '', at: formatDateTime(item.acceptedAt), comment: '' })
+  }
+  if (item.declinedAt) {
+    trail.push({
+      action: '候选人拒绝',
+      operator: item.candidateName || '',
+      at: formatDateTime(item.declinedAt),
+      comment: item.declineReason || ''
+    })
+  }
   return {
     id: item.id,
-    candidateId: candidate.id || item.candidateId || '',
-    candidateName: candidate.name || item.candidateName || '',
-    requisitionId: requisition.id || item.requisitionId || '',
-    requisitionTitle: requisition.title || item.requisitionTitle || '',
-    departmentName: departmentOf(requisition.id ? requisition : item).name,
-    level: item.level || '',
-    salary: item.salary || item.salaryRange || '',
-    bonus: item.bonus || '',
-    expectedOnboardDate: item.expectedOnboardDate || '',
+    candidateId: item.candidateId || '',
+    candidateName: item.candidateName || '',
+    requisitionId: item.requisitionId || '',
+    requisitionTitle: item.requisitionNo || '',
+    departmentName: '',
+    level: '',
+    salary: item.baseSalary === null || item.baseSalary === undefined
+      ? ''
+      : `${item.baseSalary} ${item.currency || 'CNY'}`,
+    baseSalary: item.baseSalary,
+    currency: item.currency || 'CNY',
+    bonus: item.bonus === null || item.bonus === undefined ? '' : String(item.bonus),
+    expectedOnboardDate: item.expiresOn || '',
     status: item.status || 'PENDING_APPROVAL',
-    createdBy: pickName(item.createdBy),
-    createdAt: item.createdAt || '',
-    approver: pickName(item.approver),
-    approvedAt: item.approvedAt || '',
-    comment: item.comment || '',
-    trail: listOf(item, ['trail', 'approvals']).map(step => ({
-      action: step.action || step.status || '',
-      operator: pickName(step.operator || step.approver),
-      at: step.at || step.occurredAt || '',
-      comment: step.comment || ''
-    }))
+    createdBy: item.createdBy || '',
+    createdAt: formatDateTime(item.createdAt),
+    approver: item.approverName || '',
+    approvedAt: formatDateTime(item.approvedAt),
+    comment: item.approvalComment || '',
+    acceptedAt: formatDateTime(item.acceptedAt),
+    trail
   }
 }
 
@@ -299,25 +519,46 @@ export function toOfferList(payload) {
   return {
     items,
     total: num(payload?.total, items.length),
-    summary: payload?.summary || {
+    page: num(payload?.page, 1),
+    size: num(payload?.size, 20),
+    summary: {
       pending: items.filter(item => item.status === 'PENDING_APPROVAL').length,
       approved: items.filter(item => ['APPROVED', 'ACCEPTED'].includes(item.status)).length,
-      rejected: items.filter(item => item.status === 'REJECTED').length
+      rejected: items.filter(item => item.status === 'REJECTED').length,
+      accepted: items.filter(item => item.status === 'ACCEPTED').length
     }
   }
 }
 
 export function toOfferRequest(body = {}) {
   return {
-    candidateId: body.candidateId,
-    level: body.level || null,
-    salary: body.salary || null,
-    bonus: body.bonus || null,
-    expectedOnboardDate: body.expectedOnboardDate || null,
-    comment: body.comment || null
+    baseSalary: parseMoney(body.salary) || parseMoney(body.baseSalary) || 0,
+    bonus: parseMoney(body.bonus),
+    currency: body.currency || 'CNY',
+    expiresOn: body.expectedOnboardDate || body.expiresOn || null
   }
 }
 
-export function toRequirementStageRequest(stage) {
-  return { stage }
+export function toCandidateConvertRequest(body = {}) {
+  return {
+    employeeNo: body.employeeNo || null,
+    departmentId: body.departmentId || null,
+    positionId: body.positionId || null,
+    managerId: body.managerId || null,
+    legalEntityId: body.legalEntityId || null,
+    hireDate: body.hireDate || null,
+    probationMonths: body.probationMonths === undefined || body.probationMonths === null
+      ? null
+      : num(body.probationMonths, 3),
+    username: body.username || null,
+    gender: body.gender === '男' ? 'MALE' : body.gender === '女' ? 'FEMALE' : (body.gender || null),
+    mobile: body.phone || body.mobile || null,
+    email: body.email || null,
+    birthDate: body.birthDate || null,
+    idCardNo: body.idCardNo || null
+  }
+}
+
+export function toRequisitionStatusRequest(stage) {
+  return { status: stage, reason: null }
 }

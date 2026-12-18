@@ -24,6 +24,9 @@ const currentCycle = computed(() => props.cycles.find(item => item.id === props.
 const maxRatio = computed(() => Math.max(1, ...data.distribution.map(item => item.ratio || 0)))
 const canPublish = computed(() =>
   props.canClose && currentCycle.value && currentCycle.value.status !== 'CLOSED')
+// 契约要求周期先进入 CALIBRATION 才能校准与关闭
+const canStartCalibration = computed(() =>
+  props.canWrite && currentCycle.value?.status === 'ACTIVE')
 
 function flash(text) {
   toast.value = text
@@ -90,8 +93,24 @@ async function save() {
   }
 }
 
-async function publish() {
-  if (!canPublish.value || busy.value) {
+async function startCalibration() {
+  if (!canStartCalibration.value || busy.value) {
+    return
+  }
+  busy.value = 'start'
+  try {
+    await props.client.startPerfCalibration(props.cycleId, { comment: '目标与评价完成，进入校准阶段' })
+    flash('已进入校准阶段')
+    await load()
+    emit('changed', '已进入校准阶段')
+  } catch (e) {
+    flash(e.message || '进入校准阶段失败')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function publish() {  if (!canPublish.value || busy.value) {
     return
   }
   busy.value = 'publish'
@@ -124,6 +143,15 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         </label>
         <div class="hcm-goal-toolbar-actions">
           <span class="hcm-badge tone-info">{{ scope === 'TEAM' ? '团队视图' : '个人视图' }}</span>
+          <button
+            v-if="canStartCalibration"
+            class="hcm-btn"
+            type="button"
+            :disabled="Boolean(busy)"
+            @click="startCalibration"
+          >
+            {{ busy === 'start' ? '提交中…' : '进入校准阶段' }}
+          </button>
           <button
             class="hcm-btn primary"
             type="button"

@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公（P0 八单元收口）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标（P0 八单元收口，丰麟云人力五单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -13,6 +13,7 @@
 > P15 在 `domains/pay` + `web/pay-app` 交付「丰麟云人力·薪酬与个税」（FL-HCM-03）：薪资项目与城市社保公积金配置、专项附加扣除、员工薪资档案、月度算薪批次（试算→提交审批→审批→锁定）、工资表逐人明细、工资条发放与员工自助、累计预扣个税明细、银行代发 CSV；审批通过发布 `fl.pay.payroll.approved.v1` 由财务会计幂等生成工资凭证（借职工薪酬 / 贷社保、公积金、个税、银行存款），工资条发布 `fl.pay.payslip.issued.v1`，契约见 `ecosystem/contracts/openapi/pay.yaml`。
 > P16 在 `domains/oac` + `web/oac-app` 交付「丰麟云协同·协同办公」（FL-OAC-01）：公告中心（草稿→发布→撤回、置顶、已读回执按人去重）、文档库（目录、版本历史、公开/部门/私有可见性）、会议室与预约（时段冲突检测、参会人回执、会议纪要）、日程（个人/团队）、任务看板（待处理→进行中→待验收→已完成状态机、评论、改派事件）；发布 `fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、`fl.oac.task.assigned.v1`，契约见 `ecosystem/contracts/openapi/oac.yaml`。
 > P0 收口：应用中心八个单元（费用报销、组织人事、考勤与排班、财务会计、固定资产、合同全生命周期、薪酬与个税、协同办公）全部可启动并走真实 `/api/**` 接口；「登录 → 选租户 → 工作台 → 应用中心 → 业务域 → 管理端审计」主链保持不变。
+> P17 在 `domains/hcm` + `web/hcm-app` 补齐「丰麟云人力·招聘与人才」（FL-HCM-03）与「丰麟云人力·绩效与目标」（FL-HCM-04）：招聘需求 → 候选人管道 → 面试与反馈 → Offer 审批/接受 → 转员工（同时开通 IAM 账号并回写花名册）；绩效周期 → 目标与 OKR → 自评/上级评/互评 → 校准 → 关闭并生成结果。应用中心新增 `fl-hcm-recruit`「招聘与人才」`/apps/hcm?tab=recruit` 与 `fl-hcm-perf`「绩效与目标」`/apps/hcm?tab=performance`，丰麟云人力自此组织人事、考勤与排班、招聘与人才、绩效与目标、薪酬与个税五个单元齐备；契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 recruit/performance 部分。
 
 ---
 
@@ -58,6 +59,13 @@
 | 协同办公（P16 / FL-OAC-01） | 独立微应用：协同首页（速览 + 公告/会议/待办/任务聚合）、公告中心（发布/撤回/置顶/已读回执）、文档库（目录树、版本历史、公开/部门/私有可见性、关键词检索）、会议室与预约（月历、时段冲突检测、参会人回执、会议纪要）、日程（个人/团队周视图）、任务看板（5 状态、评论、改派） |
 | 协同服务与事件（P16） | `domains/oac` 独立服务与独立库（8093，Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__oac_rls.sql`）；公告 `DRAFT/PUBLISHED/WITHDRAWN`、会议 `BOOKED/FINISHED/CANCELLED`、任务 `TODO/IN_PROGRESS/REVIEW/DONE/CANCELLED`；发布 `fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、`fl.oac.task.assigned.v1` |
 | 协同权限点（P16） | `oac:read`、`oac:announcement:write`、`oac:document:write`、`oac:meeting:write`、`oac:task:write`（IAM `V15__oac_permissions.sql`，按平台管理员/租户管理员/OA 管理员/HR 管理员/员工授予）；`EMPLOYEE` 仅 `oac:read` |
+| 招聘与人才（P17 / FL-HCM-03） | 独立入口 `/apps/hcm?tab=recruit`：招聘需求（部门/岗位/编制/状态机 `DRAFT/OPEN/PAUSED/CLOSED`）、候选人管道（`NEW/SCREENING/INTERVIEW/OFFER/HIRED/REJECTED`）、面试安排与单轮反馈评分、Offer 审批（`PENDING_APPROVAL/APPROVED/REJECTED/ACCEPTED/DECLINED`）与候选人接受/拒绝、候选人转员工（复用 HCM 入职并同步开通 IAM 账号、回填花名册与到岗人数，满员自动关闭需求） |
+| 招聘服务与事件（P17） | `domains/hcm` 内 `RecruitController/RecruitService/RecruitOfferService`，Flyway `V8__talent.sql`（10 张业务表均带 `tenant_id`）+ PostgreSQL `V102__talent_rls.sql`；发布 `fl.hcm.requisition.opened.v1`、`fl.hcm.offer.accepted.v1`，经事务性 Outbox 幂等投递 |
+| 招聘权限点（P17） | `hcm:recruit:read`、`hcm:recruit:write`、`hcm:recruit:approve`（IAM `V16__talent_permissions.sql`，平台管理员/租户管理员/HR 管理员全量，HR 经理只读+维护） |
+| 绩效与目标（P17 / FL-HCM-04） | 独立入口 `/apps/hcm?tab=performance`：绩效周期（`DRAFT/ACTIVE/CALIBRATION/CLOSED`，`ALL/DEPARTMENT` 范围）、目标与 OKR（目标、关键结果、权重、进度）、自评/上级评/互评（自评仅本人、上级评须直属上级、提交后不可重复）、校准（校准分与等级）与周期关闭生成 `perf_result`（自评分/上级分/最终分/等级/分布桶） |
+| 绩效服务与事件（P17） | `PerfController/PerfService`，同库 `V8/V9/V102`；关闭周期发布 `fl.hcm.performance.cycle.closed.v1`，结果按 `(tenant, cycle, employee)` 幂等 upsert |
+| 绩效权限点（P17） | `hcm:perf:read`、`hcm:perf:write`、`hcm:perf:close`（IAM `V16__talent_permissions.sql`；员工自助仅 read/write，关闭周期需 close） |
+| 招聘/绩效演示账号（P17） | IAM `V17__talent_self_account.sql` 新增 `zhengshuang / User@12345`（郑爽，`emp_demo_010`，EMPLOYEE），用于员工自助自评与「招聘转员工」后的账号验证 |
 | P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
@@ -230,6 +238,17 @@ npm test -w @fl/oac-app
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
+
+# 本机 8087/8088 被预览代理占用时（本次联调环境即如此），按 README 变量覆盖端口
+FL_HCM_PORT=18087 FL_FIN_PORT=18088 \
+FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
+scripts/start-local.sh --no-build
+FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
+python3 scripts/smoke-test.py
+
+# PostgreSQL 全量冒烟（需本地 PostgreSQL，建库见 deploy/postgres/init.sql）
+FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD=fenglin_p0 \
+SPRING_PROFILES_ACTIVE=postgres scripts/start-local.sh --no-build
 ```
 
 | 测试 | 覆盖 |
@@ -261,6 +280,12 @@ python3 scripts/smoke-test.py
 | `ExpenseApprovalThresholdTest` | 金额阈值默认不启用与超阈值升级回退审批人 |
 | `IamApproverEndpointTest` | 内部审批人候选：租户管理员优先、HR 管理员回退、排除申请人、租户隔离 |
 | `WorkbenchHcmLinkageTest` | 待办展示申请人/部门/金额/审批人、非审批人 403、HCM 离职消息幂等 |
+| `RecruitStateMachineTest` / `RecruitOfferApprovalTest` / `RecruitConversionTest` | 需求→候选人阶段机、Offer 审批/接受/拒绝、转员工建员工+Iam 开通+需求到岗回写 |
+| `PerfCycleTest` | 目标/OKR、自评与上级评权限与幂等、校准、关闭周期生成结果与等级分布 |
+| `PerfPermissionTest` / `TalentTenantIsolationTest` / `TalentRlsPolicyMigrationTest` | `hcm:recruit|perf:*` 权限点、跨租户隔离、PostgreSQL RLS 迁移契约 |
+| `TalentEventIdempotencyTest` / `TalentSmokeFlowTest` | 招聘/绩效领域事件重复投递幂等、招聘到绩效全链路 |
+| `recruit/mock.spec.js`、`PipelineBoard/OfferApprovals.spec.js` | 招聘演示数据层、管道列与推进、Offer 审批/接受/驳回校验 |
+| `performance/mock.spec.js`、`GoalsView/ReviewForm/CalibrationView.spec.js` | 绩效演示数据层、目标表单与 OKR、评价提交校验、校准与发布 |
 | `transport.spec.js`（hcm-app） | 演示数据层路由、入转调离状态流转与查询 |
 | `OrgView/RosterView/EmployeeDetail/EmployeeForm.spec.js` | 组织树与编制、花名册筛选分页、员工档案与时间线、入职/转正/调岗/离职表单校验与提交 |
 | `FinAccountTest` / `FinVoucherWorkflowTest` | 科目树与元数据、子科目创建并用于凭证；凭证录入/提交/审核/记账/红冲与状态机 |
@@ -639,6 +664,45 @@ python3 scripts/smoke-test.py
 
 ---
 
+## 3.8 P17 招聘与人才 / 绩效与目标集成说明
+
+招聘与绩效由两个独立交付分支（后端 `13575d2`、前端 `4f4a163`）并入 P0 收口基线 `8546e6f`，集成分支 `talent-integration`。两端对接口径不一致，本分支以 `ecosystem/contracts/openapi/hcm.yaml` + `domains/hcm` 现有实现为唯一契约基线，只调整前端真实模式适配层，不改后端业务规则：
+
+| # | 能力 | 前端原假设 | 后端契约（hcm.yaml / domains/hcm） | 最小修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 招聘/绩效元数据 | `GET /recruit/meta`、`GET /performance/meta` | 无独立 meta 接口 | 复用组织人事 `GET /api/hcm/meta/options`；界面实际未强依赖 |
+| 2 | 招聘需求详情 | 返回需求 + 候选人 + 面试 + Offer | `GET /recruit/requisitions/{id}` 仅返回需求 | 并行拉 `candidates?requisitionId=` 与 `offers` 组装，阶段计数前端派生 |
+| 3 | 候选人状态机 | `advance` / `reject` / `restore` 子资源 | 统一 `POST /recruit/candidates/{id}/stage`，`REJECTED` 为终态 | 统一走 stage；`ONBOARD` 不再是合法 stage，转员工前隐藏「恢复候选人」 |
+| 4 | 面试列表 | `GET /recruit/interviews` 全局分页 | 仅 `GET /recruit/candidates/{id}/interviews` | 先取 `INTERVIEW/OFFER/HIRED` 候选人，再聚合各自面试 |
+| 5 | 面试安排 | `POST /recruit/interviews`，面试官为姓名文本 | `POST /recruit/candidates/{id}/interviews`，`interviewerEmployeeId` | 面试官姓名按花名册解析为员工 ID；`DONE/CANCELLED` 映射为前端 `COMPLETED/CANCELED` |
+| 6 | 面试结果 | `result = PASS/HOLD/FAIL` | 仅 `feedback` 文本 + `score` 0-100 | 提交时结论/亮点/顾虑拼为 feedback、1-5 分换算百分制；展示时按分数派生结果 |
+| 7 | Offer 创建 | `POST /recruit/offers`，薪资为文本 | `POST /recruit/candidates/{id}/offers`，`baseSalary` 数值 + 币种 | 薪资文本解析为月薪数值（支持 K/万），补 CNY；审批/接受/拒绝路径一致 |
+| 8 |  Offer 后阶段 | 接受后候选人直接 `ONBOARD` | 接受后候选人仍为 `OFFER`，转员工需 `OFFER` + `ACCEPTED` | 前端以「OFFER + ACCEPTED」派生「待入职」列；接受时把 `INTERVIEW` 补齐到 `OFFER` |
+| 9 | 转员工 | 先 `POST /employees` 建档，再 `convertCandidate({employeeId})` | `POST /recruit/candidates/{id}/convert` 一次性建员工、开通 IAM、回写招聘状态 | 前端直接调用 convert，入职表单字段映射为 `CandidateConvertRequest`，不再二次建档 |
+| 10 | 绩效目标 | `GET/POST /performance/goals` | `GET/POST /performance/cycles/{cycleId}/goals` | 目标列表/创建挂到周期路径；`DONE` 映射 `ACHIEVED` |
+| 11 | 评价 | `reviews` 全局列表、单条 GET、`/submit`、`/draft` 子资源 | 仅 `GET/POST /performance/cycles/{cycleId}/reviews`，`submit` 为请求体布尔 | 列表/提交统一走周期资源；前端用周期目标补齐「待填写」任务，提交即 upsert |
+| 12 | 评价字段 | 业绩/能力/价值观三维 1-5 + 等级 S/A/B+/B/C | 单值 `score` 0-100 + `grade` A/B/C/D | 适配层取三维均值×20 为 score，等级 S→A、B+→B；展示时按 score 等分还原三维 |
+| 13 | 校准 | `GET /performance/calibration`、`POST /calibration/{employeeId}` | `POST /performance/cycles/{cycleId}/calibrations`，必须带 `calibratedScore` | 校准名单由周期详情（评价+校准+结果）聚合；提交时取上级/自评分补齐校准分，`remark` → `comment` |
+| 14 | 关闭周期 | `POST /performance/cycles/{id}/close` | `POST /performance/cycles/{id}/status`，须 `ACTIVE → CALIBRATION → CLOSED` | 关闭改走 status；校准页新增「进入校准阶段」动作，发布按钮仍一键关闭并生成结果 |
+| 15 | 状态枚举 | 周期 `GOAL_SETTING/IN_PROGRESS/SELF_REVIEW/MANAGER_REVIEW` 等 | 周期 `DRAFT/ACTIVE/CALIBRATION/CLOSED`；目标 `DRAFT/ACTIVE/ACHIEVED/CLOSED` | 前端常量补齐契约取值（保留 mock 旧值），展示以契约值为准 |
+
+补充数据：IAM `V17__talent_self_account.sql` 新增 `zhengshuang / User@12345`（郑爽，`emp_demo_010`），用于员工自助自评闭环；组织人事员工详情新增「系统账号」区块，转员工后可直接核对 IAM 账号与激活状态。
+
+集成验证结果（2026-12-18，本机真实运行）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 242 个用例，0 失败 / 0 错误 |
+| 前端依赖与构建 | `npm install`、`npm run build` | 六个微应用 + 工作台构建通过 |
+| 工作台测试 | `npm test -w @fl/workbench` | 22 个用例通过 |
+| 人力微应用测试 | `npm test -w @fl/hcm-app` | 62 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 全部用例通过（应用清单 14 订阅 / 16 总数） |
+| PostgreSQL 冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 全部用例通过；`fl_hcm` 28 条 RLS 策略含 10 张招聘/绩效表 |
+| 招聘真实联调 | 浏览器 HR 全流程 | 新建需求 → 开启 → 管道推进 → 面试+反馈 → Offer 审批/接受 → 转员工 → 花名册出现 `P19-0103`，IAM 账号 `p19-0103`（待激活） |
+| 绩效真实联调 | 浏览器 HR/员工/经理全流程 | 目标 OKR → 郑爽自评 → 王强上级评 → 校准 B → 关闭周期，结果 7 人、分布 A/B/C 正常 |
+
+> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。
+
 ## 4. 目录结构
 
 ```
@@ -663,7 +727,7 @@ fenglin-cloud-hub/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
 │   ├── expense-app/                 # 费用微应用（独立 ESM 产物）
-│   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班，独立 ESM 产物，经 /apps/hcm 装载）
+│   └── hcm-app/                     # 人力微应用（组织人事 + 考勤与排班 + 招聘与人才 + 绩效与目标，经 /apps/hcm?tab= 装载）
 │   ├── eam-app/                     # 固定资产微应用（独立 ESM 产物，经 /apps/eam 装载）
 │   ├── grc-app/                     # 合同微应用（独立 ESM 产物，经 /apps/grc 装载）
 │   └── pay-app/                     # 薪酬与个税微应用（独立 ESM 产物，经 /apps/pay 装载）
@@ -679,9 +743,9 @@ fenglin-cloud-hub/
 └── .github/workflows/ci.yml         # 后端测试 + 前端构建
 
 每个服务的数据层：
-platform/iam|tenant|audit、domains/expense
-├── src/main/resources/db/migration/V*__*.sql       # H2 / PostgreSQL 共用
-└── src/main/resources/db/postgresql/V100__rls.sql  # 仅 postgres profile
+platform/iam|tenant|audit、domains/expense|hcm
+├── src/main/resources/db/migration/V*__*.sql       # H2 / PostgreSQL 共用（招聘绩效见 hcm V8/V9，IAM V16/V17）
+└── src/main/resources/db/postgresql/V100__rls.sql  # 仅 postgres profile（招聘绩效见 V102__talent_rls.sql）
 ```
 
 
@@ -825,6 +889,18 @@ docker compose --profile kafka up --build
 
 P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有效；P0-002（H2 不引入 Flyway）、P0-005（审计同步 HTTP）、P0-007（未启用 RLS）已由 P1-001/002/003 取代。
 
+### 9.1.1 P1 能力矩阵与进度（截至本次集成）
+
+| 产品单元 | 应用 ID / 入口 | 后端 | 前端 | 状态 |
+| --- | --- | --- | --- | --- |
+| 组织人事 | `fl-hcm` / `/apps/hcm` | `domains/hcm` | `web/hcm-app`（总览/花名册/详情） | 已交付（P3） |
+| 考勤与排班 | `fl-hcm` / `/apps/hcm?tab=attendance` | `domains/hcm` | `web/hcm-app`（打卡/排班） | 已交付（P8） |
+| 招聘与人才 | `fl-hcm-recruit` / `/apps/hcm?tab=recruit` | `RecruitController/RecruitService/RecruitOfferService` | 需求、管道、面试、Offer 审批、转员工 | **本次并入，真实接口联调通过** |
+| 绩效与目标 | `fl-hcm-perf` / `/apps/hcm?tab=performance` | `PerfController/PerfService` | 周期、目标/OKR、自评/上级评、校准、结果 | **本次并入，真实接口联调通过** |
+| 薪酬与个税 | `fl-pay` / `/apps/pay` | `domains/pay` | `web/pay-app` | 已交付（P15） |
+
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，无 mock 开关；工作台应用中心订阅数由 12 → 14，应用总数由 14 → 16，`scripts/smoke-test.py` 已同步断言。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布。
+
 ### 9.2 架构缺口与待办（按优先级）
 
 | # | 缺口 | 影响 | 计划 |
@@ -844,6 +920,9 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 13 | 统一待办/消息/搜索仍由前端 mock 层提供 | 工作台聚合能力未接真实中台 | P1 前端与契约已交付，待中台待办/消息服务接入；统一搜索未开始 |
 | 14 | 前端应用清单未服务端化 | 应用订阅与权限驱动菜单未打通 | P1 已由 `workbench.yaml` 定义清单与订阅接口，待服务端实现 |
 | 15 | 员工投影为最终一致，RLS 下不做跨租户启动全量同步 | HCM 事件延迟或未投递时，首次访问按租户兜底同步；极端情况下短暂显示无档案 | P5 已本地验证；生产需接入统一事件平台并监控消费延迟 |
+| 16 | 绩效周期暂无「新建周期」界面（后端 `POST /performance/cycles` 已具备） | 只能使用种子周期，无法在 UI 完成周期创建 | P1 补齐周期创建/范围选择表单 |
+| 17 | 面试同候选人同轮次重复提交返回 500 而非 409 | 契约文档约定冲突返回 409，前端只能提示服务内部错误 | P1 将 `DuplicateKeyException` 映射为 409，并加重复轮次校验 |
+| 18 | 招聘「已淘汰」候选人在管道看板无独立列 | 拒绝后仅能在需求详情/接口查看，看板筛选体验不完整 | P1 增加终态列或候选池视图 |
 
 ---
 
@@ -996,3 +1075,24 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 个税明细 | 银行代发 |
 | --- | --- |
 | ![个税明细](docs/screenshots/62-pay-tax-detail.png) | ![银行代发](docs/screenshots/63-pay-bank-payment.png) |
+
+### 12.8 P17 招聘与绩效（真实接口 `/api/hcm/recruit/**`、`/api/hcm/performance/**`）
+
+招聘全流程：HR 登录 → 工作台 → 应用中心「招聘与人才」→ 新建需求并开启 → 候选人管道流转 → 面试安排与反馈 → Offer 审批/接受 → 转员工 → 组织人事花名册与 IAM 账号核对。
+
+| 新建需求并开启 | 面试安排与反馈 |
+| --- | --- |
+| ![新建需求](docs/screenshots/80-live-recruit-requisition.jpg) | ![面试反馈](docs/screenshots/81-live-interview-feedback.jpg) |
+
+| Offer 接受后转员工 | 花名册新增员工与 IAM |
+| --- | --- |
+| ![转员工](docs/screenshots/82-live-convert-employee.jpg) | ![员工详情](docs/screenshots/21-hcm-transfer-confirm.png) |
+
+绩效全流程：进入周期 → 目标与 OKR → 员工自评（zhengshuang）→ 上级评价（hrmanager）→ 校准 → 关闭并生成结果。
+
+| 目标与 OKR | 周期关闭与结果分布 |
+| --- | --- |
+| ![绩效目标](docs/screenshots/83-live-perf-goals.jpg) | ![绩效结果](docs/screenshots/84-live-perf-results.jpg) |
+
+> 上述 80-84 为本次集成分支的真实接口联调截图（无「演示数据」标记）；73-79 为前端交付自带界面截图。
+

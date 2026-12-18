@@ -43,6 +43,8 @@ const offerAction = reactive({ open: false, action: 'approve', comment: '' })
 const canAdvance = computed(() =>
   Boolean(nextStage(candidate.value?.stage)) && candidate.value?.status !== 'REJECTED')
 const alreadyConverted = computed(() => Boolean(candidate.value?.convertedEmployeeId))
+// 契约候选人状态机 REJECTED 为终态，真实模式由适配层标记 canRestore=false
+const canRestore = computed(() => props.detail?.canRestore !== false)
 
 function flash(text) {
   toast.value = text
@@ -342,7 +344,7 @@ function openOfferAction(action) {
                     标记淘汰
                   </button>
                   <button
-                    v-if="canWrite && candidate.status === 'REJECTED'"
+                    v-if="canWrite && canRestore && candidate.status === 'REJECTED'"
                     class="hcm-btn"
                     type="button"
                     @click="restore"
