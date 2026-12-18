@@ -1,30 +1,48 @@
 // 制造域应用数据访问：mock 开关、真实接口调用与集中适配层
 // mock 默认开启；显式切换：VITE_MOM_MOCK=0、?momMock=0、界面右上角开关（localStorage fl.mom.mock）
-// 真实模式的路径与请求体按 /api/mom/** 的 REST 约定实现，字段差异集中在 backend.js；
-// 后端契约 mom.yaml 并行产出后将在此收敛，组件与视图模型不变。
+// 真实模式路径与请求体严格对齐契约 ecosystem/contracts/openapi/mom.yaml（/api/mom/**）；
+// 字段、枚举、百分比口径与聚合结构差异集中在 ./backend.js，组件与视图模型不变。
 import { createMockTransport } from './mock/transport'
 import {
-  toAps,
+  toApsView,
   toBom,
   toBomPage,
-  toCapacity,
+  toCapacityView,
   toEcn,
   toEcnPage,
   toEcnRequest,
   toMps,
-  toMpsPage,
+  toMpsListPage,
   toMpsRequest,
-  toMpsUpdateRequest,
   toMrpRequest,
-  toMrpRun,
-  toOperationRequest,
+  toMrpRunDetail,
+  toOperationUpdateRequest,
   toRouting,
+  toScheduleRequest,
   toWorkOrder,
   toWorkOrderPage
 } from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
 const MOCK_STORAGE_KEY = 'fl.mom.mock'
+
+// 视图枚举 → 契约枚举
+const BOM_STATUS_PARAM = { DRAFT: 'DRAFT', RELEASED: 'RELEASED', INACTIVE: 'OBSOLETE' }
+const MPS_STATUS_PARAM = { DRAFT: 'DRAFT', CONFIRMED: 'RELEASED', CLOSED: 'CLOSED' }
+const WORK_ORDER_STATUS_PARAM = { PLANNED: 'DRAFT', RELEASED: 'RELEASED', IN_PROGRESS: 'IN_PROGRESS', DONE: '' }
+
+function versionLabel(value) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? `V${number}.0` : String(value || '')
+}
+
+/** 契约 Bom 只有直接组件行，结构层级需从多级树推导 */
+function treeDepth(children = []) {
+  if (!children.length) {
+    return 0
+  }
+  return 1 + Math.max(...children.map(node => treeDepth(node.children)))
+}
 
 export function isMockEnabled() {
   const env = import.meta.env.VITE_MOM_MOCK
@@ -100,6 +118,7 @@ export function createApi({
   transport
 } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
+  const cache = { plantId: '', materials: new Map() }
 
   async function request(path, { method = 'GET', body } = {}) {
     if (mockTransport && mockTransport.handles(path)) {
@@ -142,22 +161,120 @@ export function createApi({
     return mock ? data : (adapter ? adapter(data) : data)
   }
 
+  // ------------------------------------------------ 真实模式公共解析
+  async function firstPlantId() {
+    if (cache.plantId) {
+      return cache.plantId
+    }
+    const plants = await request('/api/mom/plants')
+    const plant = (plants || [])[0]
+    if (!plant) {
+      throw new Error('制造域未维护工厂主数据，无法创建主生产计划')
+    }
+    cache.plantId = plant.id
+    return cache.plantId
+  }
+
+  async function materialByCode(code) {
+    const keyword = String(code || '').trim()
+    if (!keyword) {
+      throw new Error('请填写物料编码')
+    }
+    if (cache.materials.has(keyword)) {
+      return cache.materials.get(keyword)
+    }
+    const list = await request(withQuery('/api/mom/materials', { keyword }))
+    const material = (list || []).find(item => item.code === keyword)
+    if (!material) {
+      throw new Error(`物料编码 ${keyword} 不存在，请先在制造主数据中维护`)
+    }
+    cache.materials.set(keyword, material)
+    return material
+  }
+
+  /** 工艺路线按物料维护（契约无 /boms/{id}/routing 子资源） */
+  async function routingRawOfBom(bomId) {
+    const bom = await request(`/api/mom/boms/${bomId}`)
+    const list = await request(withQuery('/api/mom/routings', { materialId: bom.materialId }))
+    const rows = Array.isArray(list) ? list : []
+    return {
+      bom,
+      routing: rows.find(item => item.status === 'DRAFT') || rows[0] || null
+    }
+  }
+
+  async function latestRunId() {
+    const runs = await request('/api/mom/mrp/runs')
+    return (Array.isArray(runs) ? runs : [])[0]?.id || ''
+  }
+
   async function bomDetail(id) {
     if (mock) {
       return call(`/api/mom/boms/${id}`, {}, toBom)
     }
-    // 契约未定：详情聚合按子资源容错拉取，缺失时回落到详情内嵌字段
-    const [detail, versions, routing, ecns] = await Promise.all([
-      request(`/api/mom/boms/${id}`),
-      request(`/api/mom/boms/${id}/versions`).catch(() => null),
-      request(`/api/mom/boms/${id}/routing`).catch(() => null),
-      request(withQuery('/api/mom/ecns', { bomId: id })).catch(() => null)
+    const detail = await request(`/api/mom/boms/${id}`)
+    const [tree, versions, routingList, ecnList] = await Promise.all([
+      request(`/api/mom/boms/${id}/tree`).catch(() => null),
+      request(withQuery('/api/mom/boms', { materialId: detail?.materialId })).catch(() => null),
+      request(withQuery('/api/mom/routings', { materialId: detail?.materialId })).catch(() => null),
+      request('/api/mom/ecns').catch(() => null)
     ])
+    const route = (routingList || []).find(item => item.status === 'RELEASED')
+      || (routingList || [])[0] || null
+    const detailLines = Array.isArray(detail?.lines) ? detail.lines : []
+    const lineByCode = new Map(detailLines.map(line => [line.componentCode, line]))
+    const groups = new Map()
+    detailLines.forEach(line => {
+      if (!line?.substituteGroup) {
+        return
+      }
+      if (!groups.has(line.substituteGroup)) {
+        groups.set(line.substituteGroup, [])
+      }
+      if (line.substitute) {
+        groups.get(line.substituteGroup).push({
+          materialCode: line.componentCode,
+          materialName: line.componentName,
+          priority: line.substituteRank,
+          ratio: 100,
+          remark: line.remark
+        })
+      }
+    })
+    // 多级树把替代料也当作组件行返回，视图按「主料 + 替代料标签」展示
+    const attach = (node, level) => {
+      const line = lineByCode.get(node.materialCode)
+      return {
+        ...node,
+        id: `${level}-${node.materialCode}`,
+        seq: String(level),
+        substitutes: line?.substituteGroup && !line.substitute
+          ? (groups.get(line.substituteGroup) || [])
+          : [],
+        children: (node.children || [])
+          .filter(child => !lineByCode.get(child.materialCode)?.substitute)
+          .map(child => attach(child, level + 1))
+      }
+    }
+    const treeLines = (tree?.children || [])
+      .filter(node => !lineByCode.get(node.materialCode)?.substitute)
+      .map(node => attach(node, 1))
     return toBom({
-      ...(detail || {}),
-      versions: versions ?? detail?.versions,
-      route: routing ?? detail?.route,
-      ecns: ecns?.items ?? ecns ?? detail?.ecns
+      ...detail,
+      name: detail?.materialName,
+      version: versionLabel(detail?.version),
+      lines: treeLines.length ? treeLines : detailLines,
+      lineCount: detail?.lineCount,
+      substituteCount: detailLines.filter(line => line.substitute).length,
+      versions: (versions || []).map(item => ({
+        version: versionLabel(item.version),
+        status: item.status,
+        effectiveFrom: item.effectiveFrom,
+        releasedBy: item.releasedBy,
+        description: item.description
+      })),
+      route: route ? { ...route, version: versionLabel(route.version) } : null,
+      ecns: (ecnList || []).filter(item => item.targetBomId === id)
     })
   }
 
@@ -165,46 +282,107 @@ export function createApi({
     mock,
 
     // BOM 清单与详情
-    boms: params => call(
-      withQuery('/api/mom/boms', params),
-      {},
-      toBomPage
-    ),
+    boms: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/boms', params), {}, toBomPage)
+      }
+      const list = await request(withQuery('/api/mom/boms', {
+        keyword: params.keyword,
+        materialId: params.materialId,
+        status: BOM_STATUS_PARAM[params.status] || ''
+      }))
+      // 清单里的结构层级/替代料来自多级树与替代料行，最多补齐 12 条，避免逐条 N+1
+      const items = await Promise.all((list || []).map(async (item, index) => {
+        const substituteCount = (item.lines || []).filter(line => line.substitute).length
+        if (index >= 12 || !(item.lines || []).length) {
+          return { ...item, substituteCount }
+        }
+        const tree = await request(`/api/mom/boms/${item.id}/tree`).catch(() => null)
+        return {
+          ...item,
+          substituteCount,
+          levelCount: treeDepth(tree?.children || []) || undefined
+        }
+      }))
+      return toBomPage(items)
+    },
     bom: id => bomDetail(id),
-    releaseBom: (id, body = {}) => call(
-      `/api/mom/boms/${id}/release`,
-      { method: 'POST', body },
-      toBom
-    ),
+    releaseBom: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/boms/${id}/release`, { method: 'POST', body }, toBom)
+      }
+      await request(`/api/mom/boms/${id}/release`, { method: 'POST' })
+      return bomDetail(id)
+    },
 
     // 工艺路线与工序参数
-    routing: bomId => call(
-      `/api/mom/boms/${bomId}/routing`,
-      {},
-      toRouting
-    ),
-    updateOperation: (bomId, operationId, body) => call(
-      `/api/mom/boms/${bomId}/routing/operations/${operationId}`,
-      { method: 'PUT', body: mock ? body : toOperationRequest(body) },
-      toRouting
-    ),
-    releaseRoute: (bomId, body = {}) => call(
-      `/api/mom/boms/${bomId}/routing/release`,
-      { method: 'POST', body },
-      toRouting
-    ),
+    routing: async bomId => {
+      if (mock) {
+        return call(`/api/mom/boms/${bomId}/routing`, {}, toRouting)
+      }
+      const { routing } = await routingRawOfBom(bomId)
+      if (!routing) {
+        const error = new Error('该物料未维护工艺路线')
+        error.status = 404
+        throw error
+      }
+      return toRouting({ ...routing, bomId, version: versionLabel(routing.version) })
+    },
+    updateOperation: async (bomId, operationId, body) => {
+      if (mock) {
+        return call(`/api/mom/boms/${bomId}/routing/operations/${operationId}`,
+          { method: 'PUT', body }, toRouting)
+      }
+      const { routing } = await routingRawOfBom(bomId)
+      if (!routing) {
+        throw new Error('该物料未维护工艺路线')
+      }
+      if (!(routing.operations || []).some(item => item.id === operationId)) {
+        throw new Error('工序不存在或已被覆盖，请刷新后重试')
+      }
+      const updated = await request(`/api/mom/routings/${routing.id}`, {
+        method: 'PUT',
+        body: toOperationUpdateRequest(routing, operationId, body)
+      })
+      return toRouting({ ...updated, bomId, version: versionLabel(updated.version) })
+    },
+    releaseRoute: async (bomId, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/boms/${bomId}/routing/release`, { method: 'POST', body }, toRouting)
+      }
+      const { routing } = await routingRawOfBom(bomId)
+      if (!routing) {
+        throw new Error('该物料未维护工艺路线')
+      }
+      const released = await request(`/api/mom/routings/${routing.id}/release`, { method: 'POST' })
+      return toRouting({ ...released, bomId, version: versionLabel(released.version) })
+    },
 
     // ECN 变更
-    ecns: params => call(
-      withQuery('/api/mom/ecns', params),
-      {},
-      toEcnPage
-    ),
-    createEcn: body => call(
-      '/api/mom/ecns',
-      { method: 'POST', body: mock ? body : toEcnRequest(body) },
-      toEcn
-    ),
+    ecns: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/ecns', params), {}, toEcnPage)
+      }
+      const list = await request(withQuery('/api/mom/ecns', {
+        keyword: params.keyword,
+        status: params.status
+      }))
+      const items = params.type
+        ? (list || []).filter(item => (item.changeType || 'BOM') === params.type)
+        : (list || [])
+      return toEcnPage(items)
+    },
+    createEcn: async body => {
+      if (mock) {
+        return call('/api/mom/ecns', { method: 'POST', body }, toEcn)
+      }
+      const bom = await request(`/api/mom/boms/${body.bomId}`)
+      const created = await request('/api/mom/ecns', {
+        method: 'POST',
+        body: toEcnRequest(body, bom)
+      })
+      return toEcn(created)
+    },
     submitEcn: id => call(
       `/api/mom/ecns/${id}/submit`,
       { method: 'POST', body: {} },
@@ -218,55 +396,134 @@ export function createApi({
         toEcn
       )
     },
+    applyEcn: id => call(
+      `/api/mom/ecns/${id}/apply`,
+      { method: 'POST', body: {} },
+      toEcn
+    ),
 
     // MPS 主计划
-    mpsList: params => call(
-      withQuery('/api/mom/mps', params),
-      {},
-      toMpsPage
-    ),
-    createMps: body => call(
-      '/api/mom/mps',
-      { method: 'POST', body: mock ? body : toMpsRequest(body) },
-      toMps
-    ),
-    updateMps: (id, body) => call(
-      `/api/mom/mps/${id}`,
-      { method: 'PUT', body: mock ? body : toMpsUpdateRequest(body) },
-      toMps
-    ),
-    confirmMps: id => call(
-      `/api/mom/mps/${id}/confirm`,
-      { method: 'POST', body: {} },
-      toMps
-    ),
+    mpsList: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/mps', params), {}, toMpsListPage)
+      }
+      const list = await request(withQuery('/api/mom/mps', {
+        keyword: params.keyword,
+        status: MPS_STATUS_PARAM[params.status] || '',
+        plantId: params.plantId
+      }))
+      const page = toMpsListPage(list)
+      if (!params.period) {
+        return page
+      }
+      const items = page.items.filter(item => item.period === params.period)
+      return { ...page, items, total: items.length }
+    },
+    createMps: async body => {
+      if (mock) {
+        return call('/api/mom/mps', { method: 'POST', body }, toMps)
+      }
+      const [material, plantId] = await Promise.all([materialByCode(body.materialCode), firstPlantId()])
+      const created = await request('/api/mom/mps', {
+        method: 'POST',
+        body: toMpsRequest(body, material, plantId)
+      })
+      return toMps({ ...created, ...(created.lines || [])[0] })
+    },
+    updateMps: async (id, body) => {
+      if (mock) {
+        return call(`/api/mom/mps/${id}`, { method: 'PUT', body }, toMps)
+      }
+      // 契约只提供追加需求行 / 发布 / 关闭，没有需求行修改接口
+      throw new Error('真实接口未提供 MPS 需求行修改（仅支持追加需求行、发布与关闭）')
+    },
+    confirmMps: async id => {
+      if (mock) {
+        return call(`/api/mom/mps/${id}/confirm`, { method: 'POST', body: {} }, toMps)
+      }
+      const released = await request(`/api/mom/mps/${id}/release`, { method: 'POST' })
+      return toMps({ ...released, ...(released.lines || [])[0] })
+    },
 
     // MRP 运算
-    latestMrpRun: () => call('/api/mom/mrp/runs/latest', {}, toMrpRun),
-    runMrp: params => call(
-      '/api/mom/mrp/runs',
-      { method: 'POST', body: mock ? params : toMrpRequest(params) },
-      toMrpRun
-    ),
+    latestMrpRun: async () => {
+      if (mock) {
+        return call('/api/mom/mrp/runs/latest', {}, toMrpRunDetail)
+      }
+      const runs = await request('/api/mom/mrp/runs')
+      const run = (Array.isArray(runs) ? runs : [])[0]
+      if (!run) {
+        const error = new Error('尚无 MRP 运行记录')
+        error.status = 404
+        throw error
+      }
+      return toMrpRunDetail(await request(`/api/mom/mrp/runs/${run.id}`))
+    },
+    runMrp: async params => {
+      if (mock) {
+        return call('/api/mom/mrp/runs', { method: 'POST', body: params }, toMrpRunDetail)
+      }
+      const released = await request(withQuery('/api/mom/mps', { status: 'RELEASED' }))
+      const mps = (released || [])[0]
+      if (!mps) {
+        throw new Error('没有已发布的主生产计划，请先在 MPS 主计划确认计划')
+      }
+      return toMrpRunDetail(await request('/api/mom/mrp/runs', {
+        method: 'POST',
+        body: toMrpRequest(mps.id)
+      }))
+    },
 
     // 产能负荷
-    capacity: () => call('/api/mom/capacity/load', {}, toCapacity),
+    capacity: async () => {
+      if (mock) {
+        return call('/api/mom/capacity/load', {}, toCapacityView)
+      }
+      return toCapacityView(await request('/api/mom/capacity/loads'))
+    },
 
     // APS 排程
-    apsSchedule: () => call('/api/mom/aps/schedule', {}, toAps),
-    rescheduleAps: () => call('/api/mom/aps/reschedule', { method: 'POST', body: {} }, toAps),
+    apsSchedule: async () => {
+      if (mock) {
+        return call('/api/mom/aps/schedule', {}, toApsView)
+      }
+      const [schedules, orders] = await Promise.all([
+        request('/api/mom/schedules'),
+        request('/api/mom/production-orders').catch(() => [])
+      ])
+      return toApsView(schedules, orders)
+    },
+    rescheduleAps: async () => {
+      if (mock) {
+        return call('/api/mom/aps/reschedule', { method: 'POST', body: {} }, toApsView)
+      }
+      const runId = await latestRunId()
+      if (!runId) {
+        throw new Error('请先执行 MRP 运算，再按计划订单排程')
+      }
+      const [result, orders] = await Promise.all([
+        request('/api/mom/schedules', { method: 'POST', body: toScheduleRequest(runId) }),
+        request('/api/mom/production-orders').catch(() => [])
+      ])
+      return toApsView(result, orders)
+    },
 
     // 工单下达
-    workOrders: params => call(
-      withQuery('/api/mom/work-orders', params),
-      {},
-      toWorkOrderPage
-    ),
-    releaseWorkOrder: id => call(
-      `/api/mom/work-orders/${id}/release`,
-      { method: 'POST', body: {} },
-      toWorkOrder
-    ),
+    workOrders: params => {
+      if (mock) {
+        return call(withQuery('/api/mom/work-orders', params), {}, toWorkOrderPage)
+      }
+      return call(withQuery('/api/mom/production-orders', {
+        keyword: params.keyword,
+        status: WORK_ORDER_STATUS_PARAM[params.status] || ''
+      }), {}, toWorkOrderPage)
+    },
+    releaseWorkOrder: async id => {
+      if (mock) {
+        return call(`/api/mom/work-orders/${id}/release`, { method: 'POST', body: {} }, toWorkOrder)
+      }
+      return toWorkOrder(await request(`/api/mom/production-orders/${id}/release`, { method: 'POST' }))
+    },
 
     // 兼容旧视图的通用列表映射（保留给未来子资源）
     mapList

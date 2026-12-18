@@ -175,6 +175,21 @@ function toggleDetail(id) {
   expandedId.value = expandedId.value === id ? '' : id
 }
 
+async function submitApply(item) {
+  const action = ecnActionStates(item, { permissionSet: props.permissionSet }).apply
+  if (!action.allowed) {
+    showToast(action.reason || '当前状态不可生效')
+    return
+  }
+  try {
+    await client.value.applyEcn(item.id)
+    showToast(`${item.ecnNo} 已生效`)
+    await load()
+  } catch (error) {
+    showToast(error.message || '生效失败')
+  }
+}
+
 let searchTimer = null
 function onKeywordInput() {
   clearTimeout(searchTimer)
@@ -349,6 +364,14 @@ onMounted(async () => {
                       驳回
                     </button>
                   </template>
+                  <button
+                    v-if="row.status === 'APPROVED' && ecnActionStates(row, { permissionSet }).apply.visible"
+                    class="mom-link"
+                    type="button"
+                    @click="submitApply(row)"
+                  >
+                    生效
+                  </button>
                 </td>
               </tr>
               <tr v-if="expandedId === row.id" class="mom-expand-row">

@@ -249,7 +249,8 @@ export const OAC_ARCHIVE_APP_ID = 'fl-oac-archive'
 export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
 
 export const MOM_BOM_APP_ID = 'fl-mom-bom'
-export const MOM_PLAN_APP_ID = 'fl-mom-plan'
+// appId 与制造域 wb_app 清单（domains/workbench V21__mom_apps.sql）保持一致，避免应用中心重复入口
+export const MOM_PLAN_APP_ID = 'fl-mom-planning'
 
 const BI_DASHBOARD_ENTRY = {
   appId: BI_DASHBOARD_APP_ID,

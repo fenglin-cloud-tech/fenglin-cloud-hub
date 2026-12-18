@@ -388,7 +388,7 @@ describe('工作台应用清单接管', () => {
     expect(apps.map(item => item.appId)).toEqual([
       'fl-exp',
       'fl-mom-bom',
-      'fl-mom-plan'
+      'fl-mom-planning'
     ])
     expect(apps[1].name).toBe('丰麟云制造·工艺与 BOM')
     expect(apps[1].entryPath).toBe('/apps/mom?tab=bom')
@@ -399,13 +399,15 @@ describe('工作台应用清单接管', () => {
 
   it('制造域入口不重复追加，关键词搜索按品牌与名称过滤', () => {
     const existing = appendMomEntries([
-      { appId: 'fl-mom-bom', name: '丰麟云制造·工艺与 BOM', subscription: 'SUBSCRIBED' }
+      { appId: 'fl-mom-bom', name: '丰麟云制造·工艺与 BOM', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-mom-planning', name: '丰麟云制造·生产计划与排程', subscription: 'SUBSCRIBED' }
     ])
     expect(existing.filter(item => item.appId === 'fl-mom-bom')).toHaveLength(1)
-    expect(existing.filter(item => item.appId === 'fl-mom-plan')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-mom-planning')).toHaveLength(1)
+    expect(existing).toHaveLength(2)
 
     const searched = appendMomEntries([], '排程')
-    expect(searched.map(item => item.appId)).toEqual(['fl-mom-plan'])
+    expect(searched.map(item => item.appId)).toEqual(['fl-mom-planning'])
   })
 
   it('后端提供 fl-mom 占位时接管为可启动的制造域入口', () => {

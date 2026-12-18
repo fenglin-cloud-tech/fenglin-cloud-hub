@@ -548,6 +548,16 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       item.comment = String(body?.comment || '')
       return item
     }
+    const ecnApply = pathname.match(/^\/api\/mom\/ecns\/([^/]+)\/apply$/)
+    if (ecnApply && method === 'POST') {
+      const item = ecnOf(ecnApply[1])
+      if (item.status !== 'APPROVED') {
+        throw fail(409, 'FL409107', '仅审批通过的 ECN 可生效')
+      }
+      item.status = 'EFFECTIVE'
+      item.effectiveAt = nowText()
+      return item
+    }
     // ---------------- MPS
     if (pathname === '/api/mom/mps' && method === 'GET') {
       return listMps(query)

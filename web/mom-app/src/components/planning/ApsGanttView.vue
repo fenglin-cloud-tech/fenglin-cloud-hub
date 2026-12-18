@@ -52,7 +52,12 @@ function statusClass(status) {
 }
 
 function taskTitle(task, workCenterName) {
-  return `${task.orderNo} · ${task.materialName} ${task.qty}${task.unit} · ${workCenterName} · ${task.start} ~ ${task.end}`
+  return `${task.orderNo} · ${task.materialName} ${taskQty(task)} · ${workCenterName} · ${task.start} ~ ${task.end}`
+}
+
+/** 排程由计划订单生成时没有工单数量，回落到工序名 */
+function taskQty(task) {
+  return task.qty ? `${task.qty}${task.unit}` : (task.operationName || '工序')
 }
 
 async function load() {
@@ -198,7 +203,7 @@ onMounted(load)
               :title="taskTitle(task, row.workCenterName)"
             >
               <strong>{{ task.orderNo }}</strong>
-              <em>{{ task.materialName }} · {{ task.qty }}{{ task.unit }}</em>
+              <em>{{ task.materialName }} · {{ taskQty(task) }}</em>
             </div>
           </div>
         </div>

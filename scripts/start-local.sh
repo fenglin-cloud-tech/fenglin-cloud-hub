@@ -208,6 +208,7 @@ PM_APP_PORT="${FL_PM_APP_PORT:-5184}"
 start_web fl-pm-app "$ROOT/web/pm-app/dist" "$PM_APP_PORT" ""
 BI_APP_PORT="${FL_BI_APP_PORT:-5185}"
 start_web fl-bi-app "$ROOT/web/bi-app/dist" "$BI_APP_PORT" ""
+start_web fl-mom-app "$ROOT/web/mom-app/dist" 5186 ""
 sleep 1
 
 cat <<EOF
@@ -228,6 +229,7 @@ cat <<EOF
   项目域服务         http://localhost:${PM_PORT}
   数据域微应用       http://localhost:${BI_APP_PORT}（/apps/bi?tab=dashboard|analysis|metric）
   数据域服务         http://localhost:${BI_PORT}（经营分析驾驶舱 /apps/bi?tab=dashboard）
+  制造域微应用       http://localhost:5186（/apps/mom?tab=bom|planning）
   制造域服务         http://localhost:${MOM_PORT}（/apps/mom?tab=bom|planning）
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090

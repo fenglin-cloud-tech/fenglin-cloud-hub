@@ -159,6 +159,13 @@ export function ecnActionStates(ecn, { permissionSet } = {}) {
       allowed: status === 'PENDING',
       missingReason: '缺少 ECN 审批权限 mom:bom:release',
       denyReason: '仅待审批 ECN 可驳回'
+    }),
+    apply: actionState({
+      can: has,
+      permission: MOM_PERMISSIONS.BOM_RELEASE,
+      allowed: status === 'APPROVED',
+      missingReason: '缺少 ECN 生效权限 mom:bom:release',
+      denyReason: '仅审批通过的 ECN 可生效'
     })
   }
 }
@@ -171,9 +178,9 @@ export function routingActionStates(route, { permissionSet } = {}) {
     edit: actionState({
       can: has,
       permission: MOM_PERMISSIONS.BOM_WRITE,
-      allowed: status !== 'INACTIVE',
+      allowed: status === 'DRAFT',
       missingReason: '缺少工艺维护权限 mom:bom:write',
-      denyReason: '已停用工艺路线不可编辑'
+      denyReason: '只有草稿工艺路线可以修改（已发布版本请先新建草稿版本）'
     }),
     release: actionState({
       can: has,

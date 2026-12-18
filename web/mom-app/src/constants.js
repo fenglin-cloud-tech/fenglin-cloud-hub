@@ -73,6 +73,7 @@ export const ECN_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
   { value: 'PENDING', label: '待审批', tone: 'warn' },
   { value: 'APPROVED', label: '已通过', tone: 'ok' },
+  { value: 'EFFECTIVE', label: '已生效', tone: 'ok' },
   { value: 'REJECTED', label: '已驳回', tone: 'danger' }
 ]
 
