@@ -1,4 +1,40 @@
 import { createMockTransport } from './mock/transport'
+import { createArMockTransport } from './ar/mock'
+import { createApMockTransport } from './ap/mock'
+import {
+  toAging as toArAging,
+  toCollectionList as toArCollectionList,
+  toCustomer as toArCustomer,
+  toCustomerPage as toArCustomerPage,
+  toCustomerRequest as toArCustomerRequest,
+  toDashboard as toArDashboard,
+  toInvoice as toArInvoice,
+  toInvoiceDetail as toArInvoiceDetail,
+  toInvoicePage as toArInvoicePage,
+  toInvoiceRequest as toArInvoiceRequest,
+  toReceipt as toArReceipt,
+  toReceiptPage as toArReceiptPage,
+  toReceiptRequest as toArReceiptRequest,
+  toWriteOffRequest as toArWriteOffRequest
+} from './ar/backend'
+import {
+  toAging as toApAging,
+  toDashboard as toApDashboard,
+  toInvoice as toApInvoice,
+  toInvoiceDetail as toApInvoiceDetail,
+  toInvoicePage as toApInvoicePage,
+  toInvoiceRequest as toApInvoiceRequest,
+  toPayment as toApPayment,
+  toPaymentPage as toApPaymentPage,
+  toPaymentRequest as toApPaymentRequest,
+  toPrepayment as toApPrepayment,
+  toPrepaymentPage as toApPrepaymentPage,
+  toPrepaymentRequest as toApPrepaymentRequest,
+  toSupplier as toApSupplier,
+  toSupplierPage as toApSupplierPage,
+  toSupplierRequest as toApSupplierRequest,
+  toWriteOffRequest as toApWriteOffRequest
+} from './ap/backend'
 import {
   toAccountList,
   toAccountRequest,
@@ -105,11 +141,21 @@ export function createApi({
   userName = '',
   apiBase = BASE,
   mock = isMockEnabled(),
-  transport
+  transport,
+  arTransport,
+  apTransport
 } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
+  const arMock = mock ? (arTransport || createArMockTransport()) : null
+  const apMock = mock ? (apTransport || createApMockTransport()) : null
 
   async function request(path, { method = 'GET', body } = {}) {
+    if (arMock && arMock.handles(path)) {
+      return arMock.handle(path, { method, body, actor: userName })
+    }
+    if (apMock && apMock.handles(path)) {
+      return apMock.handle(path, { method, body, actor: userName })
+    }
     if (mockTransport) {
       return mockTransport.handle(path, { method, body, actor: userName })
     }
@@ -168,7 +214,42 @@ export function createApi({
       cashFlow: period => request(withQuery('/api/fin/reports/cash-flow', { period })),
       ledger: params => request(withQuery('/api/fin/reports/ledger', params)),
       journal: params => request(withQuery('/api/fin/reports/ledger', params)),
-      metaOptions: params => request(withQuery('/api/fin/meta/options', params))
+      metaOptions: params => request(withQuery('/api/fin/meta/options', params)),
+      // 应收与收入（mock 传输层直接返回视图模型）
+      arDashboard: () => request('/api/fin/ar/dashboard'),
+      arCustomers: params => request(withQuery('/api/fin/ar/customers', params)),
+      createArCustomer: body => request('/api/fin/ar/customers', { method: 'POST', body }),
+      updateArCustomer: (id, body) => request(`/api/fin/ar/customers/${id}`, { method: 'PUT', body }),
+      arInvoices: params => request(withQuery('/api/fin/ar/invoices', params)),
+      arInvoice: id => request(`/api/fin/ar/invoices/${id}`),
+      createArInvoice: body => request('/api/fin/ar/invoices', { method: 'POST', body }),
+      issueArInvoice: id => request(`/api/fin/ar/invoices/${id}/issue`, { method: 'POST', body: {} }),
+      arReceipts: params => request(withQuery('/api/fin/ar/receipts', params)),
+      createArReceipt: body => request('/api/fin/ar/receipts', { method: 'POST', body }),
+      writeOffArReceipt: (id, body) =>
+        request(`/api/fin/ar/receipts/${id}/write-off`, { method: 'POST', body }),
+      arAging: () => request('/api/fin/ar/aging'),
+      arCollections: params => request(withQuery('/api/fin/ar/collections', params)),
+      remindArCollection: (id, body) =>
+        request(`/api/fin/ar/collections/${id}/remind`, { method: 'POST', body }),
+      // 应付与结算
+      apDashboard: () => request('/api/fin/ap/dashboard'),
+      apSuppliers: params => request(withQuery('/api/fin/ap/suppliers', params)),
+      createApSupplier: body => request('/api/fin/ap/suppliers', { method: 'POST', body }),
+      updateApSupplier: (id, body) => request(`/api/fin/ap/suppliers/${id}`, { method: 'PUT', body }),
+      apInvoices: params => request(withQuery('/api/fin/ap/invoices', params)),
+      apInvoice: id => request(`/api/fin/ap/invoices/${id}`),
+      createApInvoice: body => request('/api/fin/ap/invoices', { method: 'POST', body }),
+      registerApInvoice: id => request(`/api/fin/ap/invoices/${id}/register`, { method: 'POST', body: {} }),
+      apPayments: params => request(withQuery('/api/fin/ap/payments', params)),
+      createApPayment: body => request('/api/fin/ap/payments', { method: 'POST', body }),
+      writeOffApPayment: (id, body) =>
+        request(`/api/fin/ap/payments/${id}/write-off`, { method: 'POST', body }),
+      apPrepayments: params => request(withQuery('/api/fin/ap/prepayments', params)),
+      createApPrepayment: body => request('/api/fin/ap/prepayments', { method: 'POST', body }),
+      applyApPrepayment: (id, body) =>
+        request(`/api/fin/ap/prepayments/${id}/apply`, { method: 'POST', body }),
+      apAging: () => request('/api/fin/ap/aging')
     }
   }
 
@@ -262,6 +343,90 @@ export function createApi({
         request(withQuery('/api/fin/accounts', {})).catch(() => null)
       ])
       return toMetaOptions(meta, periods, toAccountList(accounts).items)
-    }
+    },
+    // 应收与收入：真实模式按 /api/fin/ar/** 调用，经 ar/backend.js 适配
+    arDashboard: async () => toArDashboard(await request('/api/fin/ar/dashboard')),
+    arCustomers: async params => toArCustomerPage(await request(withQuery('/api/fin/ar/customers', params))),
+    createArCustomer: async body =>
+      toArCustomer(await request('/api/fin/ar/customers', {
+        method: 'POST',
+        body: toArCustomerRequest(body)
+      })),
+    updateArCustomer: async (id, body) =>
+      toArCustomer(await request(`/api/fin/ar/customers/${id}`, {
+        method: 'PUT',
+        body: toArCustomerRequest(body)
+      })),
+    arInvoices: async params => toArInvoicePage(await request(withQuery('/api/fin/ar/invoices', params))),
+    arInvoice: async id => toArInvoiceDetail(await request(`/api/fin/ar/invoices/${id}`)),
+    createArInvoice: async body =>
+      toArInvoice(await request('/api/fin/ar/invoices', {
+        method: 'POST',
+        body: toArInvoiceRequest(body)
+      })),
+    issueArInvoice: async id =>
+      toArInvoiceDetail(await request(`/api/fin/ar/invoices/${id}/issue`, { method: 'POST', body: {} })),
+    arReceipts: async params => toArReceiptPage(await request(withQuery('/api/fin/ar/receipts', params))),
+    createArReceipt: async body =>
+      toArReceipt(await request('/api/fin/ar/receipts', {
+        method: 'POST',
+        body: toArReceiptRequest(body)
+      })),
+    writeOffArReceipt: async (id, body) =>
+      toArReceipt(await request(`/api/fin/ar/receipts/${id}/write-off`, {
+        method: 'POST',
+        body: toArWriteOffRequest(body)
+      })),
+    arAging: async () => toArAging(await request('/api/fin/ar/aging')),
+    arCollections: async params =>
+      toArCollectionList(await request(withQuery('/api/fin/ar/collections', params))),
+    remindArCollection: async (id, body) =>
+      request(`/api/fin/ar/collections/${id}/remind`, { method: 'POST', body }),
+    // 应付与结算：真实模式按 /api/fin/ap/** 调用，经 ap/backend.js 适配
+    apDashboard: async () => toApDashboard(await request('/api/fin/ap/dashboard')),
+    apSuppliers: async params => toApSupplierPage(await request(withQuery('/api/fin/ap/suppliers', params))),
+    createApSupplier: async body =>
+      toApSupplier(await request('/api/fin/ap/suppliers', {
+        method: 'POST',
+        body: toApSupplierRequest(body)
+      })),
+    updateApSupplier: async (id, body) =>
+      toApSupplier(await request(`/api/fin/ap/suppliers/${id}`, {
+        method: 'PUT',
+        body: toApSupplierRequest(body)
+      })),
+    apInvoices: async params => toApInvoicePage(await request(withQuery('/api/fin/ap/invoices', params))),
+    apInvoice: async id => toApInvoiceDetail(await request(`/api/fin/ap/invoices/${id}`)),
+    createApInvoice: async body =>
+      toApInvoice(await request('/api/fin/ap/invoices', {
+        method: 'POST',
+        body: toApInvoiceRequest(body)
+      })),
+    registerApInvoice: async id =>
+      toApInvoiceDetail(await request(`/api/fin/ap/invoices/${id}/register`, { method: 'POST', body: {} })),
+    apPayments: async params => toApPaymentPage(await request(withQuery('/api/fin/ap/payments', params))),
+    createApPayment: async body =>
+      toApPayment(await request('/api/fin/ap/payments', {
+        method: 'POST',
+        body: toApPaymentRequest(body)
+      })),
+    writeOffApPayment: async (id, body) =>
+      toApPayment(await request(`/api/fin/ap/payments/${id}/write-off`, {
+        method: 'POST',
+        body: toApWriteOffRequest(body)
+      })),
+    apPrepayments: async params =>
+      toApPrepaymentPage(await request(withQuery('/api/fin/ap/prepayments', params))),
+    createApPrepayment: async body =>
+      toApPrepayment(await request('/api/fin/ap/prepayments', {
+        method: 'POST',
+        body: toApPrepaymentRequest(body)
+      })),
+    applyApPrepayment: async (id, body) =>
+      toApPrepayment(await request(`/api/fin/ap/prepayments/${id}/apply`, {
+        method: 'POST',
+        body: toApWriteOffRequest(body)
+      })),
+    apAging: async () => toApAging(await request('/api/fin/ap/aging'))
   }
 }

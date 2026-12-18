@@ -15,7 +15,15 @@ mount('#app', {
     'fin:voucher:review',
     'fin:voucher:post',
     'fin:period:close',
-    'fin:report:read'
+    'fin:report:read',
+    'fin:ar:read',
+    'fin:ar:write',
+    'fin:ar:issue',
+    'fin:ar:receipt',
+    'fin:ap:read',
+    'fin:ap:write',
+    'fin:ap:register',
+    'fin:ap:payment'
   ],
   roles: ['FIN_MANAGER'],
   // 默认演示数据；?finMock=0 / VITE_FIN_MOCK=0 显式切换真实接口

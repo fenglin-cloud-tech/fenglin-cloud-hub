@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import AccountsView from './components/AccountsView.vue'
 import VouchersView from './components/VouchersView.vue'
@@ -7,6 +7,8 @@ import VoucherDetail from './components/VoucherDetail.vue'
 import VoucherEditor from './components/VoucherEditor.vue'
 import PeriodsView from './components/PeriodsView.vue'
 import ReportsView from './components/ReportsView.vue'
+import ArView from './ar/ArView.vue'
+import ApView from './ap/ApView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   FIN_PERMISSIONS,
@@ -17,7 +19,7 @@ import {
   resolveViewMode,
   voucherActionState
 } from './permissions'
-import { TABS } from './constants'
+import { TABS, TAB_PERMISSION_LABELS } from './constants'
 import { currentPeriod } from './format'
 
 const props = defineProps({
@@ -29,7 +31,9 @@ const props = defineProps({
   permissions: { type: Array, default: () => [] },
   roles: { type: Array, default: () => [] },
   // 由工作台或独立入口显式传入；未传时按环境变量 / URL / localStorage 判定
-  mock: { type: null, default: null }
+  mock: { type: null, default: null },
+  // 工作台通过路由 ?tab=ar|ap 下发的初始页签
+  initialTab: { type: String, default: '' }
 })
 
 const basePermissions = computed(() =>
@@ -57,6 +61,37 @@ const permissionSet = computed(() => createPermissionSet(effectivePermissions.va
 const viewMode = computed(() => resolveViewMode(effectivePermissions.value))
 const activeUserName = computed(() => props.userName || (mockEnabled.value ? '林清' : '当前用户'))
 
+function readParam(key) {
+  if (typeof window === 'undefined') {
+    return ''
+  }
+  try {
+    return new URLSearchParams(window.location.search).get(key) || ''
+  } catch {
+    return ''
+  }
+}
+
+function canTab(tab) {
+  return !tab?.permission || permissionSet.value.has(tab.permission)
+}
+
+function resolveInitialTab() {
+  const requested = props.initialTab || readParam('tab')
+  const matched = TABS.find(item => item.key === requested)
+  if (matched && canTab(matched)) {
+    return matched.key
+  }
+  const fallback = TABS.find(item => canTab(item))
+  return fallback?.key || 'accounts'
+}
+
+const activeTab = ref(resolveInitialTab())
+const arKey = ref(0)
+const apKey = ref(0)
+const arSection = props.initialTab === 'ar' ? '' : readParam('asec')
+const apSection = props.initialTab === 'ap' ? '' : readParam('psec')
+
 const client = computed(() =>
   createApi({
     token: props.token,
@@ -67,7 +102,6 @@ const client = computed(() =>
   })
 )
 
-const activeTab = ref('accounts')
 const meta = reactive({ periods: [], accounts: [], categories: [], directions: [], auxiliaryTypes: [] })
 const period = ref('')
 const toast = ref('')
@@ -101,9 +135,22 @@ const periods = reactive({ items: [], loading: false, error: '', selectedId: '',
 
 const editor = reactive({ open: false, mode: 'create', voucher: null, saving: false, error: '' })
 
-const tabs = computed(() =>
-  TABS.filter(tab => (tab.key === 'reports' ? permissionSet.value.has(FIN_PERMISSIONS.REPORT_READ) : true))
-)
+const tabs = computed(() => TABS.map(tab => ({ ...tab, locked: !canTab(tab) })))
+const isPartyTab = computed(() => activeTab.value === 'ar' || activeTab.value === 'ap')
+const headerTitle = computed(() => {
+  if (activeTab.value === 'ar') return '应收与收入'
+  if (activeTab.value === 'ap') return '应付与结算'
+  return '财务会计'
+})
+const headerSubtitle = computed(() => {
+  if (activeTab.value === 'ar') {
+    return '客户主数据 · 销售发票 · 收款核销 · 账龄分析 · 催收提醒'
+  }
+  if (activeTab.value === 'ap') {
+    return '供应商主数据 · 采购发票 · 付款核销 · 账龄分析 · 预付款'
+  }
+  return '会计科目 · 凭证处理 · 期间关账 · 法定报表'
+})
 
 const viewLabel = computed(() => {
   if (viewMode.value === 'denied') {
@@ -294,9 +341,21 @@ function refreshAll() {
   if (activeTab.value === 'periods') {
     loadPeriods()
   }
+  if (activeTab.value === 'ar') {
+    arKey.value += 1
+  }
+  if (activeTab.value === 'ap') {
+    apKey.value += 1
+  }
 }
 
 function switchTab(key) {
+  const tab = TABS.find(item => item.key === key)
+  if (tab && !canTab(tab)) {
+    const reason = TAB_PERMISSION_LABELS[tab.permission] || tab.permission
+    showToast(`无法打开「${tab.label}」：当前账号缺少 ${tab.permission} 权限（${reason}）`)
+    return
+  }
   activeTab.value = key
   selectedVoucherId.value = ''
   detail.value = null
@@ -309,7 +368,23 @@ function switchTab(key) {
   if (key === 'accounts') {
     loadAccounts()
   }
+  if (key === 'ar') {
+    arKey.value += 1
+  }
+  if (key === 'ap') {
+    apKey.value += 1
+  }
 }
+
+function openTab(tab) {
+  switchTab(tab.key)
+}
+
+watch(() => props.initialTab, value => {
+  if (value && TABS.some(item => item.key === value)) {
+    switchTab(value)
+  }
+})
 
 function searchAccounts(filters) {
   accounts.filters = { ...filters }
@@ -460,14 +535,24 @@ function changePersona(key) {
   vouchers.filters = { period: period.value, status: 'ALL', keyword: '' }
   selectedVoucherId.value = ''
   detail.value = null
+  const current = TABS.find(item => item.key === activeTab.value)
+  if (current && !canTab(current)) {
+    activeTab.value = TABS.find(item => canTab(item))?.key || 'accounts'
+  }
   if (key === 'readonly') {
-    activeTab.value = 'accounts'
+    activeTab.value = TABS.find(item => canTab(item))?.key || 'accounts'
   }
   if (activeTab.value === 'vouchers') {
     loadVouchers(1)
   }
   if (activeTab.value === 'accounts') {
     loadAccounts()
+  }
+  if (activeTab.value === 'ar') {
+    arKey.value += 1
+  }
+  if (activeTab.value === 'ap') {
+    apKey.value += 1
   }
   showToast(`已切换到「${persona.label}」视角（演示）`)
 }
@@ -501,6 +586,12 @@ function toggleMock() {
   if (activeTab.value === 'periods') {
     loadPeriods()
   }
+  if (activeTab.value === 'ar') {
+    arKey.value += 1
+  }
+  if (activeTab.value === 'ap') {
+    apKey.value += 1
+  }
   showToast(mockEnabled.value ? '已切换到演示数据' : '已切换到真实接口 /api/fin/**，请确认网关已就绪')
 }
 
@@ -522,6 +613,8 @@ onBeforeUnmount(() => {
       :mock="mockEnabled"
       :persona="personaKey || 'chief'"
       :view-label="viewLabel"
+      :title="headerTitle"
+      :subtitle="headerSubtitle"
       :show-persona="mockEnabled && viewMode !== 'denied'"
       @toggle-mock="toggleMock"
       @persona-change="changePersona"
@@ -542,15 +635,18 @@ onBeforeUnmount(() => {
             v-for="tab in tabs"
             :key="tab.key"
             class="fin-tab"
-            :class="{ active: activeTab === tab.key }"
+            :class="{ active: activeTab === tab.key, 'is-locked': tab.locked }"
             type="button"
-            @click="switchTab(tab.key)"
+            :aria-disabled="tab.locked"
+            :title="tab.locked ? `缺少 ${tab.permission} 权限，无法打开${tab.label}` : tab.label"
+            @click="openTab(tab)"
           >
             {{ tab.label }}
+            <span v-if="tab.locked" class="fin-tab-lock">无权限</span>
           </button>
         </nav>
         <div class="fin-tabbar-right">
-          <label class="fin-period-switch">
+          <label v-if="!isPartyTab" class="fin-period-switch">
             <span>会计期间</span>
             <select :value="period" aria-label="切换会计期间" @change="changePeriod($event.target.value)">
               <option v-for="item in periodOptions" :key="item.id" :value="item.id">
@@ -612,6 +708,22 @@ onBeforeUnmount(() => {
           @retry="loadDetail(selectedVoucherId)"
           @action="runVoucherAction"
           @edit="openEditor('edit', detail)"
+        />
+
+        <ArView
+          v-else-if="activeTab === 'ar'"
+          :key="`ar-${arKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="arSection"
+        />
+
+        <ApView
+          v-else-if="activeTab === 'ap'"
+          :key="`ap-${apKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="apSection"
         />
 
         <PeriodsView
