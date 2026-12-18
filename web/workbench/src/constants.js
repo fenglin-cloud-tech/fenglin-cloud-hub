@@ -179,6 +179,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/bi?tab=dashboard',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 制造域占位由前端接管为可启动的制造运营微应用：工艺与 BOM / 生产计划与排程并列入口
+  'fl-mom': {
+    name: '丰麟云制造·工艺与 BOM',
+    description: 'BOM 清单与多级结构、版本与生效、替代料与用量损耗、工艺路线与工序参数、ECN 变更审批',
+    entryPath: '/apps/mom?tab=bom',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -240,6 +248,9 @@ export const BI_METRIC_APP_ID = 'fl-bi-metric'
 export const OAC_ARCHIVE_APP_ID = 'fl-oac-archive'
 export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
 
+export const MOM_BOM_APP_ID = 'fl-mom-bom'
+export const MOM_PLAN_APP_ID = 'fl-mom-plan'
+
 const BI_DASHBOARD_ENTRY = {
   appId: BI_DASHBOARD_APP_ID,
   name: '经营分析驾驶舱',
@@ -288,6 +299,26 @@ const OAC_KNOWLEDGE_ENTRY = {
   description: '知识空间与分类、文章与版本历史、评论、附件元数据、全文检索、发布审核与可见性标识',
   initial: '知',
   entryPath: '/apps/oac?tab=knowledge'
+}
+
+const MOM_BOM_ENTRY = {
+  appId: MOM_BOM_APP_ID,
+  name: '丰麟云制造·工艺与 BOM',
+  brand: '丰麟云制造',
+  domain: 'MOM',
+  description: 'BOM 清单与多级结构、版本与生效状态、替代料与用量损耗、工艺路线与工序参数、ECN 发起与审批',
+  initial: '工',
+  entryPath: '/apps/mom?tab=bom'
+}
+
+const MOM_PLAN_ENTRY = {
+  appId: MOM_PLAN_APP_ID,
+  name: '丰麟云制造·生产计划与排程',
+  brand: '丰麟云制造',
+  domain: 'MOM',
+  description: 'MPS 主计划维护、MRP 毛需求与净需求、计划订单、产能负荷、APS 排程甘特与工单下达',
+  initial: '产',
+  entryPath: '/apps/mom?tab=planning'
 }
 
 const PM_EXECUTION_ENTRY = {
@@ -419,7 +450,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -517,6 +548,20 @@ export function appendOacEntries(apps = [], keyword = '') {
   const existing = new Set(list.map(app => app?.appId))
   const text = String(keyword || '').trim().toLowerCase()
   const entries = [OAC_ARCHIVE_ENTRY, OAC_KNOWLEDGE_ENTRY]
+    .filter(entry => !text || [entry.name, entry.brand, entry.domain]
+      .some(value => String(value).toLowerCase().includes(text)))
+    .filter(entry => !existing.has(entry.appId))
+    .map(entry => ({ ...entry, subscription: 'SUBSCRIBED', availability: 'READY', lastUsedAt: '' }))
+  return [...list, ...entries]
+}
+
+// 制造域工艺与 BOM / 生产计划与排程复用制造微应用，按页签深链；
+// 后端清单尚未提供 fl-mom 时也并列展示两个可启动入口
+export function appendMomEntries(apps = [], keyword = '') {
+  const list = Array.isArray(apps) ? apps : []
+  const existing = new Set(list.map(app => app?.appId))
+  const text = String(keyword || '').trim().toLowerCase()
+  const entries = [MOM_BOM_ENTRY, MOM_PLAN_ENTRY]
     .filter(entry => !text || [entry.name, entry.brand, entry.domain]
       .some(value => String(value).toLowerCase().includes(text)))
     .filter(entry => !existing.has(entry.appId))
