@@ -40,6 +40,7 @@
     <module>domains/pm</module>
     <module>domains/bi</module>
     <module>domains/mom</module>
+    <module>domains/ai</module>
   </modules>
 
   <properties>
