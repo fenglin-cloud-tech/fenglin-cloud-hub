@@ -62,6 +62,35 @@ final class CrmSupport {
     static final Set<String> CAMPAIGN_MEMBER_STATUSES =
             Set.of("INVITED", "JOINED", "CONVERTED");
 
+    // ---------------------------------------------------------------- 售后服务与工单
+
+    static final Set<String> ENGINEER_LEVELS = Set.of("JUNIOR", "MID", "SENIOR");
+    static final Set<String> ENGINEER_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    static final Set<String> SERVICE_LEVELS = Set.of("PLATINUM", "GOLD", "SILVER", "BRONZE");
+    static final Set<String> SERVICE_CONTRACT_STATUSES =
+            Set.of("DRAFT", "ACTIVE", "EXPIRED", "TERMINATED");
+    static final Set<String> MAINTENANCE_CYCLE_TYPES =
+            Set.of("WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEAR", "YEARLY");
+    static final Set<String> PLAN_STATUSES = Set.of("ACTIVE", "PAUSED", "COMPLETED");
+    static final Set<String> SERVICE_TYPES =
+            Set.of("REPAIR", "INSTALL", "MAINTENANCE", "CONSULT", "OTHER");
+    static final Set<String> SERVICE_PRIORITIES = Set.of("URGENT", "HIGH", "NORMAL", "LOW");
+    static final Set<String> FOLLOW_UP_METHODS = Set.of("PHONE", "VISIT", "EMAIL");
+    static final Set<String> PART_USAGE_STATUSES = Set.of("REQUESTED", "ISSUED", "RETURNED");
+
+    // ---------------------------------------------------------------- 渠道与经销
+
+    static final Set<String> DEALER_LEVELS = Set.of("S", "A", "B", "C");
+    static final Set<String> DEALER_STATUSES =
+            Set.of("PENDING", "ACTIVE", "SUSPENDED", "REJECTED");
+    static final Set<String> CHANNEL_POLICY_STATUSES = Set.of("DRAFT", "ACTIVE", "EXPIRED");
+    static final Set<String> REBATE_BASES = Set.of("ORDER_AMOUNT", "SALES_AMOUNT");
+    static final Set<String> PERIOD_TYPES = Set.of("MONTHLY", "QUARTERLY", "YEARLY");
+    static final Set<String> REBATE_RULE_STATUSES = Set.of("DRAFT", "ACTIVE", "INACTIVE");
+    static final Set<String> SETTLEMENT_STATUSES = Set.of("DRAFT", "SETTLED", "CANCELLED");
+    static final Set<String> CHANNEL_ORDER_STATUSES =
+            Set.of("DRAFT", "SUBMITTED", "CONFIRMED", "SHIPPED", "CLOSED", "CANCELLED");
+
     private CrmSupport() {
     }
 
@@ -451,6 +480,195 @@ final class CrmSupport {
             case "LEAD_GEN" -> "线索获取";
             case "RETENTION" -> "会员留存";
             default -> type;
+        };
+    }
+
+    // ---------------------------------------------------------------- 售后服务与工单标签
+
+    static String engineerLevelLabel(String level) {
+        return switch (level == null ? "" : level) {
+            case "JUNIOR" -> "初级工程师";
+            case "MID" -> "中级工程师";
+            case "SENIOR" -> "高级工程师";
+            default -> level;
+        };
+    }
+
+    static String engineerStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "ACTIVE" -> "可派单";
+            case "INACTIVE" -> "已停用";
+            default -> status;
+        };
+    }
+
+    static String serviceContractStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "ACTIVE" -> "服务中";
+            case "EXPIRED" -> "已到期";
+            case "TERMINATED" -> "已终止";
+            default -> status;
+        };
+    }
+
+    static String planStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "ACTIVE" -> "执行中";
+            case "PAUSED" -> "已暂停";
+            case "COMPLETED" -> "已完成";
+            default -> status;
+        };
+    }
+
+    static String cycleTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "WEEKLY" -> "每周";
+            case "MONTHLY" -> "每月";
+            case "QUARTERLY" -> "每季度";
+            case "HALF_YEAR" -> "每半年";
+            case "YEARLY" -> "每年";
+            default -> type;
+        };
+    }
+
+    static String serviceTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "REPAIR" -> "故障报修";
+            case "INSTALL" -> "安装调试";
+            case "MAINTENANCE" -> "保养维护";
+            case "CONSULT" -> "咨询支持";
+            case "OTHER" -> "其他";
+            default -> type;
+        };
+    }
+
+    static String servicePriorityLabel(String priority) {
+        return switch (priority == null ? "" : priority) {
+            case "URGENT" -> "紧急";
+            case "HIGH" -> "高";
+            case "NORMAL" -> "普通";
+            case "LOW" -> "低";
+            default -> priority;
+        };
+    }
+
+    static String serviceRequestStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "NEW" -> "待派单";
+            case "ASSIGNED" -> "已派单";
+            case "IN_PROGRESS" -> "处理中";
+            case "COMPLETED" -> "已完工";
+            case "FOLLOW_UP" -> "待关闭";
+            case "CLOSED" -> "已关闭";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String slaStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "NORMAL" -> "正常";
+            case "WARNING" -> "即将超时";
+            case "BREACHED" -> "已超时";
+            case "ESCALATED" -> "已升级";
+            default -> status;
+        };
+    }
+
+    static String partUsageStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "REQUESTED" -> "待发放";
+            case "ISSUED" -> "已领用";
+            case "RETURNED" -> "已退库";
+            default -> status;
+        };
+    }
+
+    static String followUpMethodLabel(String method) {
+        return switch (method == null ? "" : method) {
+            case "PHONE" -> "电话回访";
+            case "VISIT" -> "上门回访";
+            case "EMAIL" -> "邮件回访";
+            default -> method;
+        };
+    }
+
+    // ---------------------------------------------------------------- 渠道与经销标签
+
+    static String dealerLevelLabel(String level) {
+        return switch (level == null ? "" : level) {
+            case "S" -> "战略经销商";
+            case "A" -> "核心经销商";
+            case "B" -> "标准经销商";
+            case "C" -> "普通经销商";
+            default -> level;
+        };
+    }
+
+    static String dealerStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "PENDING" -> "待审核";
+            case "ACTIVE" -> "合作中";
+            case "SUSPENDED" -> "已暂停";
+            case "REJECTED" -> "已驳回";
+            default -> status;
+        };
+    }
+
+    static String channelPolicyStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "ACTIVE" -> "已生效";
+            case "EXPIRED" -> "已失效";
+            default -> status;
+        };
+    }
+
+    static String rebateBasisLabel(String basis) {
+        return switch (basis == null ? "" : basis) {
+            case "ORDER_AMOUNT" -> "渠道订单金额";
+            case "SALES_AMOUNT" -> "渠道销售金额";
+            default -> basis;
+        };
+    }
+
+    static String periodTypeLabel(String periodType) {
+        return switch (periodType == null ? "" : periodType) {
+            case "MONTHLY" -> "月结";
+            case "QUARTERLY" -> "季结";
+            case "YEARLY" -> "年结";
+            default -> periodType;
+        };
+    }
+
+    static String rebateRuleStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "ACTIVE" -> "执行中";
+            case "INACTIVE" -> "已停用";
+            default -> status;
+        };
+    }
+
+    static String settlementStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "待结算";
+            case "SETTLED" -> "已结算";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String channelOrderStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "SUBMITTED" -> "已报单";
+            case "CONFIRMED" -> "已确认";
+            case "SHIPPED" -> "已发货";
+            case "CLOSED" -> "已关闭";
+            case "CANCELLED" -> "已取消";
+            default -> status;
         };
     }
 

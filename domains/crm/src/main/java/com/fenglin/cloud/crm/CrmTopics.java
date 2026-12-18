@@ -36,6 +36,12 @@ final class CrmTopics {
     /** 营销活动启动。 */
     static final String CAMPAIGN_LAUNCHED = "fl.crm.campaign.launched.v1";
 
+    /** 服务请求关闭（含 SLA 与满意度快照）。 */
+    static final String SERVICE_REQUEST_CLOSED = "fl.crm.service.request.closed.v1";
+
+    /** 渠道返利结算确认。 */
+    static final String CHANNEL_REBATE_SETTLED = "fl.crm.channel.rebate.settled.v1";
+
     private CrmTopics() {
     }
 }
