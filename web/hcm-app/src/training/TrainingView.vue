@@ -118,6 +118,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         :key="`courses-${reloadKey}`"
         :client="client"
         :can-write="canWrite"
+        :can-publish="canApprove"
         @changed="onChanged"
       />
       <InstructorsView

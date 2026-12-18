@@ -18,8 +18,7 @@ mount('#app', {
     'eam:facility:read',
     'eam:facility:write',
     'eam:visitor:read',
-    'eam:visitor:write',
-    'eam:visitor:approve'
+    'eam:visitor:write'
   ],
   roles: ['EAM_ADMIN'],
   // 默认演示数据；?eamMock=0 / VITE_EAM_MOCK=0 显式切换真实接口

@@ -417,6 +417,12 @@ describe('行政服务适配层 · 契约对齐', () => {
       if (path.startsWith(`${A}/expenses?`)) {
         return { items: [expense], total: 1, page: 1, size: 100, statusCounts: { REJECTED: 1 } }
       }
+      if (path === `${A}/expenses/exp_1`) {
+        return { ...expense, status: 'DRAFT' }
+      }
+      if (path === `${A}/expenses/exp_1/submit`) {
+        return { ...expense, status: 'PENDING' }
+      }
       if (path === `${A}/expenses/exp_1/approve` || path === `${A}/expenses/exp_1/reject`) {
         return { ...expense, status: path.endsWith('approve') ? 'APPROVED' : 'REJECTED' }
       }
@@ -456,12 +462,14 @@ describe('行政服务适配层 · 契约对齐', () => {
     })
 
     const approved = await api.adminReviewExpense({ id: 'exp_1', approved: true, comment: '同意' })
-    expect(calls[2]).toMatchObject({ path: `${A}/expenses/exp_1/approve`, method: 'POST' })
-    expect(calls[2].body).toBeUndefined()
+    expect(calls[2]).toMatchObject({ path: `${A}/expenses/exp_1`, method: 'GET' })
+    expect(calls[3]).toMatchObject({ path: `${A}/expenses/exp_1/submit`, method: 'POST' })
+    expect(calls[4]).toMatchObject({ path: `${A}/expenses/exp_1/approve`, method: 'POST' })
+    expect(calls[4].body).toBeUndefined()
     expect(approved.status).toBe('APPROVED')
 
     await api.adminReviewExpense({ id: 'exp_1', approved: false, comment: '超预算' })
-    expect(calls[3]).toMatchObject({
+    expect(calls[7]).toMatchObject({
       path: `${A}/expenses/exp_1/reject`,
       method: 'POST',
       body: { reason: '超预算' }

@@ -142,7 +142,8 @@ function formatBytes(sizeBytes) {
 }
 
 // 契约必填编号（courseNo / instructorNo / planNo / sessionNo）界面未采集时按前缀生成
-let sequence = 0
+// 起始序号取当前毫秒偏移，避免刷新页面后从 001 重新计数撞上已存在的业务编号
+let sequence = Date.now() % 700
 function autoNumber(prefix) {
   sequence += 1
   const now = new Date()

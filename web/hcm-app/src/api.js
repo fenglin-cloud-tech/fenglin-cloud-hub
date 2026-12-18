@@ -1259,8 +1259,13 @@ export function createApi({
           courseTitle: reference.coursesById[body.courseId]?.title || ''
         })
       })
+      // 契约创建班次默认 DRAFT，视图无状态操作入口；创建后直接开放报名，避免员工侧永远看不到班次
+      const opened = await request(`/api/hcm/training/sessions/${created.id}/status`, {
+        method: 'POST',
+        body: toTrainingSessionStatusRequest('OPEN', '创建后开放报名')
+      }).catch(() => created)
       invalidateTrainingReference()
-      return toTrainingSessionView(created)
+      return toTrainingSessionView(opened)
     },
     // 契约以 /sessions/{id}/status 承载「开放报名 / 开班 / 完成 / 取消」
     changeTrainingSessionStatus: async (id, body = {}) =>
@@ -1277,6 +1282,31 @@ export function createApi({
       const lists = await Promise.all(sessionIds.map(id =>
         request(`/api/hcm/training/sessions/${id}/attendance`).catch(() => [])))
       const rows = lists.flatMap(list => (Array.isArray(list) ? list : []))
+      // 契约签到清单只包含已登记行；已通过报名但尚未签到的学员需要补出待签到行才能补录
+      const enrollments = await request(withQuery('/api/hcm/training/enrollments', {
+        status: 'APPROVED',
+        page: 1,
+        size: 100
+      })).catch(() => null)
+      const covered = new Set(rows.map(row => `${row.sessionId}:${row.employeeId}`))
+      ;(enrollments?.items || []).forEach(enrollment => {
+        const key = `${enrollment.sessionId}:${enrollment.employeeId}`
+        if (covered.has(key) || !sessionIds.includes(enrollment.sessionId)) {
+          return
+        }
+        const pendingId = `enr_${enrollment.id}`
+        rows.push({
+          id: pendingId,
+          sessionId: enrollment.sessionId,
+          employeeId: enrollment.employeeId,
+          employeeName: enrollment.employeeName,
+          status: 'PENDING'
+        })
+        trainingAttendanceIndex.set(pendingId, {
+          sessionId: enrollment.sessionId,
+          employeeId: enrollment.employeeId
+        })
+      })
       // 补录需要班次与员工上下文：按签到行 id 建立索引
       rows.forEach(row => trainingAttendanceIndex.set(row.id, {
         sessionId: row.sessionId,

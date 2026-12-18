@@ -94,15 +94,15 @@ describe('访客管理视图', () => {
     render(FacilityVisitorView, {
       props: {
         visitors,
-        can: permission => permission === 'eam:visitor:write',
+        can: () => false,
         writeState: allowed,
-        approveState: { visible: false, allowed: false, reason: '缺少权限 eam:visitor:approve' }
+        approveState: { visible: false, allowed: false, reason: '缺少权限 eam:visitor:write' }
       }
     })
 
     expect(screen.queryByRole('button', { name: '通过' })).toBeNull()
     expect(screen.queryByRole('button', { name: '放行' })).toBeNull()
-    expect(screen.getByText(/缺少权限 eam:visitor:approve/)).toBeInTheDocument()
+    expect(screen.getByText(/缺少权限 eam:visitor:write/)).toBeInTheDocument()
   })
 
   it('无登记权限时访客登记按钮禁用', () => {

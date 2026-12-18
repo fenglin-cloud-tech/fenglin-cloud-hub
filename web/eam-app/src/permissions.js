@@ -239,10 +239,10 @@ export function visitorWriteState({ can } = {}) {
   return ALLOWED
 }
 
-/** 访客审批与放行：eam:visitor:approve 控制通过、驳回、入场与离场 */
+/** 访客审批与放行：eam:visitor:write 控制通过、驳回、入场与离场 */
 export function visitorApproveState({ can } = {}) {
   if (!(can ? can(EAM_PERMISSIONS.VISITOR_APPROVE) : false)) {
-    return { visible: false, allowed: false, reason: '缺少权限 eam:visitor:approve' }
+    return { visible: false, allowed: false, reason: '缺少权限 eam:visitor:write' }
   }
   return ALLOWED
 }
@@ -252,7 +252,7 @@ export function visitorActionState(visitor, { can } = {}) {
   const status = visitor?.status || 'PENDING'
   const hasWrite = can ? can(EAM_PERMISSIONS.VISITOR_WRITE) : false
   const hasApprove = can ? can(EAM_PERMISSIONS.VISITOR_APPROVE) : false
-  const missingApprove = '缺少权限 eam:visitor:approve'
+  const missingApprove = '缺少权限 eam:visitor:write'
   const missingWrite = '缺少权限 eam:visitor:write'
   return {
     approve: {

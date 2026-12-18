@@ -538,13 +538,25 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
         })
       ),
 
-    workOrderAction: async (id, action, body = {}) =>
-      toWorkOrder(
+    workOrderAction: async (id, action, body = {}) => {
+      // 契约完工要求 IN_PROGRESS；视图对已受理工单直接给「完成」，此处补一次开工流转
+      if (action === 'complete') {
+        const page = await request(withQuery('/api/eam/facility/work-orders', { page: 1, size: 100 }))
+        const target = (page?.items || []).find(item => item.id === id)
+        if (target?.status === 'ACCEPTED') {
+          await request(`/api/eam/facility/work-orders/${id}/start`, {
+            method: 'POST',
+            body: {}
+          })
+        }
+      }
+      return toWorkOrder(
         await request(`/api/eam/facility/work-orders/${id}/${action}`, {
           method: 'POST',
           body: toWorkOrderActionRequest(action, body),
           mockBody: body
         })
       )
+    }
   }
 }

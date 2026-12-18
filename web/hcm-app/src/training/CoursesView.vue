@@ -13,7 +13,8 @@ import {
 
 const props = defineProps({
   client: { type: Object, required: true },
-  canWrite: { type: Boolean, default: false }
+  canWrite: { type: Boolean, default: false },
+  canPublish: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['changed'])
@@ -83,6 +84,21 @@ async function openDetail(id) {
 function closeDetail() {
   selectedId.value = ''
   detail.value = null
+}
+
+async function publishCourse() {
+  if (!detail.value?.id) {
+    return
+  }
+  try {
+    await props.client.publishTrainingCourse(detail.value.id)
+    flash('课程已发布，可安排班次并接受员工报名')
+    await openDetail(detail.value.id)
+    await load()
+    emit('changed')
+  } catch (e) {
+    detailError.value = e.message || '课程发布失败'
+  }
 }
 
 function blankCourse() {
@@ -309,6 +325,14 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         </div>
         <div class="hcm-modal-foot">
           <button class="hcm-btn ghost" type="button" @click="closeDetail">关闭</button>
+          <button
+            v-if="detail?.status === 'DRAFT' && canPublish"
+            class="hcm-btn primary"
+            type="button"
+            @click="publishCourse"
+          >
+            发布课程
+          </button>
         </div>
       </div>
     </div>

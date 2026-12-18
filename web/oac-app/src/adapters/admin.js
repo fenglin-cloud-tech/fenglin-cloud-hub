@@ -499,6 +499,15 @@ export function mapAdminDormAssignment(item) {
   }
 }
 
+// 契约费用状态 DRAFT/PENDING/SUBMITTED 在视图里都归入「待审批」
+const EXPENSE_VIEW_STATUS = {
+  DRAFT: 'PENDING',
+  PENDING: 'PENDING',
+  SUBMITTED: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED'
+}
+
 export function mapAdminExpense(item) {
   return {
     id: item.id,
@@ -509,7 +518,7 @@ export function mapAdminExpense(item) {
     occurredAt: dateOnly(item.occurredOn),
     applicant: item.applicantName || '',
     department: item.departmentId || '',
-    status: item.status || 'PENDING',
+    status: EXPENSE_VIEW_STATUS[item.status] || 'PENDING',
     approver: item.approverName || '',
     approvedAt: localIso(item.approvedAt),
     comment: item.rejectReason || '',
@@ -976,15 +985,22 @@ function createLiveAdminApi({ request, withQuery }) {
         })
       )
     },
-    // 视图 approved 布尔 → 契约 approve/reject 两个接口
-    adminReviewExpense: async ({ id, approved, comment }) => mapAdminExpense(
-      approved
-        ? await request(`${ADMIN}/expenses/${id}/approve`, { method: 'POST' })
-        : await request(`${ADMIN}/expenses/${id}/reject`, {
-          method: 'POST',
-          body: { reason: comment || '未通过审批' }
-        })
-    ),
+    // 视图 approved 布尔 → 契约 submit/approve/reject 三个接口
+    adminReviewExpense: async ({ id, approved, comment }) => {
+      // 新建费用为 DRAFT，契约要求先提交为 PENDING 才能审批
+      const detail = await request(`${ADMIN}/expenses/${id}`).catch(() => null)
+      if (detail && detail.status === 'DRAFT') {
+        await request(`${ADMIN}/expenses/${id}/submit`, { method: 'POST' })
+      }
+      return mapAdminExpense(
+        approved
+          ? await request(`${ADMIN}/expenses/${id}/approve`, { method: 'POST' })
+          : await request(`${ADMIN}/expenses/${id}/reject`, {
+            method: 'POST',
+            body: { reason: comment || '未通过审批' }
+          })
+      )
+    },
 
     adminServiceCatalog: async (params = {}) => listResult(
       await request(withQuery(`${ADMIN}/service-catalogs`, {

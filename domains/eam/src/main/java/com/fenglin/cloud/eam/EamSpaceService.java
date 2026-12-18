@@ -466,7 +466,7 @@ public class EamSpaceService {
                 JOIN eam_building b ON b.id = w.building_id AND b.tenant_id = w.tenant_id
                 JOIN eam_floor f ON f.id = w.floor_id AND f.tenant_id = w.tenant_id
                 WHERE w.tenant_id = ?
-                """ + groupFilter + " GROUP BY w.building_id, b.name, w.floor_id, f.name"
+                """ + groupFilter + " GROUP BY w.building_id, b.name, w.floor_id, f.name, f.floor_no"
                 + " ORDER BY b.name, f.floor_no",
                 (rs, index) -> new OccupancyItem(rs.getString("building_id"),
                         rs.getString("building_name"), rs.getString("floor_id"),

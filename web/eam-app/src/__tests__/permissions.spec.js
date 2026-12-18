@@ -24,7 +24,7 @@ const ALL = [
   'eam:facility:write',
   'eam:visitor:read',
   'eam:visitor:write',
-  'eam:visitor:approve'
+  'eam:visitor:write'
 ]
 
 function canWith(permissions) {
@@ -154,7 +154,7 @@ describe('固定资产权限模型', () => {
     )
     expect(readOnly.approve.visible).toBe(false)
     expect(readOnly.cancel.visible).toBe(false)
-    expect(readOnly.approve.reason).toContain('eam:visitor:approve')
+    expect(readOnly.approve.reason).toContain('eam:visitor:write')
   })
 
   it('设施页签按 eam:facility:read 与 eam:visitor:read 过滤', () => {

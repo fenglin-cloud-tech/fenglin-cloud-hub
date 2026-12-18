@@ -106,7 +106,7 @@ const ALL = [
   'eam:facility:write',
   'eam:visitor:read',
   'eam:visitor:write',
-  'eam:visitor:approve'
+  'eam:visitor:write'
 ]
 
 function renderView(permissions = ALL) {

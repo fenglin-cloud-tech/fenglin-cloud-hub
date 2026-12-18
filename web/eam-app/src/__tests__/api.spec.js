@@ -464,7 +464,9 @@ describe('设施与空间 client 端点对齐 eam.yaml', () => {
         usageAmount: 45280,
         unit: 'kWh'
       }),
-      '/api/eam/facility/work-orders': () => workOrder
+      '/api/eam/facility/work-orders': ({ method }) => (method === 'GET'
+        ? { items: [{ ...workOrder, status: 'ACCEPTED' }], total: 1, page: 1, size: 100 }
+        : workOrder)
     })
 
     const reading = await client.recordMeterReading({
@@ -509,8 +511,10 @@ describe('设施与空间 client 端点对齐 eam.yaml', () => {
     expect(calls[2].body).toEqual({ assigneeId: null, assigneeName: '物业班组', vendor: null })
 
     await client.workOrderAction('wo_1', 'complete', { remark: '已更换进水软管' })
-    expect(calls[3].path).toBe('/api/eam/facility/work-orders/wo_1/complete')
-    expect(calls[3].body).toEqual({ resolution: '已更换进水软管', cost: 0 })
+    expect(calls[3].path).toContain('/api/eam/facility/work-orders?')
+    expect(calls[4].path).toBe('/api/eam/facility/work-orders/wo_1/start')
+    expect(calls[5].path).toBe('/api/eam/facility/work-orders/wo_1/complete')
+    expect(calls[5].body).toEqual({ resolution: '已更换进水软管', cost: 0 })
   })
 })
 

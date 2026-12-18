@@ -15,7 +15,7 @@ export const EAM_PERMISSIONS = {
   // 访客：预约登记、审批放行与通行状态
   VISITOR_READ: 'eam:visitor:read',
   VISITOR_WRITE: 'eam:visitor:write',
-  VISITOR_APPROVE: 'eam:visitor:approve'
+  VISITOR_APPROVE: 'eam:visitor:write'
 }
 
 export const NAV_GROUPS = [
