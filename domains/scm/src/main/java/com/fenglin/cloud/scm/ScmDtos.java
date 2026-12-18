@@ -246,6 +246,12 @@ public final class ScmDtos {
                         BigDecimal avgCost, BigDecimal stockValue, String updatedAt) {
     }
 
+    /** 服务间只读库存快照：制造域 MRP 净需求计算使用，不含成本与库位明细。 */
+    public record StockSnapshot(String materialId, String materialCode, String materialName,
+                                String unit, String warehouseId, BigDecimal quantity,
+                                BigDecimal reservedQuantity) {
+    }
+
     public record IssueRequest(String materialId, String warehouseId, String locationId,
                                String batchNo, BigDecimal quantity, String sourceType,
                                String sourceRef, String remark) {

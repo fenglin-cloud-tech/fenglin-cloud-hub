@@ -39,6 +39,7 @@
     <module>domains/crm</module>
     <module>domains/pm</module>
     <module>domains/bi</module>
+    <module>domains/mom</module>
   </modules>
 
   <properties>

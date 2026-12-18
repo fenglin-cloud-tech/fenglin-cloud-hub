@@ -142,6 +142,14 @@ export FL_BI_URI="${FL_BI_URI:-http://localhost:$BI_PORT}"
 export FL_BI_EVENT_SUBSCRIBERS="${FL_BI_EVENT_SUBSCRIBERS:-}"
 start_service fl-biz-bi "$BI_PORT" "$ROOT/domains/bi/target/fl-biz-bi-0.1.0-SNAPSHOT.jar"
 unset FL_BI_EVENT_SUBSCRIBERS
+MOM_PORT="${FL_MOM_PORT:-8098}"
+export FL_MOM_URI="${FL_MOM_URI:-http://localhost:$MOM_PORT}"
+# 制造域事件默认仅落库与日志；接入下游（工作台/MES 执行/成本）时通过 FL_MOM_EVENT_SUBSCRIBERS 指定
+export FL_MOM_EVENT_SUBSCRIBERS="${FL_MOM_EVENT_SUBSCRIBERS:-}"
+# 库存/物料快照可引用供应链只读内部接口
+export FL_SCM_URI="${FL_SCM_URI:-http://localhost:${FL_SCM_PORT:-8094}}"
+start_service fl-biz-mom "$MOM_PORT" "$ROOT/domains/mom/target/fl-biz-mom-0.1.0-SNAPSHOT.jar"
+unset FL_MOM_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -165,6 +173,7 @@ wait_health fl-biz-scm "$SCM_PORT"
 wait_health fl-biz-crm "$CRM_PORT"
 wait_health fl-biz-pm "$PM_PORT"
 wait_health fl-biz-bi "$BI_PORT"
+wait_health fl-biz-mom "$MOM_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
@@ -176,6 +185,7 @@ export FL_SCM_URI="${FL_SCM_URI:-http://localhost:$SCM_PORT}"
 export FL_CRM_URI="${FL_CRM_URI:-http://localhost:$CRM_PORT}"
 export FL_PM_URI="${FL_PM_URI:-http://localhost:$PM_PORT}"
 export FL_BI_URI="${FL_BI_URI:-http://localhost:$BI_PORT}"
+export FL_MOM_URI="${FL_MOM_URI:-http://localhost:$MOM_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
@@ -218,6 +228,7 @@ cat <<EOF
   项目域服务         http://localhost:${PM_PORT}
   数据域微应用       http://localhost:${BI_APP_PORT}（/apps/bi?tab=dashboard|analysis|metric）
   数据域服务         http://localhost:${BI_PORT}（经营分析驾驶舱 /apps/bi?tab=dashboard）
+  制造域服务         http://localhost:${MOM_PORT}（/apps/mom?tab=bom|planning）
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086

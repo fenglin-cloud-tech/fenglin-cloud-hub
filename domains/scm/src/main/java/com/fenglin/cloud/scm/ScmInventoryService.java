@@ -1268,4 +1268,19 @@ public class ScmInventoryService {
                 TenantContext.userName(), TenantContext.clientId(), action, "scm_inventory",
                 objectId, "SUCCESS", detail, null, null, Instant.now()));
     }
+
+    /**
+     * 只读库存快照（服务间内部接口）：按仓库与物料返回在库数量与预留数量，
+     * 供制造域 MRP 计算净需求；不包含成本与批次明细。
+     */
+    public List<ScmDtos.StockSnapshot> stockSnapshot(String tenantId) {
+        return jdbc.query("""
+                SELECT material_id, material_code, material_name, unit, warehouse_id, quantity,
+                       reserved_quantity
+                FROM scm_stock WHERE tenant_id = ? ORDER BY material_code, warehouse_id
+                """, (rs, i) -> new ScmDtos.StockSnapshot(rs.getString("material_id"),
+                rs.getString("material_code"), rs.getString("material_name"), rs.getString("unit"),
+                rs.getString("warehouse_id"), ScmSupport.qty(rs.getBigDecimal("quantity")),
+                ScmSupport.qty(rs.getBigDecimal("reserved_quantity"))), tenantId);
+    }
 }
