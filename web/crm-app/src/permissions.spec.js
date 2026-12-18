@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   accountActionStates,
+  channelActionStates,
   contractActionStates,
   createPermissionSet,
   leadActionStates,
   missingPermissionNotes,
   opportunityActionStates,
   quoteActionStates,
-  resolveViewMode
+  resolveViewMode,
+  serviceActionStates
 } from './permissions'
 import { CRM_PERMISSIONS } from './constants'
 
@@ -136,5 +138,66 @@ describe('客户域权限视图', () => {
     ])
     expect(notes).toHaveLength(2)
     expect(notes[0].label).toBe('维护客户、联系人与标签')
+  })
+
+  it('服务工单按状态与权限区分受理、派单、处理、回访与关闭', () => {
+    const reader = createPermissionSet([CRM_PERMISSIONS.SERVICE_READ])
+    const hidden = serviceActionStates({ status: 'PENDING' }, { permissionSet: reader })
+    expect(hidden.create.visible).toBe(false)
+    expect(hidden.dispatch.visible).toBe(false)
+    expect(hidden.close.visible).toBe(false)
+
+    const operator = createPermissionSet([
+      CRM_PERMISSIONS.SERVICE_READ,
+      CRM_PERMISSIONS.SERVICE_WRITE
+    ])
+    const assigned = serviceActionStates({ status: 'ASSIGNED', engineerId: 'eng_701' }, { permissionSet: operator })
+    expect(assigned.dispatch.visible).toBe(false)
+    expect(assigned.start.visible).toBe(true)
+    expect(assigned.start.allowed).toBe(true)
+    expect(assigned.resolve.allowed).toBe(false)
+    expect(assigned.close.allowed).toBe(false)
+
+    const dispatcher = createPermissionSet([
+      CRM_PERMISSIONS.SERVICE_READ,
+      CRM_PERMISSIONS.SERVICE_WRITE,
+      CRM_PERMISSIONS.SERVICE_DISPATCH,
+      CRM_PERMISSIONS.SERVICE_CLOSE
+    ])
+    const resolved = serviceActionStates({ status: 'RESOLVED' }, { permissionSet: dispatcher })
+    expect(resolved.escalate.allowed).toBe(false)
+    expect(resolved.close.allowed).toBe(true)
+    expect(resolved.followUp.allowed).toBe(true)
+    expect(resolved.dispatch.allowed).toBe(false)
+  })
+
+  it('渠道准入、订单与返利结算按独立权限点判定', () => {
+    const reader = createPermissionSet([CRM_PERMISSIONS.CHANNEL_READ])
+    const hidden = channelActionStates({ status: 'PENDING' }, { permissionSet: reader })
+    expect(hidden.create.visible).toBe(false)
+    expect(hidden.approve.visible).toBe(false)
+    expect(hidden.settle.visible).toBe(false)
+
+    const operator = createPermissionSet([
+      CRM_PERMISSIONS.CHANNEL_READ,
+      CRM_PERMISSIONS.CHANNEL_WRITE
+    ])
+    const pending = channelActionStates({ status: 'PENDING' }, { permissionSet: operator })
+    expect(pending.create.visible).toBe(true)
+    expect(pending.approve.visible).toBe(false)
+
+    const approver = createPermissionSet([
+      CRM_PERMISSIONS.CHANNEL_READ,
+      CRM_PERMISSIONS.CHANNEL_APPROVE,
+      CRM_PERMISSIONS.CHANNEL_SETTLE
+    ])
+    const approving = channelActionStates({ status: 'PENDING' }, { permissionSet: approver })
+    expect(approving.approve.visible).toBe(true)
+    expect(approving.approve.allowed).toBe(true)
+    expect(approving.settle.visible).toBe(true)
+
+    const active = channelActionStates({ status: 'ACTIVE' }, { permissionSet: approver })
+    expect(active.approve.allowed).toBe(false)
+    expect(active.approve.reason).toContain('待准入')
   })
 })

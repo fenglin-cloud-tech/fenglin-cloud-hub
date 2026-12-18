@@ -1,6 +1,8 @@
 // 客户域演示数据：客户、联系人、标签、活动时间线、线索、商机、报价、合同与发票
 // 数据仅用于 mock 模式；真实模式由 /api/crm/** 提供，字段经 backend.js 适配
 import { createCommerceSeed } from './commerce'
+import { createServiceSeed } from './service'
+import { createChannelSeed } from './channel'
 
 function pad(value) {
   return String(value).padStart(2, '0')
@@ -999,6 +1001,8 @@ export function createSeed() {
     invoices,
     timeline,
     ...createCommerceSeed({ accounts, quotes, contracts }),
+    ...createServiceSeed(),
+    ...createChannelSeed(),
     meta: {
       owners: CREDIT_OWNERS,
       industries: ['MANUFACTURE', 'IT', 'FINANCE', 'MEDICAL', 'EDUCATION', 'ENERGY', 'RETAIL', 'LOGISTICS', 'REAL_ESTATE', 'GOVERNMENT'],

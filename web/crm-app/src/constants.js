@@ -26,7 +26,17 @@ export const CRM_PERMISSIONS = {
   MEMBER_READ: 'crm:member:read',
   MEMBER_WRITE: 'crm:member:write',
   CAMPAIGN_READ: 'crm:campaign:read',
-  CAMPAIGN_WRITE: 'crm:campaign:write'
+  CAMPAIGN_WRITE: 'crm:campaign:write',
+  SERVICE_READ: 'crm:service:read',
+  SERVICE_WRITE: 'crm:service:write',
+  // 派单与升级单独授权：服务经理派单、工程师仅处理自有工单
+  SERVICE_DISPATCH: 'crm:service:dispatch',
+  SERVICE_CLOSE: 'crm:service:close',
+  CHANNEL_READ: 'crm:channel:read',
+  CHANNEL_WRITE: 'crm:channel:write',
+  // 准入审批与返利结算分离，避免渠道运营越权结算
+  CHANNEL_APPROVE: 'crm:channel:approve',
+  CHANNEL_SETTLE: 'crm:channel:settle'
 }
 
 export const PERMISSION_LABELS = {
@@ -46,7 +56,15 @@ export const PERMISSION_LABELS = {
   'crm:member:read': '查看会员档案与积分',
   'crm:member:write': '维护会员档案与积分调整',
   'crm:campaign:read': '查看营销活动、客群与 ROI',
-  'crm:campaign:write': '维护优惠券、营销活动与客群'
+  'crm:campaign:write': '维护优惠券、营销活动与客群',
+  'crm:service:read': '查看服务工单、备件、记录与服务合同',
+  'crm:service:write': '受理服务请求、登记服务记录与回访',
+  'crm:service:dispatch': '派单、指派工程师与超时升级',
+  'crm:service:close': '关闭服务工单与归档满意度',
+  'crm:channel:read': '查看经销商、政策、返利、渠道订单与库存',
+  'crm:channel:write': '维护经销商、渠道订单与库存上报',
+  'crm:channel:approve': '经销商准入审批与等级调整',
+  'crm:channel:settle': '返利规则维护与结算单确认'
 }
 
 // 顶层页签即工作台三个入口：客户 360 / 线索与商机 / 报价与销售合同
@@ -112,6 +130,36 @@ export const MODULES = [
       { key: 'coupons', label: '优惠券', permission: CRM_PERMISSIONS.CAMPAIGN_READ },
       { key: 'campaigns', label: '营销活动', permission: CRM_PERMISSIONS.CAMPAIGN_READ },
       { key: 'segments', label: '客群分群', permission: CRM_PERMISSIONS.CAMPAIGN_READ }
+    ]
+  },
+  {
+    key: 'service',
+    label: '售后服务与工单',
+    icon: '服',
+    permission: CRM_PERMISSIONS.SERVICE_READ,
+    kicker: 'SERVICE & TICKET',
+    desc: '服务请求受理、派单与工程师、SLA 倒计时与超时升级、备件领用、服务记录与回访满意度、服务合同与保养计划。',
+    tabs: [
+      { key: 'requests', label: '服务工单', permission: CRM_PERMISSIONS.SERVICE_READ },
+      { key: 'parts', label: '备件领用', permission: CRM_PERMISSIONS.SERVICE_READ },
+      { key: 'records', label: '服务记录与回访', permission: CRM_PERMISSIONS.SERVICE_READ },
+      { key: 'contracts', label: '服务合同与保养', permission: CRM_PERMISSIONS.SERVICE_READ }
+    ]
+  },
+  {
+    key: 'channel',
+    label: '渠道与经销',
+    icon: '渠',
+    permission: CRM_PERMISSIONS.CHANNEL_READ,
+    kicker: 'CHANNEL & PARTNER',
+    desc: '经销商列表与准入审核、等级与渠道政策、返利规则与结算单、渠道订单、渠道库存上报视图与渠道门户数据。',
+    tabs: [
+      { key: 'dealers', label: '经销商与准入', permission: CRM_PERMISSIONS.CHANNEL_READ },
+      { key: 'policies', label: '等级与政策', permission: CRM_PERMISSIONS.CHANNEL_READ },
+      { key: 'rebates', label: '返利与结算', permission: CRM_PERMISSIONS.CHANNEL_READ },
+      { key: 'orders', label: '渠道订单', permission: CRM_PERMISSIONS.CHANNEL_READ },
+      { key: 'inventory', label: '渠道库存', permission: CRM_PERMISSIONS.CHANNEL_READ },
+      { key: 'portal', label: '渠道门户', permission: CRM_PERMISSIONS.CHANNEL_READ }
     ]
   }
 ]
@@ -352,6 +400,129 @@ export const SEGMENT_STATUSES = [
   { value: 'INACTIVE', label: '已停用', tone: 'gray' }
 ]
 
+// ---------------------------------------------------------------- 售后服务与工单
+export const SERVICE_REQUEST_STATUSES = [
+  { value: 'PENDING', label: '待受理', tone: 'warn' },
+  { value: 'ASSIGNED', label: '已派单', tone: 'info' },
+  { value: 'IN_PROGRESS', label: '处理中', tone: 'copper' },
+  { value: 'RESOLVED', label: '已解决', tone: 'ok' },
+  { value: 'CLOSED', label: '已关闭', tone: 'gray' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
+]
+
+export const SERVICE_PRIORITIES = [
+  { value: 'P1', label: 'P1 · 紧急', tone: 'danger', responseMinutes: 30, resolveMinutes: 240 },
+  { value: 'P2', label: 'P2 · 高', tone: 'warn', responseMinutes: 120, resolveMinutes: 480 },
+  { value: 'P3', label: 'P3 · 普通', tone: 'info', responseMinutes: 240, resolveMinutes: 1440 },
+  { value: 'P4', label: 'P4 · 低', tone: 'gray', responseMinutes: 480, resolveMinutes: 2880 }
+]
+
+export const SERVICE_ISSUE_TYPES = [
+  { value: 'INCIDENT', label: '故障报修', tone: 'danger' },
+  { value: 'CONSULT', label: '使用咨询', tone: 'info' },
+  { value: 'INSTALL', label: '安装调试', tone: 'copper' },
+  { value: 'MAINTENANCE', label: '例行保养', tone: 'ok' },
+  { value: 'COMPLAINT', label: '服务投诉', tone: 'warn' }
+]
+
+// SLA 状态在列表与详情中统一呈现，升级提示由 sla.js 按剩余比例推导
+export const SLA_STATUSES = [
+  { value: 'ON_TRACK', label: 'SLA 正常', tone: 'ok' },
+  { value: 'AT_RISK', label: 'SLA 即将超时', tone: 'warn' },
+  { value: 'BREACHED', label: 'SLA 已超时', tone: 'danger' },
+  { value: 'MET', label: 'SLA 已达标', tone: 'ok' },
+  { value: 'PAUSED', label: 'SLA 暂停', tone: 'gray' }
+]
+
+export const SERVICE_RESOLUTION_TYPES = [
+  { value: 'REMOTE', label: '远程处理' },
+  { value: 'ONSITE', label: '现场处理' },
+  { value: 'REPLACE', label: '备件更换' },
+  { value: 'RETURN', label: '返厂维修' }
+]
+
+export const SERVICE_SOURCES = [
+  { value: 'PORTAL', label: '渠道门户' },
+  { value: 'PHONE', label: '电话受理' },
+  { value: 'EMAIL', label: '邮件受理' },
+  { value: 'ENGINEER', label: '工程师登记' }
+]
+
+export const SERVICE_CONTRACT_STATUSES = [
+  { value: 'ACTIVE', label: '生效中', tone: 'ok' },
+  { value: 'EXPIRING', label: '即将到期', tone: 'warn' },
+  { value: 'EXPIRED', label: '已到期', tone: 'gray' },
+  { value: 'DRAFT', label: '草稿', tone: 'gray' }
+]
+
+export const MAINTENANCE_STATUSES = [
+  { value: 'PENDING', label: '待执行', tone: 'info' },
+  { value: 'DONE', label: '已完成', tone: 'ok' },
+  { value: 'OVERDUE', label: '已逾期', tone: 'danger' }
+]
+
+export const VISIT_RESULTS = [
+  { value: 'RESOLVED', label: '已解决', tone: 'ok' },
+  { value: 'PARTIAL', label: '部分解决', tone: 'warn' },
+  { value: 'UNRESOLVED', label: '未解决', tone: 'danger' }
+]
+
+// ---------------------------------------------------------------- 渠道与经销
+export const DEALER_LEVELS = [
+  { value: 'STRATEGIC', label: '战略经销', tone: 'ok', rebateRate: 0.09 },
+  { value: 'GOLD', label: '金牌经销', tone: 'copper', rebateRate: 0.07 },
+  { value: 'SILVER', label: '银牌经销', tone: 'info', rebateRate: 0.05 },
+  { value: 'BRONZE', label: '铜牌经销', tone: 'gray', rebateRate: 0.03 }
+]
+
+export const DEALER_STATUSES = [
+  { value: 'PENDING', label: '待准入', tone: 'warn' },
+  { value: 'ACTIVE', label: '合作中', tone: 'ok' },
+  { value: 'SUSPENDED', label: '已暂停', tone: 'danger' },
+  { value: 'REJECTED', label: '已驳回', tone: 'gray' }
+]
+
+export const ADMISSION_STAGES = [
+  { value: 'SUBMITTED', label: '已提交', tone: 'info' },
+  { value: 'REVIEWING', label: '审核中', tone: 'warn' },
+  { value: 'APPROVED', label: '已通过', tone: 'ok' },
+  { value: 'REJECTED', label: '已驳回', tone: 'danger' }
+]
+
+export const REBATE_STATUSES = [
+  { value: 'DRAFT', label: '草稿', tone: 'gray' },
+  { value: 'PENDING', label: '待结算', tone: 'warn' },
+  { value: 'SETTLED', label: '已结算', tone: 'ok' },
+  { value: 'PAID', label: '已支付', tone: 'ok' }
+]
+
+export const REBATE_BASIS = [
+  { value: 'SALES', label: '按销售额' },
+  { value: 'PAYMENT', label: '按回款额' },
+  { value: 'GROWTH', label: '按同比增长' }
+]
+
+export const CHANNEL_ORDER_STATUSES = [
+  { value: 'SUBMITTED', label: '已提交', tone: 'warn' },
+  { value: 'CONFIRMED', label: '已确认', tone: 'info' },
+  { value: 'SHIPPED', label: '已发货', tone: 'copper' },
+  { value: 'RECEIVED', label: '已签收', tone: 'ok' },
+  { value: 'CLOSED', label: '已关闭', tone: 'gray' },
+  { value: 'CANCELLED', label: '已取消', tone: 'gray' }
+]
+
+export const INVENTORY_REPORT_STATUSES = [
+  { value: 'SUBMITTED', label: '已上报', tone: 'info' },
+  { value: 'CONFIRMED', label: '已确认', tone: 'ok' },
+  { value: 'LATE', label: '逾期上报', tone: 'danger' }
+]
+
+export const CHANNEL_PORTAL_ROLES = [
+  { value: 'ADMIN', label: '经销商管理员' },
+  { value: 'SALES', label: '渠道销售' },
+  { value: 'SERVICE', label: '售后服务' }
+]
+
 export function metaOf(list, value) {
   return list.find(item => item.value === value) || { label: value || '—', tone: 'gray' }
 }
@@ -383,13 +554,16 @@ export const PERSONAS = [
       CRM_PERMISSIONS.ORDER_READ,
       CRM_PERMISSIONS.ORDER_WRITE,
       CRM_PERMISSIONS.MEMBER_READ,
-      CRM_PERMISSIONS.CAMPAIGN_READ
+      CRM_PERMISSIONS.CAMPAIGN_READ,
+      CRM_PERMISSIONS.SERVICE_READ,
+      CRM_PERMISSIONS.SERVICE_WRITE,
+      CRM_PERMISSIONS.CHANNEL_READ
     ]
   },
   {
     key: 'salesops',
     label: '销售运营',
-    description: '查看客户与线索、审批报价、维护合同与订单履约、会员积分及营销活动，不可修改客户档案与商机金额',
+    description: '查看客户与线索、审批报价、维护合同与订单履约、会员积分及营销活动，可派单与回访、审批经销商准入与返利结算',
     permissions: [
       CRM_PERMISSIONS.ACCOUNT_READ,
       CRM_PERMISSIONS.LEAD_READ,
@@ -405,13 +579,21 @@ export const PERSONAS = [
       CRM_PERMISSIONS.MEMBER_READ,
       CRM_PERMISSIONS.MEMBER_WRITE,
       CRM_PERMISSIONS.CAMPAIGN_READ,
-      CRM_PERMISSIONS.CAMPAIGN_WRITE
+      CRM_PERMISSIONS.CAMPAIGN_WRITE,
+      CRM_PERMISSIONS.SERVICE_READ,
+      CRM_PERMISSIONS.SERVICE_WRITE,
+      CRM_PERMISSIONS.SERVICE_DISPATCH,
+      CRM_PERMISSIONS.SERVICE_CLOSE,
+      CRM_PERMISSIONS.CHANNEL_READ,
+      CRM_PERMISSIONS.CHANNEL_WRITE,
+      CRM_PERMISSIONS.CHANNEL_APPROVE,
+      CRM_PERMISSIONS.CHANNEL_SETTLE
     ]
   },
   {
     key: 'viewer',
     label: '只读查看',
-    description: '仅可浏览客户、线索、商机、报价、合同、订单与会员营销数据，所有写操作隐藏或禁用',
+    description: '仅可浏览客户、线索、商机、报价、合同、订单、会员营销、服务工单与渠道数据，所有写操作隐藏或禁用',
     permissions: [
       CRM_PERMISSIONS.ACCOUNT_READ,
       CRM_PERMISSIONS.LEAD_READ,
@@ -420,7 +602,9 @@ export const PERSONAS = [
       CRM_PERMISSIONS.CONTRACT_READ,
       CRM_PERMISSIONS.ORDER_READ,
       CRM_PERMISSIONS.MEMBER_READ,
-      CRM_PERMISSIONS.CAMPAIGN_READ
+      CRM_PERMISSIONS.CAMPAIGN_READ,
+      CRM_PERMISSIONS.SERVICE_READ,
+      CRM_PERMISSIONS.CHANNEL_READ
     ]
   }
 ]

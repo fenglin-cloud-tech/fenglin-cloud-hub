@@ -1522,3 +1522,557 @@ export function toSegmentRequest(body = {}) {
     status: body.status || 'ACTIVE'
   }
 }
+
+// ---------------------------------------------------------------- 售后服务与工单
+// 契约（crm.yaml）尚未包含 service 域，以下端点按 REST 约定实现：
+// GET/POST /api/crm/service/requests、/{id}/dispatch|start|resolve|close|escalate|parts|follow-ups
+// GET /api/crm/service/{engineers,parts,part-usages,records,contracts,plans}
+const SERVICE_PRIORITY_MINUTES = {
+  P1: { response: 30, resolve: 240 },
+  P2: { response: 120, resolve: 480 },
+  P3: { response: 240, resolve: 1440 },
+  P4: { response: 480, resolve: 2880 }
+}
+
+export function toServiceQuery(params = {}) {
+  return {
+    ...params,
+    status: params.status && params.status !== 'ALL' ? params.status : undefined,
+    priority: params.priority && params.priority !== 'ALL' ? params.priority : undefined,
+    slaStatus: params.slaStatus && params.slaStatus !== 'ALL' ? params.slaStatus : undefined
+  }
+}
+
+export function toServicePartUsage(item = {}) {
+  return {
+    id: String(pick(item, ['id', 'usageId', 'usage_id'], '')),
+    partId: String(pick(item, ['partId', 'part_id'], '')),
+    partNo: pick(item, ['partNo', 'part_no', 'no'], ''),
+    name: pick(item, ['name', 'partName', 'part_name'], ''),
+    quantity: num(pick(item, ['quantity', 'qty'], 1)),
+    unit: pick(item, ['unit'], '件'),
+    warehouse: pick(item, ['warehouse', 'warehouseName', 'warehouse_name'], ''),
+    unitPrice: num(pick(item, ['unitPrice', 'unit_price'], 0)),
+    amount: num(pick(item, ['amount'], 0)),
+    operator: pick(item, ['operator', 'actor'], ''),
+    at: pick(item, ['at', 'createdAt', 'created_at'], '')
+  }
+}
+
+export function toServiceRecord(item = {}) {
+  return {
+    id: String(pick(item, ['id', 'recordId', 'record_id', 'requestId', 'request_id'], '')),
+    requestId: String(pick(item, ['requestId', 'request_id', 'id'], '')),
+    requestNo: pick(item, ['requestNo', 'request_no', 'no'], ''),
+    accountName: pick(item, ['accountName', 'account_name', 'customerName', 'customer_name'], ''),
+    product: pick(item, ['product', 'productName', 'product_name'], ''),
+    issueType: pick(item, ['issueType', 'issue_type'], 'INCIDENT'),
+    engineerName: pick(item, ['engineerName', 'engineer_name'], ''),
+    status: pick(item, ['status'], 'RESOLVED'),
+    resolutionType: pick(item, ['resolutionType', 'resolution_type'], ''),
+    solution: pick(item, ['solution', 'resolution', 'content'], ''),
+    reportedAt: pick(item, ['reportedAt', 'reported_at', 'createdAt', 'created_at'], ''),
+    resolvedAt: pick(item, ['resolvedAt', 'resolved_at'], ''),
+    closedAt: pick(item, ['closedAt', 'closed_at'], ''),
+    durationMinutes: num(pick(item, ['durationMinutes', 'duration_minutes'], 0)),
+    followUpAt: pick(item, ['followUpAt', 'follow_up_at'], ''),
+    followUpResult: pick(item, ['followUpResult', 'follow_up_result'], ''),
+    satisfaction: num(pick(item, ['satisfaction', 'score'], 0)),
+    comment: pick(item, ['comment', 'followUpComment', 'follow_up_comment'], ''),
+    slaState: pick(item, ['slaState', 'sla_state'], '')
+  }
+}
+
+export function toServiceRequest(payload = {}) {
+  const priority = pick(payload, ['priority', 'urgency'], 'P2')
+  const minutes = SERVICE_PRIORITY_MINUTES[priority] || SERVICE_PRIORITY_MINUTES.P2
+  const engineer = payload.engineer || {}
+  const followUpSource = payload.followUp || payload.follow_up || null
+  const resolution = payload.resolution || {}
+  return {
+    id: String(pick(payload, ['id', 'requestId', 'request_id'], '')),
+    no: pick(payload, ['no', 'requestNo', 'request_no', 'code'], ''),
+    accountId: String(pick(payload, ['accountId', 'account_id', 'customerId', 'customer_id'], '')),
+    accountName: pick(payload, ['accountName', 'account_name', 'customerName', 'customer_name'], ''),
+    contactName: pick(payload, ['contactName', 'contact_name'], ''),
+    contactPhone: pick(payload, ['contactPhone', 'contact_phone'], ''),
+    product: pick(payload, ['product', 'productName', 'product_name'], ''),
+    serialNo: pick(payload, ['serialNo', 'serial_no', 'sn'], ''),
+    contractId: String(pick(payload, ['contractId', 'contract_id', 'serviceContractId'], '')),
+    contractNo: pick(payload, ['contractNo', 'contract_no'], ''),
+    issueType: pick(payload, ['issueType', 'issue_type'], 'INCIDENT'),
+    priority,
+    description: pick(payload, ['description', 'content', 'issue'], ''),
+    source: pick(payload, ['source', 'channel'], 'PHONE'),
+    status: pick(payload, ['status'], 'PENDING'),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    engineerId: String(pick(payload, ['engineerId', 'engineer_id'], engineer.id || '')),
+    engineerName: pick(payload, ['engineerName', 'engineer_name'], engineer.name || ''),
+    engineerLevel: pick(payload, ['engineerLevel', 'engineer_level'], engineer.level || ''),
+    engineerPhone: pick(payload, ['engineerPhone', 'engineer_phone'], engineer.phone || ''),
+    responseMinutes: num(pick(payload, ['responseMinutes', 'response_minutes'], minutes.response)),
+    resolveMinutes: num(pick(payload, ['resolveMinutes', 'resolve_minutes'], minutes.resolve)),
+    reportedAt: pick(payload, ['reportedAt', 'reported_at', 'createdAt', 'created_at'], ''),
+    responseDueAt: pick(payload, ['responseDueAt', 'response_due_at'], ''),
+    resolveDueAt: pick(payload, ['resolveDueAt', 'resolve_due_at', 'dueAt', 'due_at'], ''),
+    respondedAt: pick(payload, ['respondedAt', 'responded_at'], ''),
+    resolvedAt: pick(payload, ['resolvedAt', 'resolved_at'], ''),
+    closedAt: pick(payload, ['closedAt', 'closed_at'], ''),
+    escalated: Boolean(pick(payload, ['escalated'], false)),
+    escalatedAt: pick(payload, ['escalatedAt', 'escalated_at'], ''),
+    escalationReason: pick(payload, ['escalationReason', 'escalation_reason'], ''),
+    recordCount: num(pick(payload, ['recordCount', 'record_count'], 0)),
+    partCount: num(pick(payload, ['partCount', 'part_count'], 0)),
+    partAmount: num(pick(payload, ['partAmount', 'part_amount'], 0)),
+    slaStatus: pick(payload, ['slaStatus', 'sla_status'], ''),
+    resolution: {
+      type: pick(resolution, ['type', 'resolutionType', 'resolution_type'],
+        pick(payload, ['resolutionType', 'resolution_type'], '')),
+      solution: pick(resolution, ['solution', 'content'],
+        pick(payload, ['solution'], '')),
+      at: pick(resolution, ['at', 'resolvedAt', 'resolved_at'],
+        pick(payload, ['resolvedAt', 'resolved_at'], ''))
+    },
+    followUp: followUpSource ? {
+      at: pick(followUpSource, ['at', 'followUpAt', 'follow_up_at'], ''),
+      result: pick(followUpSource, ['result', 'followUpResult', 'follow_up_result'], ''),
+      satisfaction: num(pick(followUpSource, ['satisfaction', 'score'], 0)),
+      comment: pick(followUpSource, ['comment', 'content'], ''),
+      actor: pick(followUpSource, ['actor', 'operator'], '')
+    } : null
+  }
+}
+
+export function toServiceRequestPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toServiceRequest)
+  const summarySource = pick(source, ['summary', 'statistics'], null)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(source, ['page', 'pageNo', 'page_no'], 1)) || 1,
+    size: num(pick(source, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: summarySource
+      ? {
+          total: num(summarySource.total),
+          pending: num(pick(summarySource, ['pending'], 0)),
+          processing: num(pick(summarySource, ['processing', 'inProgress', 'in_progress'], 0)),
+          atRisk: num(pick(summarySource, ['atRisk', 'at_risk'], 0)),
+          breached: num(pick(summarySource, ['breached'], 0)),
+          resolvedToday: num(pick(summarySource, ['resolvedToday', 'resolved_today'], 0)),
+          avgSatisfaction: num(pick(summarySource, ['avgSatisfaction', 'avg_satisfaction'], 0))
+        }
+      : null
+  }
+}
+
+export function toServiceRequestDetail(payload = {}) {
+  const source = payload.request || payload
+  return {
+    request: toServiceRequest(source),
+    records: asArray(pick(payload, ['records', 'timeline', 'history'], [])).map(toServiceRecord),
+    parts: asArray(pick(payload, ['parts', 'partUsages', 'part_usages'], [])).map(toServicePartUsage),
+    engineer: payload.engineer ? toServiceEngineer(payload.engineer) : null
+  }
+}
+
+export function toServiceEngineer(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'engineerId', 'engineer_id'], '')),
+    name: pick(payload, ['name', 'engineerName', 'engineer_name'], ''),
+    phone: pick(payload, ['phone', 'mobile'], ''),
+    level: pick(payload, ['level', 'skillLevel', 'skill_level'], 'L2'),
+    region: pick(payload, ['region', 'area'], ''),
+    skills: asArray(pick(payload, ['skills', 'skillTags', 'skill_tags'], [])),
+    status: pick(payload, ['status'], 'AVAILABLE'),
+    workload: num(pick(payload, ['workload', 'openTickets', 'open_tickets'], 0)),
+    rating: num(pick(payload, ['rating', 'score'], 0)),
+    closedCount: num(pick(payload, ['closedCount', 'closed_count'], 0))
+  }
+}
+
+export function toServicePart(payload = {}) {
+  const stock = num(pick(payload, ['stock', 'quantity', 'onHand', 'on_hand'], 0))
+  const safetyStock = num(pick(payload, ['safetyStock', 'safety_stock'], 0))
+  return {
+    id: String(pick(payload, ['id', 'partId', 'part_id'], '')),
+    no: pick(payload, ['no', 'partNo', 'part_no', 'sku'], ''),
+    name: pick(payload, ['name', 'partName', 'part_name'], ''),
+    model: pick(payload, ['model', 'spec'], ''),
+    unit: pick(payload, ['unit'], '件'),
+    stock,
+    safetyStock,
+    warehouse: pick(payload, ['warehouse', 'warehouseName', 'warehouse_name'], ''),
+    unitPrice: num(pick(payload, ['unitPrice', 'unit_price'], 0)),
+    status: stock <= safetyStock ? 'LOW' : 'NORMAL'
+  }
+}
+
+export function toServiceContract(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'contractId', 'contract_id'], '')),
+    no: pick(payload, ['no', 'contractNo', 'contract_no'], ''),
+    name: pick(payload, ['name', 'contractName', 'contract_name'], ''),
+    accountId: String(pick(payload, ['accountId', 'account_id', 'customerId'], '')),
+    accountName: pick(payload, ['accountName', 'account_name', 'customerName'], ''),
+    level: pick(payload, ['level', 'serviceLevel', 'service_level'], 'STANDARD'),
+    startDate: pick(payload, ['startDate', 'start_date'], ''),
+    endDate: pick(payload, ['endDate', 'end_date'], ''),
+    amount: num(pick(payload, ['amount', 'contractAmount', 'contract_amount'], 0)),
+    responseHours: num(pick(payload, ['responseHours', 'response_hours'], 0)),
+    resolveHours: num(pick(payload, ['resolveHours', 'resolve_hours'], 0)),
+    visitsIncluded: num(pick(payload, ['visitsIncluded', 'visits_included'], 0)),
+    visitsUsed: num(pick(payload, ['visitsUsed', 'visits_used'], 0)),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    status: pick(payload, ['status'], 'ACTIVE'),
+    planCount: num(pick(payload, ['planCount', 'plan_count'], 0))
+  }
+}
+
+export function toServicePlan(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'planId', 'plan_id'], '')),
+    no: pick(payload, ['no', 'planNo', 'plan_no'], ''),
+    contractId: String(pick(payload, ['contractId', 'contract_id'], '')),
+    contractNo: pick(payload, ['contractNo', 'contract_no'], ''),
+    accountId: String(pick(payload, ['accountId', 'account_id'], '')),
+    accountName: pick(payload, ['accountName', 'account_name'], ''),
+    name: pick(payload, ['name', 'planName', 'plan_name'], ''),
+    frequency: pick(payload, ['frequency', 'cycle'], 'QUARTERLY'),
+    lastDate: pick(payload, ['lastDate', 'last_date'], ''),
+    nextDate: pick(payload, ['nextDate', 'next_date', 'plannedAt', 'planned_at'], ''),
+    engineerName: pick(payload, ['engineerName', 'engineer_name'], ''),
+    status: pick(payload, ['status'], 'PENDING'),
+    items: asArray(pick(payload, ['items', 'checkItems', 'check_items'], []))
+  }
+}
+
+export function toServiceRequestRequest(body = {}) {
+  return {
+    accountId: body.accountId,
+    accountName: body.accountName,
+    contactName: body.contactName,
+    contactPhone: body.contactPhone,
+    product: body.product,
+    serialNo: body.serialNo,
+    contractId: body.contractId || undefined,
+    issueType: body.issueType || 'INCIDENT',
+    priority: body.priority || 'P3',
+    description: body.description,
+    source: body.source || 'PHONE',
+    owner: body.owner
+  }
+}
+
+export function toDispatchRequest(body = {}) {
+  return {
+    engineerId: body.engineerId,
+    engineerName: body.engineerName,
+    planStartAt: body.planStartAt || undefined,
+    note: body.note || ''
+  }
+}
+
+export function toServiceResolveRequest(body = {}) {
+  return {
+    resolutionType: body.resolutionType || 'REMOTE',
+    solution: body.solution,
+    resolvedAt: body.resolvedAt || undefined
+  }
+}
+
+export function toServicePartRequest(body = {}) {
+  return {
+    partId: body.partId,
+    quantity: num(body.quantity) || 1,
+    warehouse: body.warehouse || undefined,
+    note: body.note || ''
+  }
+}
+
+export function toServiceFollowUpRequest(body = {}) {
+  return {
+    result: body.result || 'RESOLVED',
+    satisfaction: num(body.satisfaction),
+    comment: body.comment || '',
+    at: body.at || undefined
+  }
+}
+
+export function toServiceRecordPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toServiceRecord)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(source, ['page', 'pageNo', 'page_no'], 1)) || 1,
+    size: num(pick(source, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: pick(source, ['summary'], null)
+  }
+}
+
+export function toServiceContractPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toServiceContract)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    summary: pick(source, ['summary'], null)
+  }
+}
+
+// ---------------------------------------------------------------- 渠道与经销
+// 契约尚未包含 channel 域，端点按 REST 约定实现：
+// GET/POST /api/crm/channel/dealers、/{id}/approve；GET /api/crm/channel/{policies,rebate-rules,rebates,orders,inventory,portal}
+export function toDealerQuery(params = {}) {
+  return {
+    ...params,
+    status: params.status && params.status !== 'ALL' ? params.status : undefined,
+    level: params.level && params.level !== 'ALL' ? params.level : undefined
+  }
+}
+
+export function toDealer(payload = {}) {
+  const ytdSales = num(pick(payload, ['ytdSales', 'ytd_sales', 'salesAmount', 'sales_amount'], 0))
+  const annualTarget = num(pick(payload, ['annualTarget', 'annual_target', 'targetAmount', 'target_amount'], 0))
+  return {
+    id: String(pick(payload, ['id', 'dealerId', 'dealer_id'], '')),
+    no: pick(payload, ['no', 'dealerNo', 'dealer_no', 'code'], ''),
+    name: pick(payload, ['name', 'dealerName', 'dealer_name'], ''),
+    shortName: pick(payload, ['shortName', 'short_name'], ''),
+    region: pick(payload, ['region', 'area'], ''),
+    city: pick(payload, ['city'], ''),
+    level: pick(payload, ['level', 'dealerLevel', 'dealer_level'], 'BRONZE'),
+    status: pick(payload, ['status'], 'PENDING'),
+    admissionStage: pick(payload, ['admissionStage', 'admission_stage'], 'SUBMITTED'),
+    contact: pick(payload, ['contact', 'contactName', 'contact_name'], ''),
+    phone: pick(payload, ['phone', 'mobile'], ''),
+    email: pick(payload, ['email'], ''),
+    taxNo: pick(payload, ['taxNo', 'tax_no'], ''),
+    creditLimit: num(pick(payload, ['creditLimit', 'credit_limit'], 0)),
+    deposit: num(pick(payload, ['deposit', 'depositAmount', 'deposit_amount'], 0)),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    score: num(pick(payload, ['score', 'rating'], 0)),
+    signedAt: pick(payload, ['signedAt', 'signed_at'], ''),
+    annualTarget,
+    ytdSales,
+    achievementRate: annualTarget > 0 ? Math.round((ytdSales / annualTarget) * 1000) / 1000 : num(pick(payload, ['achievementRate', 'achievement_rate'], 0)),
+    rebateRate: num(pick(payload, ['rebateRate', 'rebate_rate'], 0)),
+    orderCount: num(pick(payload, ['orderCount', 'order_count'], 0)),
+    openTickets: num(pick(payload, ['openTickets', 'open_tickets'], 0)),
+    inventoryValue: num(pick(payload, ['inventoryValue', 'inventory_value'], 0)),
+    submittedAt: pick(payload, ['submittedAt', 'submitted_at'], ''),
+    approvedAt: pick(payload, ['approvedAt', 'approved_at'], ''),
+    rejectReason: pick(payload, ['rejectReason', 'reject_reason'], ''),
+    remark: pick(payload, ['remark', 'note'], '')
+  }
+}
+
+export function toDealerPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toDealer)
+  const summarySource = pick(source, ['summary', 'statistics'], null)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(source, ['page', 'pageNo', 'page_no'], 1)) || 1,
+    size: num(pick(source, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: summarySource
+      ? {
+          total: num(summarySource.total),
+          active: num(pick(summarySource, ['active'], 0)),
+          pending: num(pick(summarySource, ['pending'], 0)),
+          suspended: num(pick(summarySource, ['suspended'], 0)),
+          ytdSales: num(pick(summarySource, ['ytdSales', 'ytd_sales'], 0)),
+          rebatePending: num(pick(summarySource, ['rebatePending', 'rebate_pending'], 0)),
+          avgAchievement: num(pick(summarySource, ['avgAchievement', 'avg_achievement'], 0))
+        }
+      : null
+  }
+}
+
+export function toDealerRequest(body = {}) {
+  return {
+    name: body.name,
+    shortName: body.shortName,
+    region: body.region,
+    city: body.city,
+    level: body.level || 'BRONZE',
+    contact: body.contact,
+    phone: body.phone,
+    email: body.email,
+    taxNo: body.taxNo,
+    creditLimit: num(body.creditLimit),
+    deposit: num(body.deposit),
+    annualTarget: num(body.annualTarget),
+    owner: body.owner,
+    remark: body.remark,
+    submittedAt: body.submittedAt || undefined
+  }
+}
+
+export function toDealerApprovalRequest(body = {}) {
+  const approved = String(body.decision || 'APPROVE').toUpperCase().startsWith('APPROVE')
+  return {
+    decision: approved ? 'APPROVED' : 'REJECTED',
+    level: body.level || undefined,
+    comment: body.comment || '',
+    approvedAt: body.approvedAt || undefined
+  }
+}
+
+export function toChannelPolicy(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'policyId', 'policy_id'], '')),
+    level: pick(payload, ['level', 'dealerLevel', 'dealer_level'], 'BRONZE'),
+    name: pick(payload, ['name', 'policyName', 'policy_name'], ''),
+    discountFloor: num(pick(payload, ['discountFloor', 'discount_floor'], 0)),
+    rebateRate: num(pick(payload, ['rebateRate', 'rebate_rate'], 0)),
+    creditDays: num(pick(payload, ['creditDays', 'credit_days'], 0)),
+    minAnnualSales: num(pick(payload, ['minAnnualSales', 'min_annual_sales'], 0)),
+    depositRequired: num(pick(payload, ['depositRequired', 'deposit_required'], 0)),
+    benefits: asArray(pick(payload, ['benefits', 'rights'], [])),
+    status: pick(payload, ['status'], 'ACTIVE')
+  }
+}
+
+export function toRebateRule(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'ruleId', 'rule_id'], '')),
+    name: pick(payload, ['name', 'ruleName', 'rule_name'], ''),
+    level: pick(payload, ['level'], 'BRONZE'),
+    basis: pick(payload, ['basis', 'rebateBasis', 'rebate_basis'], 'SALES'),
+    rate: num(pick(payload, ['rate', 'rebateRate', 'rebate_rate'], 0)),
+    threshold: num(pick(payload, ['threshold', 'minAmount', 'min_amount'], 0)),
+    cap: num(pick(payload, ['cap', 'maxAmount', 'max_amount'], 0)),
+    period: pick(payload, ['period', 'settlePeriod', 'settle_period'], 'QUARTERLY'),
+    status: pick(payload, ['status'], 'ACTIVE')
+  }
+}
+
+export function toRebateStatement(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'statementId', 'statement_id'], '')),
+    no: pick(payload, ['no', 'statementNo', 'statement_no'], ''),
+    dealerId: String(pick(payload, ['dealerId', 'dealer_id'], '')),
+    dealerName: pick(payload, ['dealerName', 'dealer_name'], ''),
+    level: pick(payload, ['level'], 'BRONZE'),
+    period: pick(payload, ['period', 'settlePeriod', 'settle_period'], ''),
+    ruleName: pick(payload, ['ruleName', 'rule_name'], ''),
+    salesAmount: num(pick(payload, ['salesAmount', 'sales_amount'], 0)),
+    rebateRate: num(pick(payload, ['rebateRate', 'rebate_rate'], 0)),
+    rebateAmount: num(pick(payload, ['rebateAmount', 'rebate_amount'], 0)),
+    paidAmount: num(pick(payload, ['paidAmount', 'paid_amount'], 0)),
+    status: pick(payload, ['status'], 'PENDING'),
+    generatedAt: pick(payload, ['generatedAt', 'generated_at'], ''),
+    settledAt: pick(payload, ['settledAt', 'settled_at'], '')
+  }
+}
+
+export function toRebateStatementPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toRebateStatement)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    summary: pick(source, ['summary'], null),
+    rules: asArray(pick(source, ['rules', 'rebateRules', 'rebate_rules'], [])).map(toRebateRule)
+  }
+}
+
+export function toRebateSettleRequest(body = {}) {
+  return {
+    statementIds: asArray(body.statementIds),
+    paidAmount: num(body.paidAmount),
+    comment: body.comment || '',
+    settledAt: body.settledAt || undefined
+  }
+}
+
+export function toChannelOrder(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'orderId', 'order_id'], '')),
+    no: pick(payload, ['no', 'orderNo', 'order_no'], ''),
+    dealerId: String(pick(payload, ['dealerId', 'dealer_id'], '')),
+    dealerName: pick(payload, ['dealerName', 'dealer_name'], ''),
+    accountName: pick(payload, ['accountName', 'account_name', 'customerName'], ''),
+    amount: num(pick(payload, ['amount', 'totalAmount', 'total_amount'], 0)),
+    status: pick(payload, ['status'], 'SUBMITTED'),
+    paymentStatus: pick(payload, ['paymentStatus', 'payment_status'], 'UNPAID'),
+    orderDate: pick(payload, ['orderDate', 'order_date'], ''),
+    expectedDate: pick(payload, ['expectedDate', 'expected_date'], ''),
+    lineCount: num(pick(payload, ['lineCount', 'line_count'], 0)),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], '')
+  }
+}
+
+export function toChannelOrderPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toChannelOrder)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    summary: pick(source, ['summary'], null)
+  }
+}
+
+export function toChannelInventoryReport(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'reportId', 'report_id'], '')),
+    dealerId: String(pick(payload, ['dealerId', 'dealer_id'], '')),
+    dealerName: pick(payload, ['dealerName', 'dealer_name'], ''),
+    period: pick(payload, ['period'], ''),
+    reportedAt: pick(payload, ['reportedAt', 'reported_at'], ''),
+    status: pick(payload, ['status'], 'SUBMITTED'),
+    skuCount: num(pick(payload, ['skuCount', 'sku_count'], 0)),
+    totalQuantity: num(pick(payload, ['totalQuantity', 'total_quantity'], 0)),
+    totalValue: num(pick(payload, ['totalValue', 'total_value'], 0)),
+    turnoverDays: num(pick(payload, ['turnoverDays', 'turnover_days'], 0)),
+    items: asArray(pick(payload, ['items', 'lines', 'skus'], [])).map(item => ({
+      sku: pick(item, ['sku', 'no', 'code'], ''),
+      name: pick(item, ['name', 'skuName', 'sku_name'], ''),
+      quantity: num(pick(item, ['quantity', 'qty'], 0)),
+      value: num(pick(item, ['value', 'amount'], 0)),
+      lastMonthQuantity: num(pick(item, ['lastMonthQuantity', 'last_month_quantity'], 0))
+    }))
+  }
+}
+
+export function toChannelInventoryPage(payload = {}) {
+  const source = Array.isArray(payload) ? { items: payload } : (payload || {})
+  const rows = asArray(pick(source, ['items', 'content', 'records', 'list', 'data'], [])).map(toChannelInventoryReport)
+  return {
+    items: rows,
+    total: num(pick(source, ['total', 'totalElements', 'total_elements'], rows.length)),
+    summary: pick(source, ['summary'], null)
+  }
+}
+
+export function toChannelPortal(payload = {}) {
+  const summary = pick(payload, ['summary', 'overview'], {}) || {}
+  return {
+    summary: {
+      dealers: num(pick(summary, ['dealers'], 0)),
+      activeDealers: num(pick(summary, ['activeDealers', 'active_dealers'], 0)),
+      portalUsers: num(pick(summary, ['portalUsers', 'portal_users'], 0)),
+      monthlyOrders: num(pick(summary, ['monthlyOrders', 'monthly_orders'], 0)),
+      monthlySales: num(pick(summary, ['monthlySales', 'monthly_sales'], 0)),
+      rebatePending: num(pick(summary, ['rebatePending', 'rebate_pending'], 0)),
+      inventoryValue: num(pick(summary, ['inventoryValue', 'inventory_value'], 0)),
+      openTickets: num(pick(summary, ['openTickets', 'open_tickets'], 0))
+    },
+    dealers: asArray(pick(payload, ['dealers', 'items', 'list'], [])).map(item => ({
+      dealerId: String(pick(item, ['dealerId', 'dealer_id', 'id'], '')),
+      dealerName: pick(item, ['dealerName', 'dealer_name', 'name'], ''),
+      level: pick(item, ['level'], 'BRONZE'),
+      portalUsers: num(pick(item, ['portalUsers', 'portal_users'], 0)),
+      lastLoginAt: pick(item, ['lastLoginAt', 'last_login_at'], ''),
+      monthlyOrders: num(pick(item, ['monthlyOrders', 'monthly_orders'], 0)),
+      monthlySales: num(pick(item, ['monthlySales', 'monthly_sales'], 0)),
+      rebatePending: num(pick(item, ['rebatePending', 'rebate_pending'], 0)),
+      inventoryValue: num(pick(item, ['inventoryValue', 'inventory_value'], 0)),
+      openTickets: num(pick(item, ['openTickets', 'open_tickets'], 0)),
+      status: pick(item, ['status'], 'ACTIVE')
+    }))
+  }
+}
