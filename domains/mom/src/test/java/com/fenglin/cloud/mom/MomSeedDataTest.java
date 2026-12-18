@@ -46,6 +46,51 @@ class MomSeedDataTest {
         assertEquals(3, count("SELECT COUNT(*) FROM mom_schedule"));
         assertEquals(2, count("SELECT COUNT(*) FROM mom_production_order"));
         assertEquals(7, count("SELECT COUNT(*) FROM mom_production_order_line"));
+
+        // MOM-02 车间执行
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_team"));
+        assertEquals(4, count("SELECT COUNT(*) FROM mom_workstation"));
+        assertEquals(2, count("SELECT COUNT(*) FROM mom_dispatch"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_production_report"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_wip"));
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_barcode"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_andon_call"));
+
+        // MOM-03 质量管理
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_sampling_plan"));
+        assertEquals(2, count("SELECT COUNT(*) FROM mom_inspection"));
+        assertEquals(4, count("SELECT COUNT(*) FROM mom_inspection_item"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_ncr"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_8d_report"));
+        assertEquals(2, count("SELECT COUNT(*) FROM mom_traceability"));
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_spc_sample"));
+
+        // MOM-04 设备与 TPM
+        assertEquals(4, count("SELECT COUNT(*) FROM mom_equipment"));
+        assertEquals(4, count("SELECT COUNT(*) FROM mom_equipment_check_plan"));
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_equipment_check_task"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_maintenance_order"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_spare_part_issue"));
+        assertEquals(2, count("SELECT COUNT(*) FROM mom_equipment_downtime"));
+        assertEquals(3, count("SELECT COUNT(*) FROM mom_iot_reading"));
+    }
+
+    @Test
+    void seedCoversExecutionQualityAndEquipmentFlows() {
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_dispatch"
+                + " WHERE tenant_id = 'tnt_demo' AND status = 'IN_PROGRESS'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_production_report"
+                + " WHERE tenant_id = 'tnt_demo' AND defect_qty > 0"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_ncr"
+                + " WHERE tenant_id = 'tnt_demo' AND status = 'OPEN'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_8d_report"
+                + " WHERE tenant_id = 'tnt_demo' AND status = 'IN_PROGRESS'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_equipment_check_plan"
+                + " WHERE tenant_id = 'tnt_demo' AND plan_type = 'MAINTENANCE'"));
+        assertEquals(2, count("SELECT COUNT(*) FROM mom_equipment_downtime"
+                + " WHERE tenant_id = 'tnt_demo' AND minutes > 0"));
+        assertEquals(1, count("SELECT COUNT(*) FROM mom_equipment"
+                + " WHERE tenant_id = 'tnt_demo' AND eam_asset_id = 'ast_demo_008'"));
     }
 
     @Test

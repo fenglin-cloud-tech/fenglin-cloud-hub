@@ -1672,9 +1672,13 @@ def main():
     print('== 制造域：BOM → 工艺 → MPS → MRP → 排程 → 工单下达 ==')
     mom_login = switch_tenant(login('tenantadmin', 'Tenant@12345'), 'tnt_demo')
     mom_token = mom_login['token']
-    check('租户管理员具备制造六个权限点',
+    check('租户管理员具备制造十五个权限点',
           {'mom:bom:read', 'mom:bom:write', 'mom:bom:release',
-           'mom:plan:read', 'mom:plan:write', 'mom:plan:run'} <= set(mom_login['permissions']),
+           'mom:plan:read', 'mom:plan:write', 'mom:plan:run',
+           'mom:execution:read', 'mom:execution:write', 'mom:execution:report',
+           'mom:quality:read', 'mom:quality:write', 'mom:quality:inspect',
+           'mom:equipment:read', 'mom:equipment:write', 'mom:equipment:maintain'}
+          <= set(mom_login['permissions']),
           str(sorted(p for p in mom_login['permissions'] if p.startswith('mom'))))
 
     status, payload = call('GET', f'{USER}/api/mom/boms?status=RELEASED', mom_token)
@@ -1772,6 +1776,169 @@ def main():
     check('工单下达为已下达', status == 200 and payload['data']['status'] == 'RELEASED'
           and payload['data']['statusLabel'] == '已下达', f'status={status} body={payload}')
 
+    print('== 车间执行：派工 → 报工 → 不良 → NCR → 8D ==')
+    status, payload = call('GET',
+                           f'{USER}/api/mom/routings?materialId={work_order["materialId"]}'
+                           '&status=RELEASED', mom_token)
+    routing = next(iter(payload.get('data') or []), None)
+    status, payload = call('GET', f'{USER}/api/mom/routings/{routing["id"]}', mom_token)
+    operation = (payload.get('data', {}).get('operations') or [{}])[0]
+    status, payload = call('GET',
+                           f'{USER}/api/mom/workstations?workCenterId='
+                           f'{operation.get("workCenterId")}', mom_token)
+    station = next(iter(payload.get('data') or []), None)
+    status, payload = call('POST', f'{USER}/api/mom/dispatches', mom_token, {
+        'orderId': work_order_id,
+        'operationSeq': operation.get('seqNo'),
+        'workstationId': station.get('id'),
+        'teamId': station.get('teamId'),
+        'plannedQty': work_order.get('quantity'),
+        'remark': '冒烟派工'
+    })
+    dispatch = payload.get('data', {})
+    check('派工到工位与班组', status == 200 and dispatch.get('status') == 'DISPATCHED'
+          and dispatch.get('workstationCode') and dispatch.get('teamCode'),
+          f'status={status} body={payload}')
+    status, payload = call('POST',
+                           f'{USER}/api/mom/dispatches/{dispatch.get("id")}/start', mom_token)
+    check('派工开工', status == 200 and payload['data']['status'] == 'IN_PROGRESS',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/production-reports', mom_token, {
+        'dispatchId': dispatch.get('id'), 'goodQty': 8, 'defectQty': 2, 'laborMinutes': 120,
+        'batchNo': f'SMOKE-BATCH-{suffix}', 'shift': 'A', 'defectReason': '冒烟不良'
+    })
+    check('工序报工良品/不良/工时', status == 200
+          and float(payload['data']['goodQty']) == 8
+          and float(payload['data']['defectQty']) == 2
+          and float(payload['data']['laborMinutes']) == 120, f'status={status} body={payload}')
+    status, payload = call('GET', f'{USER}/api/mom/wip?orderId={work_order_id}', mom_token)
+    check('在制 WIP 汇总', status == 200 and payload.get('data')
+          and float(payload['data'][0]['wipQty']) == 8, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/barcodes', mom_token, {
+        'barcodeType': 'BATCH', 'orderId': work_order_id, 'batchNo': f'SMOKE-BATCH-{suffix}',
+        'quantity': 10})
+    check('批次条码生成', status == 200 and payload['data']['barcodeType'] == 'BATCH',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/mom/execution/dashboard?plantId=plant_demo_001',
+                           mom_token)
+    dashboard = payload.get('data', {})
+    check('生产看板计划与实际达成率', status == 200 and dashboard.get('items')
+          and dashboard.get('achievementRate') is not None
+          and dashboard.get('plannedQty', 0) > 0, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/inspections', mom_token, {
+        'inspectionType': 'IPQC', 'orderId': work_order_id,
+        'materialId': work_order['materialId'], 'batchNo': f'SMOKE-BATCH-{suffix}',
+        'lotQty': 20, 'sampleQty': 5, 'inspector': 'smoke_qc',
+        'items': [
+            {'itemName': '外观', 'itemType': 'VISUAL', 'standardValue': '无毛刺',
+             'measuredValue': '2 件毛刺', 'sampleQty': 5, 'defectQty': 2},
+            {'itemName': '尺寸', 'itemType': 'MEASURE', 'standardValue': '合格',
+             'measuredValue': '合格', 'sampleQty': 5, 'defectQty': 0}
+        ]
+    })
+    inspection = payload.get('data', {})
+    check('IPQC 检验判定不合格', status == 200 and inspection.get('result') == 'FAIL'
+          and inspection.get('defectQty') == 2, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/ncrs', mom_token, {
+        'inspectionId': inspection.get('id'), 'defectQty': 2, 'defectType': 'PROCESS',
+        'defectDesc': '冒烟下料毛刺不良', 'severity': 'MAJOR', 'owner': 'smoke_qc'
+    })
+    ncr = payload.get('data', {})
+    check('NCR 由不合格检验单生成', status == 200 and ncr.get('status') == 'OPEN'
+          and ncr.get('inspectionNo') == inspection.get('inspectionNo'),
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/mom/ncrs/{ncr.get("id")}/dispose', mom_token,
+                           {'disposition': 'REWORK', 'comment': '返工去毛刺'})
+    check('NCR 处置', status == 200 and payload['data']['status'] == 'DISPOSED',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/mom/8d-reports', mom_token, {
+        'ncrId': ncr.get('id'), 'title': '冒烟毛刺 8D', 'teamLeader': 'smoke_qc',
+        'teamMembers': '质量/工艺/生产', 'd1': '成立小组', 'd2': '问题描述', 'd3': '临时措施'
+    })
+    check('8D 报告创建', status == 200 and payload['data']['status'] == 'IN_PROGRESS',
+          f'status={status} body={payload}')
+    status, payload = call('GET',
+                           f'{USER}/api/mom/traceability?batchNo=SMOKE-BATCH-{suffix}',
+                           mom_token)
+    check('批次追溯串联报工与检验', status == 200
+          and [item['eventType'] for item in payload.get('data', [])] == ['生产', '检验'],
+          f'status={status} body={payload}')
+
+    print('== 设备与 TPM：点检 → 保养 → 停机 → OEE ==')
+    status, payload = call('GET', f'{USER}/api/mom/equipment', mom_token)
+    equipment = next((item for item in payload.get('data', [])
+                      if item.get('equipmentNo') == 'EQ-CUT-01'), None)
+    check('设备台账关联 EAM 资产 id', status == 200
+          and equipment and equipment.get('eamAssetId') == 'ast_demo_008',
+          f'status={status} body={payload}')
+
+    for plan_type, label in (('CHECK', '点检'), ('MAINTENANCE', '保养')):
+        status, payload = call('POST', f'{USER}/api/mom/equipment-check-plans', mom_token, {
+            'equipmentId': equipment['id'], 'planType': plan_type,
+            'name': f'冒烟{label}计划{suffix}', 'cycleDays': 7, 'standardMinutes': 20,
+            'items': '温度;振动;润滑', 'nextDueDate': '2026-12-20',
+            'assignee': 'smoke_maint'
+        })
+        plan = payload.get('data', {})
+        check(f'{label}计划创建', status == 200 and plan.get('planType') == label,
+              f'status={status} body={payload}')
+        status, payload = call('POST', f'{USER}/api/mom/equipment-check-tasks', mom_token,
+                               {'planId': plan.get('id'), 'plannedDate': '2026-12-18',
+                                'executor': 'smoke_maint'})
+        task = payload.get('data', {})
+        check(f'{label}任务生成', status == 200 and task.get('status') == 'PENDING',
+              f'status={status} body={payload}')
+        status, payload = call('POST',
+                               f'{USER}/api/mom/equipment-check-tasks/{task.get("id")}/execute',
+                               mom_token, {'result': 'OK', 'consumedMinutes': 20})
+        check(f'{label}任务执行', status == 200 and payload['data']['status'] == 'DONE'
+              and payload['data']['resultLabel'] == '正常', f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/maintenance-orders', mom_token, {
+        'equipmentId': equipment['id'], 'maintenanceType': 'REPAIR', 'priority': 'HIGH',
+        'faultDesc': '冒烟主轴异响', 'assignedTo': 'smoke_maint'
+    })
+    maintenance = payload.get('data', {})
+    check('维修工单创建', status == 200 and maintenance.get('status') == 'OPEN',
+          f'status={status} body={payload}')
+    status, payload = call('POST',
+                           f'{USER}/api/mom/maintenance-orders/{maintenance.get("id")}/start',
+                           mom_token)
+    check('维修开工', status == 200 and payload['data']['status'] == 'IN_PROGRESS',
+          f'status={status} body={payload}')
+    status, payload = call('POST',
+                           f'{USER}/api/mom/maintenance-orders/{maintenance.get("id")}/complete',
+                           mom_token, {'downtimeMinutes': 60, 'remark': '冒烟维修完成'})
+    check('维修完工记录停机分钟', status == 200
+          and payload['data']['status'] == 'COMPLETED'
+          and float(payload['data']['downtimeMinutes']) == 60, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/equipment-downtimes', mom_token, {
+        'equipmentId': equipment['id'], 'downtimeType': 'UNPLANNED', 'reasonCode': 'SMOKE',
+        'reason': '冒烟停机', 'startAt': '2026-12-18T08:00:00Z', 'endAt': '2026-12-18T09:00:00Z'
+    })
+    check('停机记录时长为 60 分钟', status == 200 and float(payload['data']['minutes']) == 60,
+          f'status={status} body={payload}')
+    status, payload = call('GET', f'{USER}/api/mom/equipment/oee?equipmentId={equipment["id"]}'
+                           '&from=2026-12-18&to=2026-12-18', mom_token)
+    oee = payload.get('data', {})
+    check('OEE 可用率/性能/质量输出', status == 200
+          and float(oee.get('plannedMinutes', 0)) == 480
+          and 0 <= float(oee.get('availability', -1)) <= 100
+          and 0 <= float(oee.get('oee', -1)) <= 100, f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/iot/readings', mom_token, {
+        'equipmentId': equipment['id'], 'metric': 'SPINDLE_TEMP', 'value': 66.8,
+        'unit': '℃', 'quality': 'GOOD', 'source': 'smoke-gateway'
+    })
+    check('IoT 采集数据接入', status == 200 and payload['data']['metric'] == 'SPINDLE_TEMP',
+          f'status={status} body={payload}')
+
     mom_second = switch_tenant(login('tenantadmin2', 'User@12345'), 'tnt_second')
     status, payload = call('GET', f'{USER}/api/mom/boms', mom_second['token'])
     second_bom_ids = {item['id'] for item in payload.get('data', [])}
@@ -1818,10 +1985,13 @@ def main():
               and payload.get('data', {}).get('entryPath') == path,
               f'app={app} launch_status={status}')
 
-    print('== 制造域两单元 ==')
+    print('== 制造域五单元 ==')
     mom_units = {
         'fl-mom-bom': ('工艺与 BOM', '/apps/mom?tab=bom'),
-        'fl-mom-planning': ('生产计划与排程', '/apps/mom?tab=planning')
+        'fl-mom-planning': ('生产计划与排程', '/apps/mom?tab=planning'),
+        'fl-mom-execution': ('生产执行', '/apps/mom?tab=execution'),
+        'fl-mom-quality': ('质量管理', '/apps/mom?tab=quality'),
+        'fl-mom-equipment': ('设备与 TPM', '/apps/mom?tab=equipment')
     }
     for app_id, (label, path) in mom_units.items():
         app = apps.get(app_id, {})
