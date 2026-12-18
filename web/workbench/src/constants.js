@@ -251,6 +251,9 @@ export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
 export const MOM_BOM_APP_ID = 'fl-mom-bom'
 // appId 与制造域 wb_app 清单（domains/workbench V21__mom_apps.sql）保持一致，避免应用中心重复入口
 export const MOM_PLAN_APP_ID = 'fl-mom-planning'
+export const MOM_EXECUTION_APP_ID = 'fl-mom-execution'
+export const MOM_QUALITY_APP_ID = 'fl-mom-quality'
+export const MOM_EQUIPMENT_APP_ID = 'fl-mom-equipment'
 
 const BI_DASHBOARD_ENTRY = {
   appId: BI_DASHBOARD_APP_ID,
@@ -320,6 +323,36 @@ const MOM_PLAN_ENTRY = {
   description: 'MPS 主计划维护、MRP 毛需求与净需求、计划订单、产能负荷、APS 排程甘特与工单下达',
   initial: '产',
   entryPath: '/apps/mom?tab=planning'
+}
+
+const MOM_EXECUTION_ENTRY = {
+  appId: MOM_EXECUTION_APP_ID,
+  name: '丰麟云制造·车间执行',
+  brand: '丰麟云制造',
+  domain: 'MOM',
+  description: '工单派工、工序报工（良品 / 不良 / 工时）、条码信息、在制进度、安灯异常处理与生产看板',
+  initial: '车',
+  entryPath: '/apps/mom?tab=execution'
+}
+
+const MOM_QUALITY_ENTRY = {
+  appId: MOM_QUALITY_APP_ID,
+  name: '丰麟云制造·质量管理',
+  brand: '丰麟云制造',
+  domain: 'MOM',
+  description: 'IQC / IPQC / OQC 检验单与检验项、抽样判定、NCR 与 8D、批次追溯与 SPC 控制图',
+  initial: '质',
+  entryPath: '/apps/mom?tab=quality'
+}
+
+const MOM_EQUIPMENT_ENTRY = {
+  appId: MOM_EQUIPMENT_APP_ID,
+  name: '丰麟云制造·设备与 TPM',
+  brand: '丰麟云制造',
+  domain: 'MOM',
+  description: '设备台账、点检与保养计划、维修工单、备件领用、停机记录与 OEE 损失分析',
+  initial: '设',
+  entryPath: '/apps/mom?tab=equipment'
 }
 
 const PM_EXECUTION_ENTRY = {
@@ -556,13 +589,13 @@ export function appendOacEntries(apps = [], keyword = '') {
   return [...list, ...entries]
 }
 
-// 制造域工艺与 BOM / 生产计划与排程复用制造微应用，按页签深链；
-// 后端清单尚未提供 fl-mom 时也并列展示两个可启动入口
+// 制造域工艺与 BOM / 生产计划与排程 / 车间执行 / 质量管理 / 设备与 TPM 复用制造微应用，按页签深链；
+// 后端清单尚未提供 fl-mom 时也并列展示可启动入口
 export function appendMomEntries(apps = [], keyword = '') {
   const list = Array.isArray(apps) ? apps : []
   const existing = new Set(list.map(app => app?.appId))
   const text = String(keyword || '').trim().toLowerCase()
-  const entries = [MOM_BOM_ENTRY, MOM_PLAN_ENTRY]
+  const entries = [MOM_BOM_ENTRY, MOM_PLAN_ENTRY, MOM_EXECUTION_ENTRY, MOM_QUALITY_ENTRY, MOM_EQUIPMENT_ENTRY]
     .filter(entry => !text || [entry.name, entry.brand, entry.domain]
       .some(value => String(value).toLowerCase().includes(text)))
     .filter(entry => !existing.has(entry.appId))

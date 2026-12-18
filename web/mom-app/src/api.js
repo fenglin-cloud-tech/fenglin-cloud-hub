@@ -4,21 +4,48 @@
 // 字段、枚举、百分比口径与聚合结构差异集中在 ./backend.js，组件与视图模型不变。
 import { createMockTransport } from './mock/transport'
 import {
+  toAndon,
+  toAndonPage,
   toApsView,
+  toBarcodePage,
   toBom,
   toBomPage,
   toCapacityView,
+  toDispatch,
+  toDispatchPage,
+  toDowntimeView,
   toEcn,
   toEcnPage,
   toEcnRequest,
+  toEquipmentPage,
+  toExecutionDashboard,
+  toInspection,
+  toInspectionPage,
+  toMaintenancePage,
+  toMaintenancePlan,
   toMps,
   toMpsListPage,
   toMpsRequest,
   toMrpRequest,
   toMrpRunDetail,
+  toNcr,
+  toNcrPage,
+  toOeeView,
   toOperationUpdateRequest,
+  toRepairOrder,
+  toRepairPage,
+  toReport,
+  toReportPage,
   toRouting,
+  toSamplingPage,
   toScheduleRequest,
+  toSpareIssue,
+  toSpareIssuePage,
+  toSparePage,
+  toSpcChart,
+  toSpcList,
+  toTrace,
+  toWipView,
   toWorkOrder,
   toWorkOrderPage
 } from './backend'
@@ -524,6 +551,295 @@ export function createApi({
       }
       return toWorkOrder(await request(`/api/mom/production-orders/${id}/release`, { method: 'POST' }))
     },
+
+    // ------------------------------------------------ 车间执行
+    executionDispatches: params => call(
+      withQuery('/api/mom/execution/dispatches', {
+        keyword: params.keyword,
+        status: params.status,
+        workCenter: params.workCenter,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toDispatchPage
+    ),
+    dispatchTask: (id, body = {}) => call(
+      `/api/mom/execution/dispatches/${id}/dispatch`,
+      { method: 'POST', body: { team: body.team, operator: body.operator, shift: body.shift } },
+      toDispatch
+    ),
+    executionReports: params => call(
+      withQuery('/api/mom/execution/reports', {
+        keyword: params.keyword,
+        page: params.page || 1,
+        size: params.size || 50
+      }),
+      {},
+      toReportPage
+    ),
+    submitReport: body => call(
+      '/api/mom/execution/reports',
+      {
+        method: 'POST',
+        body: {
+          dispatchId: body.dispatchId,
+          orderNo: body.orderNo,
+          goodQty: Number(body.goodQty || 0),
+          defectQty: Number(body.defectQty || 0),
+          workHours: Number(body.workHours || 0),
+          defectReason: body.defectReason || '',
+          operator: body.operator || ''
+        }
+      },
+      toReport
+    ),
+    barcodes: params => call(
+      withQuery('/api/mom/execution/barcodes', {
+        keyword: params.keyword,
+        status: params.status,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toBarcodePage
+    ),
+    wipRows: params => call(
+      withQuery('/api/mom/execution/wip', {
+        keyword: params.keyword,
+        status: params.status,
+        workCenter: params.workCenter
+      }),
+      {},
+      toWipView
+    ),
+    andons: params => call(
+      withQuery('/api/mom/execution/andons', {
+        keyword: params.keyword,
+        status: params.status,
+        type: params.type,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toAndonPage
+    ),
+    raiseAndon: body => call(
+      '/api/mom/execution/andons',
+      {
+        method: 'POST',
+        body: {
+          type: body.type,
+          level: body.level,
+          workCenterCode: body.workCenterCode,
+          workCenterName: body.workCenterName,
+          equipmentCode: body.equipmentCode || '',
+          equipmentName: body.equipmentName || '',
+          orderNo: body.orderNo || '',
+          description: body.description
+        }
+      },
+      toAndon
+    ),
+    ackAndon: id => call(`/api/mom/execution/andons/${id}/ack`, { method: 'POST', body: {} }, toAndon),
+    resolveAndon: (id, body = {}) => call(
+      `/api/mom/execution/andons/${id}/resolve`,
+      { method: 'POST', body: { resolution: body.resolution || '' } },
+      toAndon
+    ),
+    executionDashboard: () => call('/api/mom/execution/dashboard', {}, toExecutionDashboard),
+
+    // ------------------------------------------------ 质量管理
+    qualityInspections: params => call(
+      withQuery('/api/mom/quality/inspections', {
+        keyword: params.keyword,
+        type: params.type,
+        status: params.status,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toInspectionPage
+    ),
+    qualityInspection: id => call(`/api/mom/quality/inspections/${id}`, {}, toInspection),
+    judgeInspection: (id, body = {}) => call(
+      `/api/mom/quality/inspections/${id}/judge`,
+      {
+        method: 'POST',
+        body: {
+          decision: body.decision,
+          acceptQty: Number(body.acceptQty || 0),
+          rejectQty: Number(body.rejectQty || 0),
+          comment: body.comment || ''
+        }
+      },
+      toInspection
+    ),
+    samplingPlans: () => call('/api/mom/quality/sampling-plans', {}, toSamplingPage),
+    ncrs: params => call(
+      withQuery('/api/mom/quality/ncrs', {
+        keyword: params.keyword,
+        status: params.status,
+        severity: params.severity,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toNcrPage
+    ),
+    createNcr: body => call(
+      '/api/mom/quality/ncrs',
+      {
+        method: 'POST',
+        body: {
+          inspectionId: body.inspectionId || '',
+          inspectionNo: body.inspectionNo || '',
+          source: body.source || '',
+          materialCode: body.materialCode || '',
+          materialName: body.materialName || '',
+          batchNo: body.batchNo || '',
+          defectQty: Number(body.defectQty || 0),
+          lotQty: Number(body.lotQty || 0),
+          severity: body.severity || 'MAJOR',
+          title: body.title,
+          owner: body.owner || '',
+          dueDate: body.dueDate || '',
+          containment: body.containment || ''
+        }
+      },
+      toNcr
+    ),
+    advanceEightD: (id, body = {}) => call(
+      `/api/mom/quality/ncrs/${id}/eightd`,
+      {
+        method: 'POST',
+        body: {
+          stage: body.stage,
+          content: body.content || '',
+          owner: body.owner || '',
+          done: body.done !== false,
+          date: body.date || ''
+        }
+      },
+      toNcr
+    ),
+    batchTrace: batchNo => call(
+      withQuery('/api/mom/quality/trace', { batchNo }),
+      {},
+      toTrace
+    ),
+    traceBatches: async () => {
+      const data = await request('/api/mom/quality/trace/batches')
+      const items = Array.isArray(data) ? data : (data?.items || [])
+      return items.map(item => ({
+        batchNo: item.batchNo || item.lotNo || '',
+        materialName: item.materialName || item.productName || '',
+        orderNo: item.orderNo || item.workOrderNo || '',
+        status: item.status || item.state || ''
+      }))
+    },
+    spcCharts: () => call('/api/mom/quality/spc', {}, toSpcList),
+    spcChart: key => call(`/api/mom/quality/spc/${encodeURIComponent(key)}`, {}, toSpcChart),
+
+    // ------------------------------------------------ 设备与 TPM
+    equipmentAssets: params => call(
+      withQuery('/api/mom/equipment/assets', {
+        keyword: params.keyword,
+        status: params.status,
+        criticality: params.criticality
+      }),
+      {},
+      toEquipmentPage
+    ),
+    maintenancePlans: params => call(
+      withQuery('/api/mom/equipment/maintenance', {
+        keyword: params.keyword,
+        status: params.status,
+        type: params.type,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toMaintenancePage
+    ),
+    executeMaintenance: (id, body = {}) => call(
+      `/api/mom/equipment/maintenance/${id}/execute`,
+      {
+        method: 'POST',
+        body: {
+          result: body.result || 'OK',
+          remark: body.remark || '',
+          operator: body.operator || ''
+        }
+      },
+      toMaintenancePlan
+    ),
+    repairOrders: params => call(
+      withQuery('/api/mom/equipment/repairs', {
+        keyword: params.keyword,
+        status: params.status,
+        level: params.level,
+        page: params.page || 1,
+        size: params.size || 100
+      }),
+      {},
+      toRepairPage
+    ),
+    createRepair: body => call(
+      '/api/mom/equipment/repairs',
+      {
+        method: 'POST',
+        body: {
+          equipmentCode: body.equipmentCode,
+          faultType: body.faultType || '',
+          level: body.level || 'NORMAL',
+          description: body.description,
+          assignee: body.assignee || ''
+        }
+      },
+      toRepairOrder
+    ),
+    closeRepair: (id, body = {}) => call(
+      `/api/mom/equipment/repairs/${id}/close`,
+      {
+        method: 'POST',
+        body: {
+          solution: body.solution || '',
+          downMinutes: Number(body.downMinutes || 0),
+          assignee: body.assignee || ''
+        }
+      },
+      toRepairOrder
+    ),
+    spareParts: params => call(
+      withQuery('/api/mom/equipment/spares', { keyword: params.keyword }),
+      {},
+      toSparePage
+    ),
+    spareIssues: () => call('/api/mom/equipment/spare-issues', {}, toSpareIssuePage),
+    issueSpare: body => call(
+      '/api/mom/equipment/spare-issues',
+      {
+        method: 'POST',
+        body: {
+          partNo: body.partNo,
+          qty: Number(body.qty || 0),
+          equipmentCode: body.equipmentCode || '',
+          repairNo: body.repairNo || '',
+          applicant: body.applicant || ''
+        }
+      },
+      toSpareIssue
+    ),
+    downtimeRecords: params => call(
+      withQuery('/api/mom/equipment/downtime', {
+        keyword: params.keyword,
+        reasonType: params.reasonType
+      }),
+      {},
+      toDowntimeView
+    ),
+    oee: () => call('/api/mom/equipment/oee', {}, toOeeView),
 
     // 兼容旧视图的通用列表映射（保留给未来子资源）
     mapList

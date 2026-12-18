@@ -11,6 +11,22 @@ import MrpView from './components/planning/MrpView.vue'
 import CapacityView from './components/planning/CapacityView.vue'
 import ApsGanttView from './components/planning/ApsGanttView.vue'
 import WorkOrderView from './components/planning/WorkOrderView.vue'
+import DispatchView from './components/execution/DispatchView.vue'
+import ReportView from './components/execution/ReportView.vue'
+import BarcodeView from './components/execution/BarcodeView.vue'
+import WipView from './components/execution/WipView.vue'
+import AndonView from './components/execution/AndonView.vue'
+import BoardView from './components/execution/BoardView.vue'
+import InspectionView from './components/quality/InspectionView.vue'
+import SamplingView from './components/quality/SamplingView.vue'
+import NcrView from './components/quality/NcrView.vue'
+import TraceView from './components/quality/TraceView.vue'
+import SpcView from './components/quality/SpcView.vue'
+import AssetView from './components/equipment/AssetView.vue'
+import MaintenanceView from './components/equipment/MaintenanceView.vue'
+import RepairView from './components/equipment/RepairView.vue'
+import SpareView from './components/equipment/SpareView.vue'
+import OeeView from './components/equipment/OeeView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import { MODULES, MODULE_MAP, MOM_PERMISSIONS, PERSONAS } from './constants'
 import { createPermissionSet, personaByPermissions, resolveViewMode } from './permissions'
@@ -82,7 +98,13 @@ const requestedModule = (props.initialTab || readParam('tab') || '').trim()
 const activeModule = ref(
   allowedModules.value.includes(requestedModule) ? requestedModule : (allowedModules.value[0] || 'bom'))
 
-const activeSubs = reactive({ bom: 'boms', planning: 'mps' })
+const activeSubs = reactive({
+  bom: 'boms',
+  planning: 'mps',
+  execution: 'dispatch',
+  quality: 'inspection',
+  equipment: 'assets'
+})
 const requestedSub = (props.initialSub || readParam('sub') || '').trim()
 if (requestedSub) {
   const module = MODULE_MAP[activeModule.value]
@@ -239,11 +261,11 @@ function retryPermissions() {
       <div class="mom-card mom-denied">
         <h3>无制造域微应用访问权限</h3>
         <p class="mom-muted">
-          当前账号缺少制造域读取权限，无法查看工艺与 BOM、生产计划与排程。
-          请联系租户管理员在角色中授予
-          <code>mom:bom:read</code> 或 <code>mom:plan:read</code>；
-          维护动作还需要 <code>mom:bom:write</code>、<code>mom:bom:release</code>、
-          <code>mom:plan:write</code>、<code>mom:plan:run</code>。
+          当前账号缺少制造域读取权限，无法查看工艺与 BOM、生产计划与排程、车间执行、质量管理、
+          设备与 TPM。请联系租户管理员在角色中授予
+          <code>mom:bom:read</code>、<code>mom:plan:read</code>、<code>mom:execution:read</code>、
+          <code>mom:quality:read</code> 或 <code>mom:equipment:read</code>；
+          维护动作还需要对应的 <code>mom:*:write</code> 权限。
         </p>
         <p v-if="mockEnabled" class="mom-muted">
           当前为演示模式，可在右上角切换到「制造运营经理」等视角查看完整功能。
@@ -286,7 +308,7 @@ function retryPermissions() {
           <strong>制造域 · 微应用</strong>
           租户 {{ tenantName || '—' }}<br />
           权限 {{ effectivePermissions.length }} 项 · {{ today() }}<br />
-          BOM / 工艺 / 计划 / 排程 / 工单统一工作台
+          BOM / 计划 / 执行 / 质量 / 设备统一工作台
         </div>
       </aside>
 
@@ -335,7 +357,7 @@ function retryPermissions() {
           />
         </template>
 
-        <template v-else>
+        <template v-else-if="activeModule === 'planning'">
           <MpsView
             v-if="activeSub === 'mps'"
             :key="`mps-${refreshKey}`"
@@ -362,9 +384,93 @@ function retryPermissions() {
           />
         </template>
 
+        <template v-else-if="activeModule === 'execution'">
+          <DispatchView
+            v-if="activeSub === 'dispatch'"
+            :key="`dispatch-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <ReportView
+            v-else-if="activeSub === 'report'"
+            :key="`report-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <BarcodeView
+            v-else-if="activeSub === 'barcode'"
+            :key="`barcode-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <WipView
+            v-else-if="activeSub === 'wip'"
+            :key="`wip-${refreshKey}`"
+          />
+          <AndonView
+            v-else-if="activeSub === 'andon'"
+            :key="`andon-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <BoardView
+            v-else
+            :key="`board-${refreshKey}`"
+          />
+        </template>
+
+        <template v-else-if="activeModule === 'quality'">
+          <InspectionView
+            v-if="activeSub === 'inspection'"
+            :key="`inspection-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <SamplingView
+            v-else-if="activeSub === 'sampling'"
+            :key="`sampling-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <NcrView
+            v-else-if="activeSub === 'ncr'"
+            :key="`ncr-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <TraceView
+            v-else-if="activeSub === 'trace'"
+            :key="`trace-${refreshKey}`"
+          />
+          <SpcView
+            v-else
+            :key="`spc-${refreshKey}`"
+          />
+        </template>
+
+        <template v-else>
+          <AssetView
+            v-if="activeSub === 'assets'"
+            :key="`assets-${refreshKey}`"
+          />
+          <MaintenanceView
+            v-else-if="activeSub === 'maintenance'"
+            :key="`maintenance-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <RepairView
+            v-else-if="activeSub === 'repair'"
+            :key="`repair-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <SpareView
+            v-else-if="activeSub === 'spare'"
+            :key="`spare-${refreshKey}`"
+            :permission-set="permissionSet"
+          />
+          <OeeView
+            v-else
+            :key="`oee-${refreshKey}`"
+          />
+        </template>
+
         <footer class="mom-app-foot">
           <span>
-            权限口径：<code>mom:bom:read/write/release</code> · <code>mom:plan:read/write/run</code>
+            权限口径：<code>mom:bom:*</code> · <code>mom:plan:*</code> ·
+            <code>mom:execution:*</code> · <code>mom:quality:*</code> · <code>mom:equipment:*</code>
           </span>
           <span>数据模式：{{ mockEnabled ? '演示数据（右上角可切换真实接口）' : '真实接口 /api/mom/**' }}</span>
         </footer>

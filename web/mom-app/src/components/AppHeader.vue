@@ -18,8 +18,8 @@ const emit = defineEmits(['toggle-mock', 'persona-change'])
     <div class="mom-brand">
       <div class="mom-brand-mark" aria-hidden="true">麟</div>
       <div class="mom-brand-text">
-        <span class="mom-brand-title">丰麟云制造 · 工艺与 BOM / 生产计划与排程</span>
-        <span class="mom-brand-sub">FENGLIN CLOUD MOM · BOM / ROUTING / ECN / MPS / MRP / APS</span>
+        <span class="mom-brand-title">丰麟云制造 · 工艺 / 计划 / 执行 / 质量 / 设备</span>
+        <span class="mom-brand-sub">FENGLIN CLOUD MOM · BOM / PLANNING / EXECUTION / QUALITY / EQUIPMENT &amp; TPM</span>
       </div>
     </div>
 

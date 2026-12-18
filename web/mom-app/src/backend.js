@@ -741,3 +741,859 @@ export function toWorkOrderPage(payload) {
     }
   }
 }
+
+// ---------------------------------------------------------------- 通用比率
+/** 契约比率可能为 0~1 或百分点，统一为 0~1 */
+export function ratio(value, fallback = 0) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) {
+    return fallback
+  }
+  return number > 1 ? number / 100 : number
+}
+
+function minutesBetween(start, end) {
+  const from = parseDay(start) ? new Date(text(start)) : null
+  const to = parseDay(end) ? new Date(text(end)) : null
+  if (!from || !to || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+    return 0
+  }
+  return Math.max(0, Math.round((to.getTime() - from.getTime()) / 60000))
+}
+
+// ---------------------------------------------------------------- 车间执行
+const DISPATCH_STATUS = {
+  PENDING: 'PENDING',
+  CREATED: 'PENDING',
+  DRAFT: 'PENDING',
+  DISPATCHED: 'DISPATCHED',
+  ASSIGNED: 'DISPATCHED',
+  RELEASED: 'DISPATCHED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  RUNNING: 'IN_PROGRESS',
+  DONE: 'DONE',
+  FINISHED: 'DONE',
+  COMPLETED: 'DONE',
+  CLOSED: 'DONE'
+}
+
+export function toDispatch(raw = {}) {
+  const planQty = num(pick(raw, ['planQty', 'plannedQty', 'quantity', 'planQuantity'], 0))
+  const reportedGood = num(pick(raw, ['reportedGood', 'goodQty', 'completedQty'], 0))
+  const reportedDefect = num(pick(raw, ['reportedDefect', 'defectQty', 'scrapQty'], 0))
+  return {
+    id: text(pick(raw, ['id', 'dispatchId', 'taskId'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo', 'productionOrderNo'])),
+    materialCode: text(pick(raw, ['materialCode', 'productCode', 'itemCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName', 'itemName'])),
+    operationSeq: text(pick(raw, ['operationSeq', 'seqNo', 'sequence'], '')),
+    operationName: text(pick(raw, ['operationName', 'processName', 'name'], '')),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    planQty,
+    reportedGood,
+    reportedDefect,
+    planStart: text(pick(raw, ['planStart', 'plannedStart', 'plannedStartDate'])).slice(0, 10),
+    planEnd: text(pick(raw, ['planEnd', 'plannedEnd', 'plannedEndDate'])).slice(0, 10),
+    team: text(pick(raw, ['team', 'teamId', 'groupId'], '')),
+    teamName: text(pick(raw, ['teamName', 'groupName'], '')),
+    operator: text(pick(raw, ['operator', 'operatorName', 'assignee'], '')),
+    shift: text(pick(raw, ['shift', 'shiftCode'], '')),
+    priority: priorityLabel(pick(raw, ['priority'], 'MEDIUM')),
+    status: mapEnum(DISPATCH_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
+    barcodePrefix: text(pick(raw, ['barcodePrefix'], '')),
+    lastReportAt: text(pick(raw, ['lastReportAt', 'lastReportedAt'], '')).slice(0, 19)
+  }
+}
+
+export function toDispatchPage(payload) {
+  const items = mapItems(payload, toDispatch)
+  const summary = payload?.summary || {}
+  const goodQty = num(pick(summary, ['goodQty'], items.reduce((total, item) => total + item.reportedGood, 0)))
+  const defectQty = num(pick(summary, ['defectQty'], items.reduce((total, item) => total + item.reportedDefect, 0)))
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      pending: num(pick(summary, ['pending'], items.filter(item => item.status === 'PENDING').length)),
+      dispatched: num(pick(summary, ['dispatched'], items.filter(item => item.status === 'DISPATCHED').length)),
+      inProgress: num(pick(summary, ['inProgress'], items.filter(item => item.status === 'IN_PROGRESS').length)),
+      done: num(pick(summary, ['done'], items.filter(item => item.status === 'DONE').length)),
+      planQty: num(pick(summary, ['planQty'], items.reduce((total, item) => total + item.planQty, 0))),
+      goodQty,
+      defectQty,
+      yieldRate: ratio(pick(summary, ['yieldRate'], goodQty + defectQty ? goodQty / (goodQty + defectQty) : 0))
+    }
+  }
+}
+
+export function toReport(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'reportId'], '')),
+    reportNo: text(pick(raw, ['reportNo', 'no', 'code'])),
+    dispatchId: text(pick(raw, ['dispatchId', 'taskId'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
+    materialName: text(pick(raw, ['materialName', 'productName'], '')),
+    operationName: text(pick(raw, ['operationName', 'processName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    operator: text(pick(raw, ['operator', 'operatorName', 'reportedBy'], '')),
+    shift: text(pick(raw, ['shift', 'shiftCode'], '')),
+    goodQty: num(pick(raw, ['goodQty', 'qualifiedQty'], 0)),
+    defectQty: num(pick(raw, ['defectQty', 'unqualifiedQty', 'scrapQty'], 0)),
+    workHours: num(pick(raw, ['workHours', 'hours', 'laborHours'], 0)),
+    defectReason: text(pick(raw, ['defectReason', 'defectCode', 'reason'], '')),
+    reportedAt: text(pick(raw, ['reportedAt', 'reportTime', 'createdAt'], '')).slice(0, 19)
+  }
+}
+
+export function toReportPage(payload) {
+  const items = mapItems(payload, toReport)
+  const summary = payload?.summary || {}
+  const goodQty = num(pick(summary, ['goodQty'], items.reduce((total, item) => total + item.goodQty, 0)))
+  const defectQty = num(pick(summary, ['defectQty'], items.reduce((total, item) => total + item.defectQty, 0)))
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      goodQty,
+      defectQty,
+      workHours: num(pick(summary, ['workHours'], items.reduce((total, item) => total + item.workHours, 0))),
+      defectRate: ratio(pick(summary, ['defectRate'], goodQty + defectQty ? defectQty / (goodQty + defectQty) : 0))
+    }
+  }
+}
+
+const BARCODE_STATUS = {
+  CREATED: 'CREATED',
+  PRINTED: 'CREATED',
+  IN_PROCESS: 'IN_PROCESS',
+  PROCESSING: 'IN_PROCESS',
+  WIP: 'IN_PROCESS',
+  FINISHED: 'FINISHED',
+  DONE: 'FINISHED',
+  COMPLETED: 'FINISHED',
+  HOLD: 'HOLD',
+  FROZEN: 'HOLD'
+}
+
+export function toBarcode(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'barcodeId'], '')),
+    barcode: text(pick(raw, ['barcode', 'code', 'sn', 'barcodeNo'])),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
+    qty: num(pick(raw, ['qty', 'quantity'], 0)),
+    unit: text(pick(raw, ['unit', 'uom'], 'PCS')),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    status: mapEnum(BARCODE_STATUS, pick(raw, ['status', 'state'], 'CREATED'), 'CREATED'),
+    printedAt: text(pick(raw, ['printedAt', 'createdAt', 'printTime'], '')).slice(0, 19),
+    operator: text(pick(raw, ['operator', 'operatorName', 'printedBy'], ''))
+  }
+}
+
+export function toBarcodePage(payload) {
+  const items = mapItems(payload, toBarcode)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      inProcess: num(pick(summary, ['inProcess'], items.filter(item => item.status === 'IN_PROCESS').length)),
+      finished: num(pick(summary, ['finished'], items.filter(item => item.status === 'FINISHED').length)),
+      hold: num(pick(summary, ['hold'], items.filter(item => item.status === 'HOLD').length)),
+      qty: num(pick(summary, ['qty'], items.reduce((total, item) => total + item.qty, 0)))
+    }
+  }
+}
+
+export function toWipRow(raw = {}) {
+  const inputQty = num(pick(raw, ['inputQty', 'planQty', 'quantity'], 0))
+  const goodQty = num(pick(raw, ['goodQty', 'completedQty'], 0))
+  const defectQty = num(pick(raw, ['defectQty'], 0))
+  return {
+    id: text(pick(raw, ['id', 'wipId'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    operationName: text(pick(raw, ['operationName', 'processName'], '')),
+    inputQty,
+    goodQty,
+    defectQty,
+    progress: ratio(pick(raw, ['progress', 'completionRate'], inputQty ? (goodQty + defectQty) / inputQty : 0)),
+    status: mapEnum(DISPATCH_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
+    wipAgeHours: num(pick(raw, ['wipAgeHours', 'ageHours', 'stayHours'], 0)),
+    planEnd: text(pick(raw, ['planEnd', 'plannedEnd'], '')).slice(0, 10)
+  }
+}
+
+export function toWipView(payload) {
+  const items = listOf(payload).map(toWipRow)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      orders: num(pick(summary, ['orders', 'total'], items.length)),
+      active: num(pick(summary, ['active'], items.filter(item => item.status !== 'DONE').length)),
+      inputQty: num(pick(summary, ['inputQty'], items.reduce((total, item) => total + item.inputQty, 0))),
+      goodQty: num(pick(summary, ['goodQty'], items.reduce((total, item) => total + item.goodQty, 0))),
+      defectQty: num(pick(summary, ['defectQty'], items.reduce((total, item) => total + item.defectQty, 0))),
+      avgProgress: ratio(pick(summary, ['avgProgress'], 0)),
+      delayed: num(pick(summary, ['delayed'], 0))
+    }
+  }
+}
+
+const ANDON_STATUS = {
+  OPEN: 'OPEN',
+  CREATED: 'OPEN',
+  NEW: 'OPEN',
+  ACK: 'ACK',
+  ACKNOWLEDGED: 'ACK',
+  PROCESSING: 'ACK',
+  CLOSED: 'CLOSED',
+  RESOLVED: 'CLOSED',
+  DONE: 'CLOSED'
+}
+
+export function toAndon(raw = {}) {
+  const raisedAt = text(pick(raw, ['raisedAt', 'createdAt', 'reportTime'], '')).slice(0, 19)
+  const ackAt = text(pick(raw, ['ackAt', 'acknowledgedAt'], '')).slice(0, 19)
+  return {
+    id: text(pick(raw, ['id', 'andonId'], '')),
+    andonNo: text(pick(raw, ['andonNo', 'no', 'code'])),
+    type: mapEnum({
+      EQUIPMENT: 'EQUIPMENT', MATERIAL: 'MATERIAL', QUALITY: 'QUALITY',
+      PROCESS: 'PROCESS', SAFETY: 'SAFETY'
+    }, pick(raw, ['type', 'andonType'], 'EQUIPMENT'), 'EQUIPMENT'),
+    level: mapEnum({ HIGH: 'HIGH', MEDIUM: 'MEDIUM', LOW: 'LOW', 1: 'HIGH', 2: 'MEDIUM', 3: 'LOW' },
+      pick(raw, ['level', 'severity'], 'MEDIUM'), 'MEDIUM'),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    equipmentCode: text(pick(raw, ['equipmentCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
+    description: text(pick(raw, ['description', 'content', 'remark'], '')),
+    status: mapEnum(ANDON_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
+    raisedBy: text(pick(raw, ['raisedBy', 'reportedBy', 'createdBy'], '')),
+    raisedAt,
+    ackBy: text(pick(raw, ['ackBy', 'acknowledgedBy'], '')),
+    ackAt,
+    resolvedBy: text(pick(raw, ['resolvedBy', 'closedBy'], '')),
+    resolvedAt: text(pick(raw, ['resolvedAt', 'closedAt'], '')).slice(0, 19),
+    resolution: text(pick(raw, ['resolution', 'solution', 'closeRemark'], '')),
+    responseMinutes: num(pick(raw, ['responseMinutes'], ackAt && raisedAt ? minutesBetween(raisedAt, ackAt) : 0))
+  }
+}
+
+export function toAndonPage(payload) {
+  const items = mapItems(payload, toAndon)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      open: num(pick(summary, ['open'], items.filter(item => item.status === 'OPEN').length)),
+      ack: num(pick(summary, ['ack'], items.filter(item => item.status === 'ACK').length)),
+      closed: num(pick(summary, ['closed'], items.filter(item => item.status === 'CLOSED').length)),
+      high: num(pick(summary, ['high'], items.filter(item => item.level === 'HIGH' && item.status !== 'CLOSED').length)),
+      avgResponseMinutes: num(pick(summary, ['avgResponseMinutes'], 0))
+    }
+  }
+}
+
+export function toExecutionDashboard(payload = {}) {
+  const summary = payload.summary || {}
+  return {
+    summary: {
+      planQty: num(pick(summary, ['planQty'], 0)),
+      goodQty: num(pick(summary, ['goodQty'], 0)),
+      defectQty: num(pick(summary, ['defectQty'], 0)),
+      yieldRate: ratio(pick(summary, ['yieldRate'], 0)),
+      completionRate: ratio(pick(summary, ['completionRate'], 0)),
+      activeOrders: num(pick(summary, ['activeOrders'], 0)),
+      openAndons: num(pick(summary, ['openAndons'], 0)),
+      highAndons: num(pick(summary, ['highAndons'], 0)),
+      operators: num(pick(summary, ['operators'], 0))
+    },
+    hourly: listOf(payload.hourly).map(item => ({
+      hour: text(pick(item, ['hour', 'time', 'label'], '')),
+      goodQty: num(pick(item, ['goodQty', 'output'], 0)),
+      defectQty: num(pick(item, ['defectQty', 'defect'], 0))
+    })),
+    workCenters: listOf(payload.workCenters).map(item => ({
+      workCenterCode: text(pick(item, ['workCenterCode', 'workCenter'], '')),
+      workCenterName: text(pick(item, ['workCenterName', 'centerName'], '')),
+      planQty: num(pick(item, ['planQty'], 0)),
+      goodQty: num(pick(item, ['goodQty'], 0)),
+      defectQty: num(pick(item, ['defectQty'], 0)),
+      orders: num(pick(item, ['orders', 'orderCount'], 0)),
+      progress: ratio(pick(item, ['progress'], 0))
+    })),
+    defects: listOf(payload.defects).map(item => ({
+      reason: text(pick(item, ['reason', 'defectReason', 'code'], '')),
+      qty: num(pick(item, ['qty', 'count'], 0))
+    })),
+    andons: listOf(payload.andons).map(toAndon)
+  }
+}
+
+// ---------------------------------------------------------------- 质量管理
+const INSPECTION_STATUS = {
+  PENDING: 'PENDING',
+  WAITING: 'PENDING',
+  CREATED: 'PENDING',
+  PASS: 'PASS',
+  PASSED: 'PASS',
+  ACCEPTED: 'PASS',
+  QUALIFIED: 'PASS',
+  FAIL: 'FAIL',
+  FAILED: 'FAIL',
+  REJECTED: 'FAIL',
+  UNQUALIFIED: 'FAIL',
+  CONCESSION: 'CONCESSION',
+  CONCESSIONAL: 'CONCESSION',
+  DEVIATION: 'CONCESSION'
+}
+
+export function toInspectionItem(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'itemId'], '')),
+    name: text(pick(raw, ['name', 'itemName', 'inspectionItem'])),
+    standard: text(pick(raw, ['standard', 'spec', 'requirement'], '')),
+    method: text(pick(raw, ['method', 'inspectionMethod'], '')),
+    unit: text(pick(raw, ['unit', 'uom'], '')),
+    measured: text(pick(raw, ['measured', 'measuredValue', 'actualValue'], '')),
+    result: mapEnum({ PASS: 'PASS', OK: 'PASS', FAIL: 'FAIL', NG: 'FAIL', NA: 'NA' },
+      pick(raw, ['result', 'judge'], 'PASS'), 'PASS')
+  }
+}
+
+export function toInspection(raw = {}) {
+  const sampleSize = num(pick(raw, ['sampleSize', 'sampleQty'], 0))
+  const rejectQty = num(pick(raw, ['rejectQty', 'defectQty', 'unqualifiedQty'], 0))
+  return {
+    id: text(pick(raw, ['id', 'inspectionId'], '')),
+    inspectionNo: text(pick(raw, ['inspectionNo', 'no', 'code'])),
+    type: mapEnum({ IQC: 'IQC', IPQC: 'IPQC', OQC: 'OQC' }, pick(raw, ['type', 'inspectionType'], 'IPQC'), 'IPQC'),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
+    supplier: text(pick(raw, ['supplier', 'supplierName', 'vendor'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    lotSize: num(pick(raw, ['lotSize', 'lotQty'], 0)),
+    sampleSize,
+    aql: num(pick(raw, ['aql'], 1.0)),
+    acceptQty: num(pick(raw, ['acceptQty', 'acceptedQty'], sampleSize - rejectQty)),
+    rejectQty,
+    status: mapEnum(INSPECTION_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
+    inspector: text(pick(raw, ['inspector', 'inspectorName', 'createdBy'], '')),
+    createdAt: text(pick(raw, ['createdAt', 'inspectionTime'], '')).slice(0, 19),
+    decidedAt: text(pick(raw, ['decidedAt', 'judgedAt', 'closedAt'], '')).slice(0, 19),
+    comment: text(pick(raw, ['comment', 'judgeRemark', 'remark'], '')),
+    items: listOf(pick(raw, ['items', 'inspectionItems', 'details'], [])).map(toInspectionItem)
+  }
+}
+
+export function toInspectionPage(payload) {
+  const items = mapItems(payload, toInspection)
+  const summary = payload?.summary || {}
+  const decided = items.filter(item => item.status !== 'PENDING')
+  const accepted = decided.filter(item => ['PASS', 'CONCESSION'].includes(item.status))
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      pending: num(pick(summary, ['pending'], items.filter(item => item.status === 'PENDING').length)),
+      pass: num(pick(summary, ['pass'], items.filter(item => item.status === 'PASS').length)),
+      fail: num(pick(summary, ['fail'], items.filter(item => item.status === 'FAIL').length)),
+      concession: num(pick(summary, ['concession'], items.filter(item => item.status === 'CONCESSION').length)),
+      passRate: ratio(pick(summary, ['passRate'], decided.length ? accepted.length / decided.length : 0)),
+      samples: num(pick(summary, ['samples'], items.reduce((total, item) => total + item.sampleSize, 0)))
+    }
+  }
+}
+
+export function toSamplingPlan(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'planId'], '')),
+    level: text(pick(raw, ['level', 'inspectionLevel'], 'II')),
+    lotRange: text(pick(raw, ['lotRange'], '')),
+    lotFrom: num(pick(raw, ['lotFrom', 'lotSizeFrom'], 0)),
+    lotTo: num(pick(raw, ['lotTo', 'lotSizeTo'], 0)),
+    sampleSize: num(pick(raw, ['sampleSize', 'sampleQty'], 0)),
+    aql: num(pick(raw, ['aql'], 1.0)),
+    accept: num(pick(raw, ['accept', 'ac', 'acceptQty'], 0)),
+    reject: num(pick(raw, ['reject', 're', 'rejectQty'], 0)),
+    appliesTo: text(pick(raw, ['appliesTo', 'scope', 'remark'], ''))
+  }
+}
+
+export function toSamplingPage(payload) {
+  const items = listOf(payload).map(toSamplingPlan)
+  return { items, total: items.length }
+}
+
+const NCR_STATUS = {
+  OPEN: 'OPEN',
+  CREATED: 'OPEN',
+  NEW: 'OPEN',
+  ANALYSIS: 'ANALYSIS',
+  ANALYZING: 'ANALYSIS',
+  ROOT_CAUSE: 'ANALYSIS',
+  ACTION: 'ACTION',
+  CORRECTIVE: 'ACTION',
+  IMPLEMENTING: 'ACTION',
+  CLOSED: 'CLOSED',
+  DONE: 'CLOSED'
+}
+
+export function toNcr(raw = {}) {
+  const eightD = listOf(pick(raw, ['eightD', 'steps', 'd8'], [])).map((item, index) => ({
+    stage: text(pick(item, ['stage', 'code'], `D${index + 1}`)),
+    title: text(pick(item, ['title', 'name'], '')),
+    content: text(pick(item, ['content', 'description', 'detail'], '')),
+    owner: text(pick(item, ['owner', 'assignee'], '')),
+    date: text(pick(item, ['date', 'completedAt'], '')).slice(0, 10),
+    done: item?.done === true || item?.completed === true || text(pick(item, ['status'], '')) === 'DONE'
+  }))
+  return {
+    id: text(pick(raw, ['id', 'ncrId'], '')),
+    ncrNo: text(pick(raw, ['ncrNo', 'no', 'code'])),
+    source: text(pick(raw, ['source', 'sourceType'], 'IPQC')),
+    inspectionNo: text(pick(raw, ['inspectionNo', 'inspectionCode'], '')),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    batchNo: text(pick(raw, ['batchNo', 'lotNo'], '')),
+    defectQty: num(pick(raw, ['defectQty', 'qty'], 0)),
+    lotQty: num(pick(raw, ['lotQty', 'lotSize'], 0)),
+    severity: mapEnum({ CRITICAL: 'CRITICAL', MAJOR: 'MAJOR', MINOR: 'MINOR' },
+      pick(raw, ['severity', 'level'], 'MAJOR'), 'MAJOR'),
+    status: mapEnum(NCR_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
+    title: text(pick(raw, ['title', 'subject', 'description'], '')),
+    owner: text(pick(raw, ['owner', 'assignee', 'createdBy'], '')),
+    createdAt: text(pick(raw, ['createdAt', 'openAt'], '')).slice(0, 19),
+    dueDate: text(pick(raw, ['dueDate', 'targetDate'], '')).slice(0, 10),
+    closedAt: text(pick(raw, ['closedAt'], '')).slice(0, 19),
+    containment: text(pick(raw, ['containment', 'interimAction'], '')),
+    rootCause: text(pick(raw, ['rootCause'], '')),
+    corrective: text(pick(raw, ['corrective', 'correctiveAction'], '')),
+    preventive: text(pick(raw, ['preventive', 'preventiveAction'], '')),
+    eightD
+  }
+}
+
+export function toNcrPage(payload) {
+  const items = mapItems(payload, toNcr)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      open: num(pick(summary, ['open'], items.filter(item => item.status === 'OPEN').length)),
+      analysis: num(pick(summary, ['analysis'], items.filter(item => item.status === 'ANALYSIS').length)),
+      action: num(pick(summary, ['action'], items.filter(item => item.status === 'ACTION').length)),
+      closed: num(pick(summary, ['closed'], items.filter(item => item.status === 'CLOSED').length)),
+      overdue: num(pick(summary, ['overdue'], 0))
+    }
+  }
+}
+
+export function toTrace(raw = {}) {
+  return {
+    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    qty: num(pick(raw, ['qty', 'quantity'], 0)),
+    unit: text(pick(raw, ['unit', 'uom'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
+    workCenter: text(pick(raw, ['workCenter', 'workCenterName'], '')),
+    status: text(pick(raw, ['status', 'state'], '')),
+    supplier: text(pick(raw, ['supplier', 'supplierName'], '')),
+    receivedAt: text(pick(raw, ['receivedAt', 'createdAt'], '')).slice(0, 19),
+    operations: listOf(pick(raw, ['operations', 'processes', 'routes'], [])).map(item => ({
+      seq: text(pick(item, ['seq', 'seqNo', 'sequence'], '')),
+      name: text(pick(item, ['name', 'operationName', 'processName'], '')),
+      workCenter: text(pick(item, ['workCenter', 'workCenterName', 'centerName'], '')),
+      operator: text(pick(item, ['operator', 'operatorName'], '')),
+      start: text(pick(item, ['start', 'startTime'], '')).slice(0, 19),
+      end: text(pick(item, ['end', 'endTime'], '')).slice(0, 19),
+      goodQty: num(pick(item, ['goodQty', 'qualifiedQty'], 0)),
+      defectQty: num(pick(item, ['defectQty', 'unqualifiedQty'], 0)),
+      equipment: text(pick(item, ['equipment', 'equipmentCode'], ''))
+    })),
+    materials: listOf(pick(raw, ['materials', 'inputMaterials', 'components'], [])).map(item => ({
+      materialCode: text(pick(item, ['materialCode', 'componentCode'], '')),
+      materialName: text(pick(item, ['materialName', 'componentName'], '')),
+      batchNo: text(pick(item, ['batchNo', 'lotNo'], '')),
+      supplier: text(pick(item, ['supplier', 'supplierName'], '')),
+      qty: num(pick(item, ['qty', 'quantity'], 0))
+    })),
+    inspections: listOf(pick(raw, ['inspections', 'inspectionRecords'], [])).map(item => ({
+      inspectionNo: text(pick(item, ['inspectionNo', 'no'], '')),
+      type: text(pick(item, ['type', 'inspectionType'], '')),
+      result: mapEnum(INSPECTION_STATUS, pick(item, ['result', 'status'], 'PENDING'), 'PENDING'),
+      at: text(pick(item, ['at', 'time', 'createdAt'], '')).slice(0, 19),
+      inspector: text(pick(item, ['inspector', 'inspectorName'], ''))
+    })),
+    shipments: listOf(pick(raw, ['shipments', 'outbounds'], [])).map(item => ({
+      shipmentNo: text(pick(item, ['shipmentNo', 'no', 'deliveryNo'], '')),
+      customer: text(pick(item, ['customer', 'customerName'], '')),
+      qty: num(pick(item, ['qty', 'quantity'], 0)),
+      date: text(pick(item, ['date', 'shipDate'], '')).slice(0, 10),
+      status: text(pick(item, ['status', 'state'], ''))
+    }))
+  }
+}
+
+export function toSpcChart(raw = {}) {
+  const values = pick(raw, ['points', 'values', 'samples'], [])
+  const points = Array.isArray(values)
+    ? values.map((item, index) => {
+      const value = typeof item === 'number' ? item : num(pick(item, ['value', 'measuredValue'], 0))
+      return {
+        index: index + 1,
+        value,
+        outOfControl: typeof item === 'object' && item !== null
+          ? Boolean(item.outOfControl ?? item.abnormal)
+          : false
+      }
+    })
+    : []
+  const ucl = num(pick(raw, ['ucl', 'upperControlLimit'], 0))
+  const lcl = num(pick(raw, ['lcl', 'lowerControlLimit'], 0))
+  const marked = points.map(item => ({
+    ...item,
+    outOfControl: item.outOfControl || item.value > ucl || item.value < lcl
+  }))
+  return {
+    key: text(pick(raw, ['key', 'chartKey', 'code'], '')),
+    name: text(pick(raw, ['name', 'chartName', 'title'], '')),
+    unit: text(pick(raw, ['unit', 'uom'], '')),
+    chartType: text(pick(raw, ['chartType', 'type'], 'X̄-R')),
+    workCenter: text(pick(raw, ['workCenter', 'workCenterName'], '')),
+    equipment: text(pick(raw, ['equipment', 'equipmentCode'], '')),
+    sampleSize: num(pick(raw, ['sampleSize', 'subgroupSize'], 5)),
+    usl: num(pick(raw, ['usl', 'upperSpecLimit'], 0)),
+    lsl: num(pick(raw, ['lsl', 'lowerSpecLimit'], 0)),
+    cl: num(pick(raw, ['cl', 'centerLine'], 0)),
+    ucl,
+    lcl,
+    sigma: num(pick(raw, ['sigma'], 0)),
+    cp: num(pick(raw, ['cp'], 0)),
+    cpk: num(pick(raw, ['cpk'], 0)),
+    outOfControl: marked.filter(item => item.outOfControl).length,
+    points: marked
+  }
+}
+
+export function toSpcList(payload) {
+  const items = listOf(payload).map(toSpcChart)
+  return { items, total: items.length }
+}
+
+// ---------------------------------------------------------------- 设备与 TPM
+const EQUIPMENT_STATUS = {
+  RUNNING: 'RUNNING',
+  ACTIVE: 'RUNNING',
+  NORMAL: 'RUNNING',
+  IDLE: 'IDLE',
+  STANDBY: 'IDLE',
+  MAINTENANCE: 'MAINTENANCE',
+  MAINTAINING: 'MAINTENANCE',
+  REPAIRING: 'MAINTENANCE',
+  FAULT: 'FAULT',
+  BREAKDOWN: 'FAULT',
+  ERROR: 'FAULT',
+  SCRAPPED: 'SCRAPPED',
+  RETIRED: 'SCRAPPED'
+}
+
+export function toEquipmentAsset(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'equipmentId', 'assetId'], '')),
+    code: text(pick(raw, ['code', 'equipmentCode', 'assetCode'])),
+    name: text(pick(raw, ['name', 'equipmentName', 'assetName'])),
+    model: text(pick(raw, ['model', 'spec', 'specification'], '')),
+    category: text(pick(raw, ['category', 'type', 'categoryName'], '')),
+    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    location: text(pick(raw, ['location', 'position'], '')),
+    status: mapEnum(EQUIPMENT_STATUS, pick(raw, ['status', 'state'], 'RUNNING'), 'RUNNING'),
+    vendor: text(pick(raw, ['vendor', 'manufacturer', 'supplier'], '')),
+    commissionedAt: text(pick(raw, ['commissionedAt', 'startDate', 'onlineDate'], '')).slice(0, 10),
+    criticality: text(pick(raw, ['criticality', 'criticalLevel'], 'C')),
+    mtbfHours: num(pick(raw, ['mtbfHours', 'mtbf'], 0)),
+    mttrMinutes: num(pick(raw, ['mttrMinutes', 'mttr'], 0)),
+    oee: ratio(pick(raw, ['oee'], 0)),
+    owner: text(pick(raw, ['owner', 'ownerName'], ''))
+  }
+}
+
+export function toEquipmentPage(payload) {
+  const items = mapItems(payload, toEquipmentAsset)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      running: num(pick(summary, ['running'], items.filter(item => item.status === 'RUNNING').length)),
+      idle: num(pick(summary, ['idle'], items.filter(item => item.status === 'IDLE').length)),
+      maintenance: num(pick(summary, ['maintenance'], items.filter(item => item.status === 'MAINTENANCE').length)),
+      fault: num(pick(summary, ['fault'], items.filter(item => item.status === 'FAULT').length)),
+      critical: num(pick(summary, ['critical'], items.filter(item => item.criticality === 'A').length)),
+      avgOee: ratio(pick(summary, ['avgOee'], items.length
+        ? items.reduce((total, item) => total + item.oee, 0) / items.length
+        : 0))
+    }
+  }
+}
+
+const MAINTENANCE_STATUS = {
+  PENDING: 'PENDING',
+  PLAN: 'PENDING',
+  SCHEDULED: 'PENDING',
+  OVERDUE: 'OVERDUE',
+  DONE: 'DONE',
+  COMPLETED: 'DONE',
+  FINISHED: 'DONE'
+}
+
+export function toMaintenancePlan(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'planId'], '')),
+    planNo: text(pick(raw, ['planNo', 'no', 'code'])),
+    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    type: mapEnum({ DAILY: 'DAILY', WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' },
+      pick(raw, ['type', 'planType', 'maintenanceType'], 'DAILY'), 'DAILY'),
+    cycleDays: num(pick(raw, ['cycleDays', 'cycle'], 1)),
+    nextDue: text(pick(raw, ['nextDue', 'nextDueDate', 'dueDate'], '')).slice(0, 10),
+    status: mapEnum(MAINTENANCE_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
+    owner: text(pick(raw, ['owner', 'ownerName', 'assignee'], '')),
+    lastDoneAt: text(pick(raw, ['lastDoneAt', 'lastExecuteAt'], '')).slice(0, 19),
+    lastResult: text(pick(raw, ['lastResult', 'result'], '')),
+    lastRemark: text(pick(raw, ['lastRemark', 'remark'], '')),
+    items: listOf(pick(raw, ['items', 'checkItems', 'tasks'], [])).map(item => ({
+      name: text(pick(item, ['name', 'itemName'], '')),
+      standard: text(pick(item, ['standard', 'requirement', 'spec'], ''))
+    }))
+  }
+}
+
+export function toMaintenancePage(payload) {
+  const items = mapItems(payload, toMaintenancePlan)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      pending: num(pick(summary, ['pending'], items.filter(item => item.status === 'PENDING').length)),
+      overdue: num(pick(summary, ['overdue'], items.filter(item => item.status === 'OVERDUE').length)),
+      done: num(pick(summary, ['done'], items.filter(item => item.status === 'DONE').length)),
+      compliance: ratio(pick(summary, ['compliance'], items.length
+        ? items.filter(item => item.status === 'DONE').length / items.length
+        : 0))
+    }
+  }
+}
+
+const REPAIR_STATUS = {
+  OPEN: 'OPEN',
+  CREATED: 'OPEN',
+  NEW: 'OPEN',
+  PROCESSING: 'PROCESSING',
+  REPAIRING: 'PROCESSING',
+  IN_PROGRESS: 'PROCESSING',
+  WAITING_PARTS: 'WAITING_PARTS',
+  WAITING: 'WAITING_PARTS',
+  DONE: 'DONE',
+  CLOSED: 'DONE',
+  FINISHED: 'DONE'
+}
+
+export function toRepairOrder(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'repairId', 'orderId'], '')),
+    repairNo: text(pick(raw, ['repairNo', 'no', 'code'])),
+    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    faultType: text(pick(raw, ['faultType', 'category'], '')),
+    level: mapEnum({ URGENT: 'URGENT', HIGH: 'URGENT', NORMAL: 'NORMAL', MEDIUM: 'NORMAL', PLAN: 'PLAN', LOW: 'PLAN' },
+      pick(raw, ['level', 'priority'], 'NORMAL'), 'NORMAL'),
+    description: text(pick(raw, ['description', 'faultDescription', 'content'], '')),
+    reportedBy: text(pick(raw, ['reportedBy', 'createdBy', 'applicant'], '')),
+    reportedAt: text(pick(raw, ['reportedAt', 'createdAt'], '')).slice(0, 19),
+    status: mapEnum(REPAIR_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
+    assignee: text(pick(raw, ['assignee', 'owner', 'technician'], '')),
+    downMinutes: num(pick(raw, ['downMinutes', 'downtimeMinutes'], 0)),
+    solution: text(pick(raw, ['solution', 'closeRemark', 'resolution'], '')),
+    closedAt: text(pick(raw, ['closedAt', 'finishedAt'], '')).slice(0, 19),
+    partsUsed: listOf(pick(raw, ['partsUsed', 'parts'], [])).map(item => ({
+      partNo: text(pick(item, ['partNo', 'code'], '')),
+      name: text(pick(item, ['name', 'partName'], '')),
+      qty: num(pick(item, ['qty', 'quantity'], 0))
+    }))
+  }
+}
+
+export function toRepairPage(payload) {
+  const items = mapItems(payload, toRepairOrder)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      open: num(pick(summary, ['open'], items.filter(item => item.status === 'OPEN').length)),
+      processing: num(pick(summary, ['processing'], items.filter(item => item.status === 'PROCESSING').length)),
+      waitingParts: num(pick(summary, ['waitingParts'], items.filter(item => item.status === 'WAITING_PARTS').length)),
+      done: num(pick(summary, ['done'], items.filter(item => item.status === 'DONE').length)),
+      downMinutes: num(pick(summary, ['downMinutes'], items.reduce((total, item) => total + item.downMinutes, 0)))
+    }
+  }
+}
+
+export function toSparePart(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'partId'], '')),
+    partNo: text(pick(raw, ['partNo', 'no', 'code'])),
+    name: text(pick(raw, ['name', 'partName'], '')),
+    spec: text(pick(raw, ['spec', 'specification', 'model'], '')),
+    unit: text(pick(raw, ['unit', 'uom'], 'PCS')),
+    stock: num(pick(raw, ['stock', 'stockQty', 'onHand'], 0)),
+    safetyStock: num(pick(raw, ['safetyStock', 'minStock'], 0)),
+    location: text(pick(raw, ['location', 'bin'], '')),
+    unitPrice: num(pick(raw, ['unitPrice', 'price'], 0)),
+    lastIssuedAt: text(pick(raw, ['lastIssuedAt', 'lastIssueAt'], '')).slice(0, 19),
+    leadTimeDays: num(pick(raw, ['leadTimeDays', 'leadTime'], 0))
+  }
+}
+
+export function toSparePage(payload) {
+  const items = mapItems(payload, toSparePart)
+  const summary = payload?.summary || {}
+  return {
+    items,
+    total: num(pick(payload, ['total', 'totalElements', 'count'], items.length)),
+    summary: {
+      total: num(pick(summary, ['total'], items.length)),
+      lowStock: num(pick(summary, ['lowStock'], items.filter(item => item.stock < item.safetyStock).length)),
+      stockValue: num(pick(summary, ['stockValue'], items.reduce((total, item) => total + item.stock * item.unitPrice, 0))),
+      issuedQty: num(pick(summary, ['issuedQty'], 0))
+    }
+  }
+}
+
+export function toSpareIssue(raw = {}) {
+  return {
+    id: text(pick(raw, ['id', 'issueId'], '')),
+    issueNo: text(pick(raw, ['issueNo', 'no', 'code'])),
+    partNo: text(pick(raw, ['partNo', 'partCode'], '')),
+    partName: text(pick(raw, ['partName', 'name'], '')),
+    qty: num(pick(raw, ['qty', 'quantity'], 0)),
+    equipmentCode: text(pick(raw, ['equipmentCode'], '')),
+    repairNo: text(pick(raw, ['repairNo'], '')),
+    applicant: text(pick(raw, ['applicant', 'operator', 'createdBy'], '')),
+    issuedAt: text(pick(raw, ['issuedAt', 'createdAt'], '')).slice(0, 19),
+    status: text(pick(raw, ['status', 'state'], 'ISSUED'))
+  }
+}
+
+export function toSpareIssuePage(payload) {
+  const items = listOf(payload).map(toSpareIssue)
+  return { items, total: items.length }
+}
+
+export function toDowntimeRecord(raw = {}) {
+  const start = text(pick(raw, ['start', 'startTime', 'beginTime'], '')).slice(0, 19)
+  const end = text(pick(raw, ['end', 'endTime'], '')).slice(0, 19)
+  return {
+    id: text(pick(raw, ['id', 'recordId'], '')),
+    recordNo: text(pick(raw, ['recordNo', 'no', 'code'])),
+    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
+    reasonType: mapEnum({
+      FAULT: 'FAULT', BREAKDOWN: 'FAULT', SETUP: 'SETUP', CHANGEOVER: 'SETUP',
+      MATERIAL: 'MATERIAL', MAINTENANCE: 'MAINTENANCE', NO_ORDER: 'NO_ORDER'
+    }, pick(raw, ['reasonType', 'type', 'category'], 'FAULT'), 'FAULT'),
+    reason: text(pick(raw, ['reason', 'description'], '')),
+    start,
+    end,
+    minutes: num(pick(raw, ['minutes', 'durationMinutes'], start && end ? minutesBetween(start, end) : 0)),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
+    remark: text(pick(raw, ['remark', 'note'], ''))
+  }
+}
+
+export function toDowntimeView(payload) {
+  const items = listOf(payload).map(toDowntimeRecord)
+  const byReason = {}
+  items.forEach(item => {
+    byReason[item.reasonType] = (byReason[item.reasonType] || 0) + item.minutes
+  })
+  return {
+    items,
+    total: items.length,
+    summary: {
+      total: items.length,
+      minutes: items.reduce((total, item) => total + item.minutes, 0),
+      byReason
+    }
+  }
+}
+
+export function toOeeView(payload = {}) {
+  const rows = listOf(payload, ['items', 'rows', 'records']).map(item => ({
+    equipmentCode: text(pick(item, ['equipmentCode', 'code'], '')),
+    equipmentName: text(pick(item, ['equipmentName', 'name'], '')),
+    workCenterName: text(pick(item, ['workCenterName', 'centerName'], '')),
+    plannedMinutes: num(pick(item, ['plannedMinutes', 'planMinutes'], 0)),
+    runMinutes: num(pick(item, ['runMinutes', 'actualMinutes'], 0)),
+    availability: ratio(pick(item, ['availability', 'availabilityRate'], 0)),
+    performance: ratio(pick(item, ['performance', 'performanceRate'], 0)),
+    quality: ratio(pick(item, ['quality', 'qualityRate'], 0)),
+    oee: ratio(pick(item, ['oee'], 0)),
+    downtimeMinutes: num(pick(item, ['downtimeMinutes', 'downtime'], 0)),
+    setupMinutes: num(pick(item, ['setupMinutes', 'changeoverMinutes'], 0)),
+    speedLossMinutes: num(pick(item, ['speedLossMinutes', 'speedLoss'], 0)),
+    defectQty: num(pick(item, ['defectQty'], 0)),
+    planQty: num(pick(item, ['planQty'], 0))
+  }))
+  const summary = payload?.summary || {}
+  const avg = key => (rows.length ? round(rows.reduce((total, item) => total + item[key], 0) / rows.length, 4) : 0)
+  const worst = rows.slice().sort((left, right) => left.oee - right.oee)[0]
+  return {
+    rows,
+    summary: {
+      availability: ratio(pick(summary, ['availability'], avg('availability'))),
+      performance: ratio(pick(summary, ['performance'], avg('performance'))),
+      quality: ratio(pick(summary, ['quality'], avg('quality'))),
+      oee: ratio(pick(summary, ['oee'], avg('oee'))),
+      plannedMinutes: num(pick(summary, ['plannedMinutes'], rows.reduce((total, item) => total + item.plannedMinutes, 0))),
+      runMinutes: num(pick(summary, ['runMinutes'], rows.reduce((total, item) => total + item.runMinutes, 0))),
+      downtimeMinutes: num(pick(summary, ['downtimeMinutes'], rows.reduce((total, item) => total + item.downtimeMinutes, 0))),
+      setupMinutes: num(pick(summary, ['setupMinutes'], rows.reduce((total, item) => total + item.setupMinutes, 0))),
+      speedLossMinutes: num(pick(summary, ['speedLossMinutes'], rows.reduce((total, item) => total + item.speedLossMinutes, 0))),
+      worstEquipment: text(pick(summary, ['worstEquipment'], worst ? worst.equipmentName : ''))
+    }
+  }
+}
