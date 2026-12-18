@@ -36,6 +36,7 @@
     <module>domains/pay</module>
     <module>domains/oac</module>
     <module>domains/scm</module>
+    <module>domains/crm</module>
   </modules>
 
   <properties>
