@@ -179,10 +179,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 31 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 31
+    check('应用清单 33 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 33
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 33,
+          and len(apps.get('items', [])) == 35,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -1025,7 +1025,9 @@ def main():
     oa_token = oa_tenant['token']
     check('协同管理员含 oac 权限点',
           {'oac:read', 'oac:announcement:write', 'oac:document:write', 'oac:meeting:write',
-           'oac:task:write'}.issubset(set(oa_tenant.get('permissions') or [])),
+           'oac:task:write', 'oac:archive:read', 'oac:archive:write', 'oac:archive:borrow',
+           'oac:knowledge:read', 'oac:knowledge:write',
+           'oac:knowledge:publish'}.issubset(set(oa_tenant.get('permissions') or [])),
           str(oa_tenant.get('permissions')))
 
     status, payload = call('GET', f'{USER}/api/oac/announcement-categories', oa_token)
@@ -1145,6 +1147,87 @@ def main():
     status, _ = call('POST', f'{USER}/api/oac/announcements', tenant_token,
                      {'title': '员工无公告发布权限', 'content': '仅校验 403'})
     check('员工无公告发布权限返回 403', status == 403, f'status={status}')
+
+    print('== 档案与知识（OAC P1 收尾单元） ==')
+    status, payload = call('GET', f'{USER}/api/oac/archive-meta/options', oa_token)
+    check('档案元数据字典可用', status == 200
+          and len(payload.get('data', {}).get('levels', [])) == 2, f'status={status}')
+
+    archive_ts = int(time.time())
+    status, payload = call('POST', f'{USER}/api/oac/archives', oa_token, {
+        'categoryId': 'acat_demo_rd', 'archiveNo': f'AR-SMOKE-{archive_ts}',
+        'title': '冒烟档案归档借阅归还', 'description': '冒烟闭环',
+        'archiveLevel': 'DOCUMENT', 'securityLevel': 'INTERNAL', 'retentionYears': 5})
+    archive_id = payload.get('data', {}).get('id')
+    check('新建档案为待归档', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/archives/{archive_id}/archive', oa_token, {})
+    check('档案归档并计算保管期', status == 200 and payload['data']['status'] == 'ARCHIVED'
+          and payload['data']['retentionUntil'], f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/archive-borrows', oa_token,
+                           {'recordId': archive_id, 'reason': '冒烟借阅'})
+    borrow_id = payload.get('data', {}).get('id')
+    check('档案借阅申请待审批', status == 200
+          and payload['data']['status'] == 'PENDING', f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/archive-borrows/{borrow_id}/approve',
+                           oa_token, {})
+    check('档案借阅审批通过', status == 200
+          and payload['data']['status'] == 'APPROVED', f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/oac/archive-borrows/{borrow_id}/return',
+                           oa_token, {})
+    check('档案归还闭环', status == 200 and payload['data']['status'] == 'RETURNED'
+          and payload['data']['returnedAt'], f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/archives/retention-reminders?withinDays=90',
+                           oa_token)
+    check('保管期到期提醒可用', status == 200 and len(payload.get('data', [])) >= 2,
+          f'status={status} size={len(payload.get("data", []))}')
+
+    status, payload = call('GET', f'{USER}/api/oac/archives/search?q='
+                           + urllib.parse.quote('冒烟档案'), oa_token)
+    check('档案检索命中', status == 200 and payload.get('data', {}).get('total', 0) >= 1,
+          f'status={status} body={payload}')
+
+    knowledge_ts = int(time.time())
+    status, payload = call('POST', f'{USER}/api/oac/knowledge/articles', oa_token, {
+        'spaceId': 'ksp_demo_company', 'categoryId': 'kcat_demo_guide',
+        'title': f'冒烟知识文章{knowledge_ts}', 'summary': '冒烟文章版本与发布',
+        'content': '第一版：冒烟正文', 'keywords': '冒烟,知识', 'visibility': 'PUBLIC'})
+    article_id = payload.get('data', {}).get('id')
+    check('知识文章新建为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+
+    status, payload = call('PUT', f'{USER}/api/oac/knowledge/articles/{article_id}', oa_token,
+                           {'content': '第二版：补充冒烟说明', 'changeNote': '冒烟升版'})
+    check('知识文章升版', status == 200 and payload['data']['currentVersion'] == 2,
+          f'status={status} body={payload}')
+
+    call('POST', f'{USER}/api/oac/knowledge/articles/{article_id}/submit', oa_token, {})
+    status, payload = call('POST', f'{USER}/api/oac/knowledge/articles/{article_id}/publish',
+                           oa_token, {})
+    check('知识文章发布', status == 200 and payload['data']['status'] == 'PUBLISHED'
+          and payload['data']['publishedAt'], f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/oac/knowledge/articles/search?q='
+                           + urllib.parse.quote(f'冒烟知识文章{knowledge_ts}'), oa_token)
+    check('知识全文检索命中', status == 200
+          and payload.get('data', {}).get('total', 0) >= 1, f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
+    oac_apps = {item['appId']: item for item in payload.get('data', {}).get('items', [])}
+    for app_id, entry in {'fl-oac-archive': '/apps/oac?tab=archive',
+                          'fl-oac-knowledge': '/apps/oac?tab=knowledge'}.items():
+        app = oac_apps.get(app_id, {})
+        status, launch = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
+                              tenant_token)
+        check(f'{app_id} 入口可启动', app.get('availability') == 'READY'
+              and app.get('entryPath') == entry and status == 200
+              and launch.get('data', {}).get('entryPath') == entry,
+              f'app={app} launch_status={status}')
 
     print('== 供应链三单元（真实 /api/scm/**） ==')
     scm_login = switch_tenant(login('tenantadmin', 'Tenant@12345'), 'tnt_demo')

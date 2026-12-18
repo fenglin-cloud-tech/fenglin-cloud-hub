@@ -6,7 +6,10 @@ info:
     协同办公 P0 接口：公告（分类、发布/编辑/撤回、置顶、附件元数据、已读回执）、
     文档与知识库（文件夹、文档、版本、公开/部门/私有可见性、搜索）、
     会议（会议室、预约、参会人、纪要、提醒与冲突检测）、日程（个人/团队）、
-    任务（个人/团队、负责人、截止日期、状态流转、评论）与元数据。
+    任务（个人/团队、负责人、截止日期、状态流转、评论）与元数据；
+    P1 收尾单元新增档案管理（档案分类、案卷与文件元数据、保管期限与到期提醒、
+    借阅申请/审批/归还、版本、访问日志、检索）与知识库（知识空间、分类、文章与版本、
+    评论、审核发布、全文检索、公开/部门/私有权限）。
 
     统一约定：
     - 所有接口经用户端网关访问，网关注入 `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；
@@ -20,10 +23,21 @@ info:
     - 会议冲突：同一会议室时间区间重叠（边界相接不算）返回 409；取消后释放时段。
     - 任务状态机：`TODO` → `IN_PROGRESS` → `DONE`；`TODO`/`IN_PROGRESS` 可转 `CANCELLED`，
       `DONE`/`CANCELLED` 不可回退。
+    - 档案状态机：`DRAFT`（待归档）→ `ARCHIVED`（已归档）→ `DESTROYED`（已销毁）；
+      只有已归档档案可借阅，同一档案同时只允许一条待审批/借阅中记录；借阅状态
+      `PENDING` → `APPROVED` → `RETURNED`，`PENDING` 可 `REJECTED`；到期日早于当天标记逾期。
+    - 保管期：归档时按 `retentionYears` 计算 `retentionUntil`；`/archives/retention-reminders`
+      返回到期日落在预警窗口内的档案，`retentionState` 为 `ACTIVE`/`EXPIRING`/`EXPIRED`。
+    - 知识文章状态机：`DRAFT` → `IN_REVIEW` → `PUBLISHED`，`IN_REVIEW` 可 `REJECTED`；
+      已驳回文章修改后回到 `DRAFT`；已发布不可重复发布。文章可见性 `PUBLIC`/`DEPARTMENT`/
+      `PRIVATE` 同时受所属知识空间可见性约束，私有仅作者可见，部门需 `oac:knowledge:write`。
     - 关键事件：`fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、
-      `fl.oac.task.assigned.v1`，经事务性 Outbox 投递，消费端按 `eventId` 幂等。
+      `fl.oac.task.assigned.v1`、`fl.oac.archive.archived.v1`、
+      `fl.oac.archive.borrowed.v1`、`fl.oac.knowledge.published.v1`，
+      经事务性 Outbox 投递，消费端按 `eventId` 幂等。
     - 权限点：`oac:read`、`oac:announcement:write`、`oac:document:write`、`oac:meeting:write`、
-      `oac:task:write`。
+      `oac:task:write`、`oac:archive:read`、`oac:archive:write`、`oac:archive:borrow`、
+      `oac:knowledge:read`、`oac:knowledge:write`、`oac:knowledge:publish`。
 servers:
   - url: http://localhost:8080
     description: 本地用户端网关
@@ -35,6 +49,8 @@ tags:
   - name: 日程
   - name: 任务
   - name: 附件
+  - name: 档案管理
+  - name: 知识库
 
 paths:
   /api/oac/meta/options:
@@ -954,6 +970,815 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  # ---------------------------------------------------------------- 档案管理
+
+  /api/oac/archive-meta/options:
+    get:
+      tags: [档案管理]
+      summary: 档案元数据字典
+      description: 返回档案层级（案卷/文件）、密级、档案状态与借阅状态。
+      operationId: getArchiveMetaOptions
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      responses:
+        '200':
+          description: 档案元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveMetaOptions' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/oac/archive-categories:
+    get:
+      tags: [档案管理]
+      summary: 档案分类列表
+      operationId: listArchiveCategories
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      responses:
+        '200':
+          description: 档案分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ArchiveCategory' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [档案管理]
+      summary: 新增档案分类
+      operationId: createArchiveCategory
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveCategoryRequest' }
+      responses:
+        '200':
+          description: 档案分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archives:
+    get:
+      tags: [档案管理]
+      summary: 档案分页列表
+      operationId: listArchives
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: categoryId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ArchiveStatus' } }
+        - { name: archiveLevel, in: query, schema: { $ref: '#/components/schemas/ArchiveLevel' } }
+        - { name: securityLevel, in: query, schema: { $ref: '#/components/schemas/SecurityLevel' } }
+        - { name: keyword, in: query, schema: { type: string }, description: 题名/档案号/说明模糊匹配 }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 档案分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchivePage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [档案管理]
+      summary: 新建档案
+      operationId: createArchive
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArchiveDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archives/search:
+    get:
+      tags: [档案管理]
+      summary: 档案检索
+      description: 按题名、档案号与说明全文模糊检索，结果仍受租户隔离约束。
+      operationId: searchArchives
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 档案分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchivePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/oac/archives/retention-reminders:
+    get:
+      tags: [档案管理]
+      summary: 保管期到期提醒
+      description: 返回已归档且到期日落在预警窗口内（含已到期）的档案，按到期日升序。
+      operationId: listArchiveRetentionReminders
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: withinDays, in: query, schema: { type: integer, minimum: 1, maximum: 3650, default: 90 } }
+      responses:
+        '200':
+          description: 到期提醒
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/RetentionReminder' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/oac/archives/{recordId}:
+    get:
+      tags: [档案管理]
+      summary: 档案详情
+      description: 返回元数据、版本、附件数量与当前借阅；读取写入访问日志。
+      operationId: getArchive
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArchiveDetailResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [档案管理]
+      summary: 更新档案元数据
+      description: 题名或说明变化时自动升版；已销毁档案不可编辑。
+      operationId: updateArchive
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:write
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArchiveDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archives/{recordId}/archive:
+    post:
+      tags: [档案管理]
+      summary: 归档
+      description: 仅待归档档案可归档；按保管年限计算到期日并发布 `fl.oac.archive.archived.v1`。
+      operationId: archiveRecord
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:write
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArchiveDetailResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archives/{recordId}/retention/renew:
+    post:
+      tags: [档案管理]
+      summary: 保管期续期
+      operationId: renewArchiveRetention
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:write
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetentionRenewRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArchiveDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archives/{recordId}/versions:
+    get:
+      tags: [档案管理]
+      summary: 档案版本列表
+      operationId: listArchiveVersions
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 档案版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ArchiveVersion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/archives/{recordId}/access-logs:
+    get:
+      tags: [档案管理]
+      summary: 档案访问日志
+      operationId: listArchiveAccessLogs
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 访问日志
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ArchiveAccessLog' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/archive-borrows:
+    get:
+      tags: [档案管理]
+      summary: 借阅记录分页列表
+      description: 无档案维护权限的用户仅能看到本人借阅记录。
+      operationId: listArchiveBorrows
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:read
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/BorrowStatus' } }
+        - { name: recordId, in: query, schema: { type: string } }
+        - { name: borrowerId, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 借阅分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BorrowPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [档案管理]
+      summary: 提交借阅申请
+      operationId: requestArchiveBorrow
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:borrow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BorrowRequest' }
+      responses:
+        '200':
+          description: 借阅记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveBorrow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archive-borrows/{borrowId}/approve:
+    post:
+      tags: [档案管理]
+      summary: 审批通过借阅
+      description: 仅待审批记录可审批；发布 `fl.oac.archive.borrowed.v1`。
+      operationId: approveArchiveBorrow
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:borrow
+      parameters:
+        - { name: borrowId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 借阅记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveBorrow' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archive-borrows/{borrowId}/reject:
+    post:
+      tags: [档案管理]
+      summary: 驳回借阅
+      operationId: rejectArchiveBorrow
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:borrow
+      parameters:
+        - { name: borrowId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BorrowRejectRequest' }
+      responses:
+        '200':
+          description: 借阅记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveBorrow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/archive-borrows/{borrowId}/return:
+    post:
+      tags: [档案管理]
+      summary: 归还档案
+      operationId: returnArchiveBorrow
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:archive:borrow
+      parameters:
+        - { name: borrowId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 借阅记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArchiveBorrow' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- 知识库
+
+  /api/oac/knowledge-meta/options:
+    get:
+      tags: [知识库]
+      summary: 知识库元数据字典
+      operationId: getKnowledgeMetaOptions
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      responses:
+        '200':
+          description: 知识库元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/KnowledgeMetaOptions' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/oac/knowledge-spaces:
+    get:
+      tags: [知识库]
+      summary: 知识空间列表
+      operationId: listKnowledgeSpaces
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      responses:
+        '200':
+          description: 知识空间
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/KnowledgeSpace' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [知识库]
+      summary: 新建知识空间
+      operationId: createKnowledgeSpace
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeSpaceRequest' }
+      responses:
+        '200':
+          description: 知识空间
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/KnowledgeSpace' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/knowledge-spaces/{spaceId}/categories:
+    get:
+      tags: [知识库]
+      summary: 知识分类列表
+      operationId: listKnowledgeCategories
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 知识分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/KnowledgeCategory' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [知识库]
+      summary: 新增知识分类
+      operationId: createKnowledgeCategory
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeCategoryRequest' }
+      responses:
+        '200':
+          description: 知识分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/KnowledgeCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/knowledge/articles:
+    get:
+      tags: [知识库]
+      summary: 知识文章分页列表
+      description: 按可见性过滤；非作者仅能看到已发布且可见性允许的文章。
+      operationId: listKnowledgeArticles
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: spaceId, in: query, schema: { type: string } }
+        - { name: categoryId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/KnowledgeStatus' } }
+        - { name: visibility, in: query, schema: { $ref: '#/components/schemas/KnowledgeVisibility' } }
+        - { name: keyword, in: query, schema: { type: string }, description: 标题/摘要/关键词/正文模糊匹配 }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 知识文章分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArticlePage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [知识库]
+      summary: 新建知识文章
+      operationId: createKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArticleRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/knowledge/articles/search:
+    get:
+      tags: [知识库]
+      summary: 知识全文检索
+      operationId: searchKnowledgeArticles
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 知识文章分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArticlePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/oac/knowledge/articles/{articleId}:
+    get:
+      tags: [知识库]
+      summary: 知识文章详情
+      description: 返回正文、版本号、附件与评论，并累加阅读数；可见性不允许时返回 403。
+      operationId: getKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [知识库]
+      summary: 更新知识文章
+      description: 标题或正文变化时自动升版；已驳回文章修改后回到草稿。
+      operationId: updateKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArticleRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/knowledge/articles/{articleId}/submit:
+    post:
+      tags: [知识库]
+      summary: 提交审核
+      operationId: submitKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/knowledge/articles/{articleId}/publish:
+    post:
+      tags: [知识库]
+      summary: 发布知识文章
+      description: 重复发布返回 409；首次发布写入 `fl.oac.knowledge.published.v1`。
+      operationId: publishKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:publish
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/knowledge/articles/{articleId}/reject:
+    post:
+      tags: [知识库]
+      summary: 驳回知识文章
+      operationId: rejectKnowledgeArticle
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:publish
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectRequest' }
+      responses:
+        '200':
+          $ref: '#/components/responses/ArticleDetailResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/oac/knowledge/articles/{articleId}/versions:
+    get:
+      tags: [知识库]
+      summary: 知识文章版本列表
+      operationId: listKnowledgeArticleVersions
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 文章版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ArticleVersion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/knowledge/articles/{articleId}/versions/{versionNo}:
+    get:
+      tags: [知识库]
+      summary: 知识文章指定版本
+      operationId: getKnowledgeArticleVersion
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 文章版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ArticleVersion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/oac/knowledge/articles/{articleId}/comments:
+    get:
+      tags: [知识库]
+      summary: 知识文章评论列表
+      operationId: listKnowledgeComments
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:read
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 评论
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/KnowledgeComment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [知识库]
+      summary: 新增知识文章评论
+      operationId: createKnowledgeComment
+      security: [{ bearerAuth: [] }]
+      x-permission: oac:knowledge:write
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeCommentRequest' }
+      responses:
+        '200':
+          description: 评论
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/KnowledgeComment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1012,6 +1837,26 @@ components:
               - type: object
                 properties:
                   data: { $ref: '#/components/schemas/TaskDetail' }
+    ArchiveDetailResponse:
+      description: 档案详情
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Envelope'
+              - type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ArchiveRecordDetail' }
+    ArticleDetailResponse:
+      description: 知识文章详情
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Envelope'
+              - type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ArticleDetail' }
     Unauthorized:
       description: 缺少身份上下文
       content:
@@ -1104,7 +1949,7 @@ components:
       enum: [BOOKED, CANCELLED, FINISHED]
     AttachmentBizType:
       type: string
-      enum: [ANNOUNCEMENT, DOCUMENT, MEETING, TASK]
+      enum: [ANNOUNCEMENT, DOCUMENT, MEETING, TASK, ARCHIVE_RECORD, KNOWLEDGE_ARTICLE]
 
     AnnouncementCategory:
       type: object
@@ -1472,3 +2317,366 @@ components:
         fileUrl: { type: string, maxLength: 500 }
         fileSize: { type: integer, format: int64, minimum: 0, default: 0 }
         contentType: { type: string, maxLength: 100, nullable: true }
+
+    # ---------------------------------------------------------------- 档案管理
+
+    ArchiveLevel:
+      type: string
+      enum: [CASE_FILE, DOCUMENT]
+      description: CASE_FILE 案卷、DOCUMENT 文件
+    SecurityLevel:
+      type: string
+      enum: [PUBLIC, INTERNAL, CONFIDENTIAL]
+    ArchiveStatus:
+      type: string
+      enum: [DRAFT, ARCHIVED, DESTROYED]
+    RetentionState:
+      type: string
+      enum: [ACTIVE, EXPIRING, EXPIRED]
+    BorrowStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, RETURNED]
+    ArchiveOption:
+      type: object
+      properties:
+        code: { type: string }
+        label: { type: string }
+    ArchiveMetaOptions:
+      type: object
+      properties:
+        levels:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveOption' }
+        securityLevels:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveOption' }
+        statuses:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveOption' }
+        borrowStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveOption' }
+    ArchiveCategory:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        retentionYears: { type: integer }
+        sortOrder: { type: integer }
+    ArchiveCategoryRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 64 }
+        retentionYears: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        sortOrder: { type: integer, minimum: 0, maximum: 9999, default: 100 }
+    ArchiveRecordSummary:
+      type: object
+      properties:
+        id: { type: string }
+        categoryId: { type: string }
+        categoryName: { type: string, nullable: true }
+        parentId: { type: string, nullable: true }
+        archiveNo: { type: string }
+        title: { type: string }
+        archiveLevel: { $ref: '#/components/schemas/ArchiveLevel' }
+        archiveLevelLabel: { type: string }
+        securityLevel: { $ref: '#/components/schemas/SecurityLevel' }
+        securityLevelLabel: { type: string }
+        custodianId: { type: string }
+        custodianName: { type: string, nullable: true }
+        retentionYears: { type: integer }
+        retentionUntil: { type: string, format: date, nullable: true }
+        retentionState: { allOf: [{ $ref: '#/components/schemas/RetentionState' }], nullable: true }
+        retentionStateLabel: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ArchiveStatus' }
+        statusLabel: { type: string }
+        currentVersion: { type: integer }
+        archivedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time }
+    ArchiveRecordDetail:
+      allOf:
+        - $ref: '#/components/schemas/ArchiveRecordSummary'
+        - type: object
+          properties:
+            description: { type: string, nullable: true }
+            departmentId: { type: string, nullable: true }
+            storageLocation: { type: string, nullable: true }
+            createdAt: { type: string, format: date-time }
+            attachmentCount: { type: integer, format: int64 }
+            activeBorrow:
+              allOf: [{ $ref: '#/components/schemas/ArchiveBorrow' }]
+              nullable: true
+            versions:
+              type: array
+              items: { $ref: '#/components/schemas/ArchiveVersion' }
+    ArchivePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveRecordSummary' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    ArchiveRequest:
+      type: object
+      required: [title]
+      properties:
+        categoryId: { type: string, description: 新建时必填 }
+        parentId: { type: string, nullable: true, description: 上级案卷，仅案卷可作为上级 }
+        archiveNo: { type: string, maxLength: 64, description: 新建时必填且租户内唯一 }
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 4000, nullable: true }
+        archiveLevel: { $ref: '#/components/schemas/ArchiveLevel' }
+        securityLevel: { $ref: '#/components/schemas/SecurityLevel' }
+        departmentId: { type: string, nullable: true }
+        custodianId: { type: string, nullable: true, description: 默认当前用户 }
+        custodianName: { type: string, nullable: true }
+        storageLocation: { type: string, maxLength: 200, nullable: true }
+        retentionYears: { type: integer, minimum: 1, maximum: 100, description: 默认取分类保管年限 }
+        changeNote: { type: string, maxLength: 500, nullable: true }
+    ArchiveVersion:
+      type: object
+      properties:
+        versionNo: { type: integer }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        changeNote: { type: string, nullable: true }
+        createdBy: { type: string, nullable: true }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    ArchiveBorrow:
+      type: object
+      properties:
+        id: { type: string }
+        recordId: { type: string }
+        recordTitle: { type: string, nullable: true }
+        archiveNo: { type: string, nullable: true }
+        borrowerId: { type: string }
+        borrowerName: { type: string, nullable: true }
+        departmentId: { type: string, nullable: true }
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/BorrowStatus' }
+        statusLabel: { type: string }
+        requestedAt: { type: string, format: date-time }
+        approverId: { type: string, nullable: true }
+        approverName: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        dueDate: { type: string, format: date, nullable: true }
+        returnedAt: { type: string, format: date-time, nullable: true }
+        rejectReason: { type: string, nullable: true }
+        overdue: { type: boolean }
+    BorrowPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveBorrow' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    BorrowRequest:
+      type: object
+      required: [recordId, reason]
+      properties:
+        recordId: { type: string }
+        departmentId: { type: string, nullable: true }
+        reason: { type: string, maxLength: 500 }
+        dueDate: { type: string, format: date, nullable: true, description: 审批时未指定则默认 30 天 }
+    BorrowRejectRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 500 }
+    RetentionRenewRequest:
+      type: object
+      properties:
+        additionalYears: { type: integer, minimum: 1, maximum: 50, default: 1 }
+        reason: { type: string, maxLength: 500, nullable: true }
+    RetentionReminder:
+      type: object
+      properties:
+        recordId: { type: string }
+        archiveNo: { type: string }
+        title: { type: string }
+        categoryName: { type: string, nullable: true }
+        retentionUntil: { type: string, format: date }
+        retentionState: { $ref: '#/components/schemas/RetentionState' }
+        retentionStateLabel: { type: string }
+        daysRemaining: { type: integer, format: int64, description: 负数表示已超期天数 }
+    ArchiveAccessLog:
+      type: object
+      properties:
+        id: { type: string }
+        recordId: { type: string }
+        userId: { type: string }
+        userName: { type: string, nullable: true }
+        action:
+          type: string
+          enum: [VIEW, CREATE, UPDATE, ARCHIVE, BORROW_REQUEST, BORROW_APPROVE,
+                 BORROW_REJECT, RETURN, RENEW]
+        actionLabel: { type: string }
+        detail: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+
+    # ---------------------------------------------------------------- 知识库
+
+    KnowledgeVisibility:
+      type: string
+      enum: [PUBLIC, DEPARTMENT, PRIVATE]
+    KnowledgeStatus:
+      type: string
+      enum: [DRAFT, IN_REVIEW, PUBLISHED, REJECTED]
+    KnowledgeOption:
+      type: object
+      properties:
+        code: { type: string }
+        label: { type: string }
+    KnowledgeMetaOptions:
+      type: object
+      properties:
+        visibilities:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeOption' }
+        statuses:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeOption' }
+        spaceVisibilities:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeOption' }
+    KnowledgeSpace:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        visibility: { $ref: '#/components/schemas/KnowledgeVisibility' }
+        visibilityLabel: { type: string }
+        departmentId: { type: string, nullable: true }
+        ownerId: { type: string }
+        ownerName: { type: string, nullable: true }
+        status: { type: string }
+        articleCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    KnowledgeSpaceRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 500, nullable: true }
+        visibility: { $ref: '#/components/schemas/KnowledgeVisibility' }
+        departmentId: { type: string, nullable: true, description: 部门可见时必填 }
+    KnowledgeCategory:
+      type: object
+      properties:
+        id: { type: string }
+        spaceId: { type: string }
+        name: { type: string }
+        sortOrder: { type: integer }
+    KnowledgeCategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        sortOrder: { type: integer, minimum: 0, maximum: 9999, default: 100 }
+    ArticleSummary:
+      type: object
+      properties:
+        id: { type: string }
+        spaceId: { type: string }
+        spaceName: { type: string, nullable: true }
+        categoryId: { type: string, nullable: true }
+        categoryName: { type: string, nullable: true }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        keywords: { type: string, nullable: true }
+        visibility: { $ref: '#/components/schemas/KnowledgeVisibility' }
+        visibilityLabel: { type: string }
+        authorId: { type: string }
+        authorName: { type: string, nullable: true }
+        currentVersion: { type: integer }
+        status: { $ref: '#/components/schemas/KnowledgeStatus' }
+        statusLabel: { type: string }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        viewCount: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    ArticleDetail:
+      allOf:
+        - $ref: '#/components/schemas/ArticleSummary'
+        - type: object
+          properties:
+            content: { type: string }
+            departmentId: { type: string, nullable: true }
+            reviewerId: { type: string, nullable: true }
+            reviewerName: { type: string, nullable: true }
+            reviewedAt: { type: string, format: date-time, nullable: true }
+            rejectReason: { type: string, nullable: true }
+            createdAt: { type: string, format: date-time }
+            versions:
+              type: array
+              items: { $ref: '#/components/schemas/ArticleVersion' }
+            attachments:
+              type: array
+              items: { $ref: '#/components/schemas/Attachment' }
+            comments:
+              type: array
+              items: { $ref: '#/components/schemas/KnowledgeComment' }
+    ArticlePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArticleSummary' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    ArticleRequest:
+      type: object
+      properties:
+        spaceId: { type: string, description: 新建时必填 }
+        categoryId: { type: string, nullable: true }
+        title: { type: string, maxLength: 200 }
+        summary: { type: string, maxLength: 500, nullable: true }
+        content: { type: string, maxLength: 8000 }
+        keywords: { type: string, maxLength: 200, nullable: true }
+        visibility: { $ref: '#/components/schemas/KnowledgeVisibility' }
+        departmentId: { type: string, nullable: true }
+        changeNote: { type: string, maxLength: 500, nullable: true }
+    ArticleVersion:
+      type: object
+      properties:
+        versionNo: { type: integer }
+        title: { type: string }
+        content: { type: string }
+        changeNote: { type: string, nullable: true }
+        createdBy: { type: string, nullable: true }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    KnowledgeComment:
+      type: object
+      properties:
+        id: { type: string }
+        articleId: { type: string }
+        authorId: { type: string }
+        authorName: { type: string, nullable: true }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+    KnowledgeCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, maxLength: 1000 }
+    RejectRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 500 }
