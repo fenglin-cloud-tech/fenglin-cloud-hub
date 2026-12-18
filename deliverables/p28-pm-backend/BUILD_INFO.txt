@@ -1,0 +1,19 @@
+丰麟云枢 P1 项目域三单元（P28）交付信息
+========================================
+仓库分支: crm-complete
+基线提交: aaca8dbf18e1bb351c87ff5a25d62ac98e54fb74 (P27)
+提交 SHA : 9d94f7b94ed219677af0f3167bb523392d30fb2f
+提交标题 : feat(pm): 项目域三单元后端与契约
+改动范围 : domains/pm（新增）、domains/workbench（应用目录迁移与测试计数）、
+           platform/iam（V22 权限）、platform/gateway、ecosystem/contracts、
+           scripts（start-local/smoke-test）、deploy、pom.xml
+未改动   : web/、docs/、README.md
+测试     : mvn test 全绿（根聚合 20 个模块 BUILD SUCCESS；fl-biz-pm 24 项测试）
+运行时冒烟: PM 独立进程（H2，8096）真实 HTTP 串联 23 项断言全部 PASS
+产物     : fenglin-cloud-hub-p28-pm.bundle（32MB）
+           p28-pm-backend-aaca8db.patch（440KB，可干净应用到 aaca8db）
+已知未完成:
+1. web/ 未实现 /apps/pm 三页 SPA，工作台入口已按约定写入 wb_app，需前端排期。
+2. ecosystem/contracts/events/README.md 未追加事件清单（避免触碰 README.md 约束）。
+3. 完整本地全栈 smoke-test.py 未实跑，仅验证 PM 服务真实 HTTP 链路。
+4. 并发下的单号生成使用 count+1 + 重试守卫，未做数据库序列优化。
