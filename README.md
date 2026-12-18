@@ -1221,6 +1221,87 @@ python3 scripts/smoke-test.py
 - 工单无工作中心字段，「工作中心」列显示「—」；来源 MPS 显示 MPS ID（契约未带 MPS 编号）。
 - 未做万级 BOM 展开与大批量 MRP 压测，毫秒级目标仍以单测/冒烟规模验证。
 
+### 3.16 P2 批次三：供应链与客户补全（2026-12-19）
+
+P2 批次三在批次二基线 `7624c8b` 上合入四个业务单元：SCM 后端 `ce70a40`（`p2-batch2-finance-grc` / `p42-scm-logistics-replenishment`）、CRM 后端 `595b916`（`p42-crm-service-channel`）、SCM 前端 `9002ac3`（`p2-batch2-finance-grc`）、CRM 前端 `e219a2a`（`p2-batch2-finance-grc`），集成分支 `p2-batch3-scm-crm`，交付分支与标签同名。四次合并无文本冲突，真实冲突面在「Flyway 版本号 ↔ 迁移脚本」与「契约 ↔ 前端适配层」。
+
+四个业务单元（服务 `fl-biz-scm` 8094 / `fl-biz-crm` 8095，微应用 5182 / 5183）：
+
+| 单元 | 入口 | 能力与权限 |
+| --- | --- | --- |
+| SCM-04 物流与运输 | `/apps/scm?tab=logistics`（子页签：承运商、运输计划、运单跟踪、运费对账、异常） | 承运商与线路、运输计划与配载发运、运单与轨迹节点、运费结算对账（DRAFT→RECONCILED→CONFIRMED）、运输异常与赔付；`scm:logistics:read/write/settle` |
+| SCM-05 需求计划与补货 | `/apps/scm?tab=replenishment`（子页签：需求预测、安全库存、补货建议、齐套缺料） | 需求历史与预测（SMA/指数平滑/移动平均，准确率与偏差）、安全库存与补货策略、补货/调拨建议（OPEN→ACCEPTED→EXECUTED、REJECTED）、缺料扫描；`scm:replenish:read/write/run` |
+| CRM-05 售后服务与工单 | `/apps/crm?tab=service`（子页签：服务请求、工程师、备件、服务记录、合同、计划） | 报修受理、派单、开始处理、完工、回访满意度、关闭归档与 SLA 倒计时（首响/解决）；`crm:service:read/write/dispatch` |
+| CRM-06 渠道与经销 | `/apps/crm?tab=channel`（子页签：经销商、渠道政策、渠道订单、返利结算、库存上报、渠道门户） | 经销商准入审批、等级与区域、渠道订单确认、返利规则与结算（DRAFT→SETTLED）、渠道库存上报与门户；`crm:channel:read/write/settle` |
+
+#### 3.16.1 Flyway 版本撞车与计数修正
+
+| # | 问题 | 处理 |
+| --- | --- | --- |
+| 1 | SCM 与 CRM 都新增 IAM 权限迁移 `V30__*`，同一 `fl_iam` 历史重复版本 | 保留 SCM `V30__scm_logistics_replenishment_permissions.sql`，CRM 改为 `V31__crm_service_channel_permissions.sql`，内容不变 |
+| 2 | 两侧都新增工作台应用迁移 `V25__*`，同一 `fl_workbench` 历史重复版本 | 保留 SCM `V25__scm_logistics_replenishment_apps.sql`，CRM 改为 `V26__crm_service_channel_apps.sql`，内容不变 |
+| 3 | 两侧各自把工作台应用计数从 43/45 改到 45/47，合并后应为 47 已订阅 + 2 未开通 = 49 条 | `WorkbenchAppTest`、`WorkbenchTenantIsolationTest` 断言改为 47/49（订阅后 48），`scripts/smoke-test.py` 的应用清单断言同步为 47/49 |
+| 4 | 迁移顺序验证 | H2 与 PostgreSQL（`fl_iam` V30→V31、`fl_workbench` V25→V26）均从空库全量迁移成功，`flyway_schema_history` 无重复版本 |
+
+#### 3.16.2 契约与前端适配修正（不改变后端业务逻辑）
+
+| # | 类别 | 契约（`scm.yaml`/`crm.yaml` 与后端 DTO） | 前端原实现 | 修正 |
+| --- | --- | --- | --- | --- |
+| 1 | SCM 路径 | `/api/scm/carriers`、`/transport-plans`、`/shipments`、`/freight-settlements`、`/transport-exceptions` | `/api/scm/logistics/carriers|plans|waybills|freight-statements|exceptions` | 真实模式改用契约路径，mock 演示路由保留（`real(realPath, mockPath)`） |
+| 2 | 运输计划详情 | `GET /transport-plans/{id}` 返回 `{plan, lines, shipment}` | 直接按计划对象渲染 | 新增 `toTransportPlanDetail` 聚合行与运单；发运后契约只返回运单，重新拉取计划详情 |
+| 3 | 运单状态 | `CREATED/IN_TRANSIT/DELIVERED/EXCEPTION` | `SIGNED`、`PICKED_UP`、`OUT_FOR_DELIVERY` | `DELIVERED→SIGNED`，`PICKED_UP/OUT_FOR_DELIVERY→IN_TRANSIT`，`RETURNED→CANCELLED`；推进节点映射 `POST /shipments/{id}/depart`，签收映射 `/deliver` |
+| 4 | 签收字段 | `DeliverRequest.receiver` 必填 | mock 数据自带 `consignee`，真实运单为空导致 400「签收人不能为空」 | `consignee` 回退 `receiver`，签收请求缺省收货人「收货人」，UI 一次点击即可签收 |
+| 5 | 运费对账 | `POST /freight-settlements/{id}/reconcile` → `confirm`，`DRAFT/RECONCILED/CONFIRMED/DISPUTED` | 直接 `confirm`，状态仅 `PENDING/MATCHED` | 「确认对账」先按系统计费（运费−扣款）回填申报额完成 `reconcile` 再 `confirm`；`DRAFT→PENDING`、`RECONCILED→MATCHED`，差异取 `varianceAmount` |
+| 6 | 运输异常 | `/transport-exceptions`，`OPEN→CLAIMED→CLOSED`，赔付字段 `compensationAmount` | `/logistics/exceptions`、`handle`、`approvedAmount` | 路径与动作对齐（处理→`/close`、赔付核定→`/claim`），`CLAIMED→CLAIMING`；创建时按运单号反查 `shipmentId` |
+| 7 | 需求预测 | 预测「头 + 行」（`demand-forecasts`、`demand-forecasts/{id}`）与 `demand-history` | 单接口返回按物料的 `history[]/forecast[]` | 真实模式合并预测行与需求历史：按物料/仓拼历史序列 + 预测点，准确率百分点归一为小数；`abcClass` 在客户端过滤 |
+| 8 | 安全库存 | `safety-stock-policies` + `replenishment-policies` + `stocks` 三个资源 | 单接口返回库存水位与补货参数 | 真实模式并行取三者，按物料+仓合并可用量、在手量、近 3 期日均需求，策略/最大库存取自补货策略；更新策略时写回安全库存，最大库存同步写回补货策略 |
+| 9 | 补货建议 | 状态 `OPEN/ACCEPTED/EXECUTED/REJECTED`，动作 `accept/reject/execute`，无「手工新增建议」 | `PENDING/APPROVED/EXECUTED/DISMISSED`、`approve/dismiss`、`POST suggestions` | 状态与动作映射；新增建议映射 `POST /replenishment/run`（按当前周期计算）；`OPEN→PENDING`、`ACCEPTED→APPROVED`、`REJECTED→DISMISSED` |
+| 10 | 齐套缺料 | 只有 `shortage-alerts` 预警行 | 齐套卡片 + 缺料明细两段数据 | 真实模式按 `sourceRef` 聚合预警行为齐套卡片（齐套率=1−缺料/需求），明细直接展示预警行；契约无齐套计算资源（见 3.16.4） |
+| 11 | 补货权限点 | 契约/迁移只有 `scm:replenish:read/write/run` | UI 审批要求 `scm:replenish:approve`，按钮禁用 | 审批与忽略统一使用 `scm:replenish:write`，权限文案与用例同步 |
+| 12 | CRM 服务路径 | `/api/crm/service-requests`、`/service-engineers`、`/service-contracts`、`/maintenance-plans` | `/api/crm/service/requests|engineers|contracts|plans` | 真实模式改用契约路径 |
+| 13 | 服务动作与枚举 | `dispatch/start/complete/escalate/close/parts/follow-ups`；状态 `NEW/ASSIGNED/IN_PROGRESS/COMPLETED/FOLLOW_UP/CLOSED`，优先级 `URGENT/HIGH/NORMAL/LOW`，类型 `REPAIR/INSTALL/MAINTENANCE/CONSULT/OTHER` | `resolve`；`PENDING/ASSIGNED/IN_PROGRESS/RESOLVED/CLOSED`，`P1~P4`，`INCIDENT/COMPLAINT/...` | 完工映射 `/complete` 与 `completionSummary`；状态、优先级、类型双向映射（`COMPLETED→RESOLVED`、`P2→HIGH`、`INCIDENT→REPAIR` 等） |
+| 14 | SLA 与回访字段 | `reportedAt/responseDueAt/resolveDueAt/assignedAt/completedAt/closedAt`、回访 `satisfactionScore/contactedName/followedAt` | 读驼峰别名、`satisfaction/score` | 适配层补齐 `assignedAt→respondedAt`、`completedAt→resolvedAt`、`satisfactionScore→satisfaction`；SLA 由前端按到期时间计算，契约字段已对齐 |
+| 15 | 服务备件/记录 | 契约无备件目录与全量领用/记录资源 | `/service/parts`、`/service/part-usages`、`/service/records` | 备件优先取 SCM `/api/scm/stocks`（无权限时退化为已领用备件去重），领用明细与记录由服务请求聚合 |
+| 16 | 工单关闭权限 | 契约只有 `crm:service:write` | UI 关闭要求 `crm:service:close`，按钮不可见 | 关闭与归档统一使用 `crm:service:write` |
+| 17 | 经销商等级与准入 | 等级 `S/A/B/C`，状态 `PENDING/ACTIVE/SUSPENDED/REJECTED`，`approve/reject` | `STRATEGIC/GOLD/SILVER/BRONZE`，仅 `approve` | `S/A/B/C ↔ STRATEGIC/GOLD/SILVER/BRONZE` 双向映射；拒绝映射 `/reject`（`reason`）；准入权限统一 `crm:channel:write` |
+| 18 | 返利与结算 | `rebate-settlements`（结算单级 `/{id}/settle`），基数 `ORDER_AMOUNT/SALES_AMOUNT`，状态 `DRAFT/SETTLED/CANCELLED` | 批量 `/rebates/settle`，基数 `SALES/PAYMENT/GROWTH` | 批量勾选逐单调用 `/{id}/settle`；基数映射 `SALES→ORDER_AMOUNT`，`DRAFT→PENDING`；返利字段 `orderAmount→salesAmount`、`rebateAmount`、`settledAt` 对齐 |
+| 19 | 渠道库存与门户 | `inventory-reports` 按产品行返回；门户按单个经销商 `/dealers/{id}/portal` | 报表级库存、全局门户 | 真实模式按「经销商+上报日期」聚合成报表（含 SKU 数/总量），门户取首个合作中经销商并汇总订单额与待结返利 |
+
+#### 3.16.3 集成验证结果（本机真实运行，2026-12-19）
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | `BUILD SUCCESS`，22 个模块 504 个用例通过，0 失败 / 0 错误 / 0 跳过（SCM 28、CRM 61、工作台 36） |
+| 前端依赖与构建 | `npm install`、`npm run build` | 依赖安装通过，14 个前端产物全部构建成功（`scm-app` 976.82 kB / gzip 210.88 kB，`crm-app` 1,138.58 kB / gzip 244.16 kB） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个测试文件 / 46 个用例通过（应用清单 47 已订阅 + 2 未开通） |
+| 供应链测试 | `npm test -w @fl/scm-app` | 10 个测试文件 / 56 个用例通过 |
+| 客户域测试 | `npm test -w @fl/crm-app` | 14 个测试文件 / 79 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 358 项断言全部通过 |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上（空库） | 358 项断言全部通过；`fl_iam` V30/V31、`fl_workbench` V25/V26、`fl_scm` V4/V5/V101、`fl_crm` V6/V7/V102 全部 success |
+
+端口说明：本机 8087 / 8088 被预览代理占用，按 README 用 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖启动（网关 `FL_HCM_URI` / `FL_FIN_URI` 由脚本同步，冒烟用 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 覆盖）；SCM 8094、CRM 8095 与微应用 5182 / 5183 使用默认端口。
+
+#### 3.16.4 真实模式浏览器联调（PostgreSQL profile）
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 运输计划→运单→签收→运费对账 | `/apps/scm?tab=logistics` 发运 `TP-202612-0001` → 运单 `SHP-202612-0003` 推进节点并发车 → 签收 → `FS-202612-0001` 确认对账 | 计划 `PLANNED→DISPATCHED` 并生成运单；运单 `CREATED→IN_TRANSIT→DELIVERED`，轨迹 `PICKUP/DEPART/DELIVERED` 落 `scm_shipment_track`；结算单 `DRAFT→RECONCILED→CONFIRMED`，差异 0.00、`confirmed_at` 落库 |
+| 预测→安全库存→补货建议→调拨 | `/apps/scm?tab=replenishment` 需求预测、安全库存、建议审批 | 4 条预测行（准确率 91.7%~99.4%）、3 条安全库存策略（可用量来自 `scm_stock`）；`SG-202612-0002`（TRANSFER，100 张，苏州工厂仓→上海中心仓）`OPEN→ACCEPTED→EXECUTED` 并落库 |
+| 报修→派单→完工→回访→关闭 | `/apps/crm?tab=service` 新建 `SR-2026-0008`（客户/工业交换机/P2/设备无法启动）→ 派单张建国 → 开始处理 → 登记解决 → 回访满意度 5 → 关闭 | 工单 `NEW→ASSIGNED→IN_PROGRESS→COMPLETED→(FOLLOW_UP)→CLOSED`，`crm_service_request` 记录工程师、`completed_at`、`closed_at`、`satisfaction_score=5`，`crm_service_follow_up` 1 条（PHONE/RESOLVED/5） |
+| 经销商准入→渠道订单→返利结算 | `/apps/crm?tab=channel` 准入审批 `DL-2026-0003` → 确认 `CO-2026-0001` → 结算 `RS-2026-0002` | 经销商 `PENDING→ACTIVE`；订单 `SUBMITTED→CONFIRMED`；返利 `DRAFT→SETTLED`（3,600.00，`settled_at` 落库） |
+
+以上请求全部命中真实 `/api/scm/**`、`/api/crm/**`（网关 8080，页面「真实接口」），并逐条与 `fl_scm`/`fl_crm` 落库结果核对；同租户 `tnt_demo` 的 RLS（`app.tenant_id`）在 PostgreSQL 下生效。
+
+#### 3.16.5 已知缺口（未在本批次扩展契约）
+
+- 契约无补货建议「手工新增」与齐套计算资源：新增建议走 `POST /replenishment/run`，齐套卡片由 `shortage-alerts` 按来源单号聚合，齐套率按缺料比例推算。
+- 预测按「预测单行 + 需求历史」拼装物料序列，无法还原 mock 中的多期实际/预测曲线；准确率以 `accuracyRate` 百分点归一。
+- 运费「差异申诉」映射到 `reconcile`（记录申报差异），契约无独立 `DISPUTED` 动作；签收人缺省为「收货人」，正式版需在运单上维护收货人。
+- 创建运输计划需 `laneId` 与起运/目的仓库 ID：适配层按线路编码与仓库名解析，名称无法匹配时回退首个仓库。
+- CRM 备件目录引用 SCM 实时库存（`/api/scm/stocks`），跨域无权限时退化为已领用备件；无独立备件主数据与入库价格。
+- 渠道库存「确认上报」契约无对应动作，真实模式下为本地确认占位；渠道门户按首个合作中经销商展示，未做多经销商切换。
+- 未做万级运单/工单压测，毫秒级目标仍以单测与冒烟规模验证。
+
 ## 4. 目录结构
 
 

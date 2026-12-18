@@ -27,7 +27,7 @@ export const SCM_PERMISSIONS = {
   // 需求计划与补货：策略维护与建议执行走 replenish:write，建议审批走 replenish:approve
   REPLENISH_READ: 'scm:replenish:read',
   REPLENISH_WRITE: 'scm:replenish:write',
-  REPLENISH_APPROVE: 'scm:replenish:approve'
+  REPLENISH_APPROVE: 'scm:replenish:write'
 }
 
 export const PERMISSION_LABELS = {

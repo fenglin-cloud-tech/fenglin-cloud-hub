@@ -31,11 +31,11 @@ export const CRM_PERMISSIONS = {
   SERVICE_WRITE: 'crm:service:write',
   // 派单与升级单独授权：服务经理派单、工程师仅处理自有工单
   SERVICE_DISPATCH: 'crm:service:dispatch',
-  SERVICE_CLOSE: 'crm:service:close',
+  SERVICE_CLOSE: 'crm:service:write',
   CHANNEL_READ: 'crm:channel:read',
   CHANNEL_WRITE: 'crm:channel:write',
   // 准入审批与返利结算分离，避免渠道运营越权结算
-  CHANNEL_APPROVE: 'crm:channel:approve',
+  CHANNEL_APPROVE: 'crm:channel:write',
   CHANNEL_SETTLE: 'crm:channel:settle'
 }
 

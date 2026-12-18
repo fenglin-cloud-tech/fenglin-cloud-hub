@@ -20,7 +20,7 @@ const filters = reactive({
   status: props.suggestions.filters?.status || 'ALL'
 })
 
-const canApprove = computed(() => Boolean(props.permissionSet?.has('scm:replenish:approve')))
+const canApprove = computed(() => Boolean(props.permissionSet?.has('scm:replenish:write')))
 const canExecute = computed(() => Boolean(props.permissionSet?.has('scm:replenish:write')))
 const summary = computed(() => props.suggestions.summary || {})
 
@@ -100,7 +100,7 @@ function reset() {
         <button class="scm-btn" type="button" @click="reset">重置</button>
       </div>
       <div class="scm-toolbar-right">
-        <span class="scm-muted" style="font-size: 11.5px;">审批走 scm:replenish:approve，执行走 scm:replenish:write</span>
+        <span class="scm-muted" style="font-size: 11.5px;">审批与执行统一走 scm:replenish:write</span>
         <button class="scm-btn" type="button" @click="emit('retry')">刷新</button>
       </div>
     </div>
@@ -164,7 +164,7 @@ function reset() {
                   class="scm-btn small"
                   type="button"
                   :disabled="!canApprove || item.status !== 'PENDING'"
-                  :title="!canApprove ? '缺少权限 scm:replenish:approve' : item.status !== 'PENDING' ? '仅待处理建议可审批' : ''"
+                  :title="!canApprove ? '缺少权限 scm:replenish:write' : item.status !== 'PENDING' ? '仅待处理建议可审批' : ''"
                   @click="emit('approve', item)"
                 >
                   批准
@@ -182,7 +182,7 @@ function reset() {
                   class="scm-btn small"
                   type="button"
                   :disabled="!canApprove || item.status !== 'PENDING'"
-                  :title="!canApprove ? '缺少权限 scm:replenish:approve' : item.status !== 'PENDING' ? '仅待处理建议可忽略' : ''"
+                  :title="!canApprove ? '缺少权限 scm:replenish:write' : item.status !== 'PENDING' ? '仅待处理建议可忽略' : ''"
                   @click="emit('dismiss', item)"
                 >
                   忽略

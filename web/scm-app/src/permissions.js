@@ -306,7 +306,7 @@ export function replenishmentActionStates({ permissionSet } = {}) {
     approveSuggestion: actionState({
       can: has,
       permission: SCM_PERMISSIONS.REPLENISH_APPROVE,
-      missingReason: '缺少补货建议审批权限 scm:replenish:approve'
+      missingReason: '缺少补货建议处置权限 scm:replenish:write'
     }),
     executeSuggestion: actionState({
       can: has,
@@ -316,7 +316,7 @@ export function replenishmentActionStates({ permissionSet } = {}) {
     dismissSuggestion: actionState({
       can: has,
       permission: SCM_PERMISSIONS.REPLENISH_APPROVE,
-      missingReason: '缺少补货建议审批权限 scm:replenish:approve'
+      missingReason: '缺少补货建议处置权限 scm:replenish:write'
     }),
     createSuggestion: actionState({
       can: has,

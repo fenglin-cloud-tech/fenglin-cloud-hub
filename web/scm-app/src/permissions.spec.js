@@ -123,19 +123,18 @@ describe('供应链权限视图', () => {
     }).claim.visible).toBe(false)
   })
 
-  it('补货审批与执行权限分离', () => {
+  it('补货策略与建议处置统一使用 scm:replenish:write', () => {
     const planner = replenishmentActionStates({
       permissionSet: createPermissionSet([SCM_PERMISSIONS.REPLENISH_WRITE])
     })
     expect(planner.adjustPolicy.allowed).toBe(true)
     expect(planner.executeSuggestion.allowed).toBe(true)
-    expect(planner.approveSuggestion.visible).toBe(false)
-    expect(planner.approveSuggestion.reason).toContain('scm:replenish:approve')
+    expect(planner.approveSuggestion.allowed).toBe(true)
 
-    const approver = replenishmentActionStates({
-      permissionSet: createPermissionSet([SCM_PERMISSIONS.REPLENISH_APPROVE])
+    const viewer = replenishmentActionStates({
+      permissionSet: createPermissionSet([])
     })
-    expect(approver.approveSuggestion.allowed).toBe(true)
-    expect(approver.executeSuggestion.visible).toBe(false)
+    expect(viewer.approveSuggestion.visible).toBe(false)
+    expect(viewer.approveSuggestion.reason).toContain('scm:replenish:write')
   })
 })

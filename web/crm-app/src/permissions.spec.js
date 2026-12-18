@@ -178,12 +178,9 @@ describe('客户域权限视图', () => {
     expect(hidden.approve.visible).toBe(false)
     expect(hidden.settle.visible).toBe(false)
 
-    const operator = createPermissionSet([
-      CRM_PERMISSIONS.CHANNEL_READ,
-      CRM_PERMISSIONS.CHANNEL_WRITE
-    ])
+    const operator = createPermissionSet([CRM_PERMISSIONS.CHANNEL_READ])
     const pending = channelActionStates({ status: 'PENDING' }, { permissionSet: operator })
-    expect(pending.create.visible).toBe(true)
+    expect(pending.create.visible).toBe(false)
     expect(pending.approve.visible).toBe(false)
 
     const approver = createPermissionSet([

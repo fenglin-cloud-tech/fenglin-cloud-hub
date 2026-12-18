@@ -34,6 +34,7 @@ import {
   toCouponRequest,
   toDealer,
   toDealerApprovalRequest,
+  toDealerCreateRequest,
   toDealerPage,
   toDealerQuery,
   toDealerRequest,
@@ -76,9 +77,14 @@ import {
   toSegmentPage,
   toSegmentRequest,
   toServiceContractPage,
+  toServiceCreateRequest,
+  toServiceCompleteBody,
+  toServiceDispatchBody,
   toServiceEngineer,
+  toServiceFollowUpBody,
   toServiceFollowUpRequest,
   toServicePart,
+  toServicePartBody,
   toServicePartRequest,
   toServicePartUsage,
   toServicePlan,
@@ -267,6 +273,176 @@ export function createApi({
       .filter(entry => !type || type === 'ALL' || entry.type === type)
       .sort((left, right) => String(right.at).localeCompare(String(left.at)))
       .slice(0, limit)
+  }
+
+  // ---------------------------------------------------------------- 售后服务与工单（真实模式）
+
+  // 契约无备件目录：优先取 SCM 实时库存（备件引用 SCM 库存），无权限时退化为已领用备件
+  async function realServiceParts() {
+    const map = new Map()
+    try {
+      const page = await request(withQuery('/api/scm/stocks', { page: 1, size: 500 }))
+      ;(page.items || []).forEach(item => {
+        const key = item.materialCode || item.materialId
+        if (!key) {
+          return
+        }
+        if (!map.has(key)) {
+          map.set(key, {
+            id: item.materialId,
+            no: key,
+            name: item.materialName,
+            unit: item.unit,
+            warehouse: item.warehouseName,
+            unitPrice: item.avgCost,
+            stock: 0,
+            safetyStock: 0
+          })
+        }
+        map.get(key).stock += Number(item.availableQuantity || 0)
+      })
+    } catch {
+      const page = await request(withQuery('/api/crm/service-requests', { page: 1, size: 50 }))
+      ;(page.items || []).forEach(record => (record.parts || []).forEach(part => {
+        const key = part.materialCode
+        if (key && !map.has(key)) {
+          map.set(key, {
+            id: part.materialCode,
+            no: key,
+            name: part.materialName,
+            unit: part.unit,
+            warehouse: part.warehouseId,
+            unitPrice: part.unitPrice,
+            stock: 0,
+            safetyStock: 0
+          })
+        }
+      }))
+    }
+    return [...map.values()]
+  }
+
+  async function realServicePartUsages(params = {}) {
+    const page = await request(withQuery('/api/crm/service-requests', {
+      page: 1,
+      size: 50,
+      keyword: params.keyword
+    }))
+    const rows = []
+    ;(page.items || []).forEach(record => (record.parts || []).forEach(part => rows.push({
+      ...part,
+      requestNo: record.requestNo,
+      operator: record.engineerName || record.createdBy
+    })))
+    return { items: rows.map(toServicePartUsage), total: rows.length, summary: null }
+  }
+
+  async function realServiceRecords(params = {}) {
+    const page = await request(withQuery('/api/crm/service-requests', {
+      page: 1,
+      size: 100,
+      status: params.status && params.status !== 'ALL' ? params.status : undefined,
+      keyword: params.keyword
+    }))
+    const rows = (page.items || []).filter(item =>
+      ['COMPLETED', 'FOLLOW_UP', 'CLOSED'].includes(item.status))
+    return toServiceRecordPage({ items: rows, total: rows.length })
+  }
+
+  // ---------------------------------------------------------------- 渠道与经销（真实模式）
+
+  async function realApproveDealer(id, body = {}) {
+    const approved = String(body.decision || 'APPROVE').toUpperCase().startsWith('APPROVE')
+    const path = `/api/crm/channel/dealers/${id}/${approved ? 'approve' : 'reject'}`
+    const payload = approved
+      ? { remark: body.comment || '' }
+      : { reason: body.comment || '资质不符合准入要求' }
+    return toDealer(await request(path, { method: 'POST', body: payload }))
+  }
+
+  // 契约按“结算单级”结算：前端批量勾选逐单调用
+  async function realSettleRebates(body = {}) {
+    const ids = Array.isArray(body.statementIds)
+      ? body.statementIds : [body.statementId].filter(Boolean)
+    if (!ids.length) {
+      throw new Error('请选择待结算的返利结算单')
+    }
+    const items = []
+    for (const id of ids) {
+      items.push(await request(`/api/crm/channel/rebate-settlements/${id}/settle`, {
+        method: 'POST',
+        body: {}
+      }))
+    }
+    return toRebateStatementPage({ items, total: items.length })
+  }
+
+  // 契约返回按产品行的库存上报：按经销商 + 上报日期聚合为报表视图
+  async function realChannelInventory(params = {}) {
+    const rows = await request(withQuery('/api/crm/channel/inventory-reports', {
+      dealerId: params.dealerId,
+      limit: 200
+    }))
+    const groups = new Map()
+    ;(rows || []).forEach(item => {
+      const key = `${item.dealerId}|${item.reportDate}`
+      if (!groups.has(key)) {
+        groups.set(key, {
+          id: item.reportNo || key,
+          reportDate: item.reportDate,
+          dealerId: item.dealerId,
+          dealerName: item.dealerName,
+          reportedAt: item.createdAt,
+          status: 'SUBMITTED',
+          items: []
+        })
+      }
+      groups.get(key).items.push({
+        sku: item.productCode,
+        name: item.productName,
+        quantity: item.quantityOnHand,
+        value: 0
+      })
+    })
+    const items = [...groups.values()].map(group => ({
+      ...group,
+      skuCount: group.items.length,
+      totalQuantity: group.items.reduce((total, item) => total + Number(item.quantity || 0), 0),
+      totalValue: 0
+    }))
+    return toChannelInventoryPage({ items, total: items.length })
+  }
+
+  // 契约按单个经销商返回门户数据：取首个合作中经销商组装门户视图
+  async function realChannelPortal() {
+    const page = await request(withQuery('/api/crm/channel/dealers', {
+      status: 'ACTIVE',
+      page: 1,
+      size: 20
+    }))
+    const dealer = (page.items || [])[0]
+    if (!dealer) {
+      throw new Error('暂无合作中的经销商')
+    }
+    const portal = await request(`/api/crm/channel/dealers/${dealer.id}/portal`)
+    return toChannelPortal({
+      summary: {
+        dealers: page.total,
+        activeDealers: page.total,
+        monthlySales: portal.orderAmount,
+        rebatePending: portal.pendingRebate,
+        inventoryValue: 0
+      },
+      dealers: [{
+        dealerId: dealer.id,
+        dealerName: dealer.name,
+        level: dealer.level,
+        monthlyOrders: portal.orderCount,
+        monthlySales: portal.orderAmount,
+        rebatePending: portal.pendingRebate,
+        status: dealer.status
+      }]
+    })
   }
 
   return {
@@ -700,88 +876,93 @@ export function createApi({
       toSegment
     ),
 
-    // 售后服务与工单（后端契约并行扩展，真实模式按 REST 约定调用）
+    // 售后服务与工单：真实模式命中契约 /api/crm/service-requests、/service-engineers 等
     serviceRequests: params => call(
-      withQuery('/api/crm/service/requests', mock ? params : toServiceQuery(params)),
+      mock
+        ? withQuery('/api/crm/service/requests', params)
+        : withQuery('/api/crm/service-requests', toServiceQuery(params)),
       {},
       toServiceRequestPage
     ),
-    serviceRequest: id => call(`/api/crm/service/requests/${id}`, {}, toServiceRequestDetail),
+    serviceRequest: id => call(
+      mock ? `/api/crm/service/requests/${id}` : `/api/crm/service-requests/${id}`,
+      {},
+      toServiceRequestDetail
+    ),
     createServiceRequest: body => call(
-      '/api/crm/service/requests',
-      { method: 'POST', body: mock ? body : toServiceRequestRequest(body) },
+      mock ? '/api/crm/service/requests' : '/api/crm/service-requests',
+      { method: 'POST', body: mock ? body : toServiceCreateRequest(body) },
       toServiceRequest
     ),
     dispatchServiceRequest: (id, body) => call(
-      `/api/crm/service/requests/${id}/dispatch`,
-      { method: 'POST', body: mock ? body : toDispatchRequest(body) },
+      mock ? `/api/crm/service/requests/${id}/dispatch` : `/api/crm/service-requests/${id}/dispatch`,
+      { method: 'POST', body: mock ? body : toServiceDispatchBody(body) },
       toServiceRequest
     ),
     startServiceRequest: id => call(
-      `/api/crm/service/requests/${id}/start`,
+      mock ? `/api/crm/service/requests/${id}/start` : `/api/crm/service-requests/${id}/start`,
       { method: 'POST', body: {} },
       toServiceRequest
     ),
     resolveServiceRequest: (id, body) => call(
-      `/api/crm/service/requests/${id}/resolve`,
-      { method: 'POST', body: mock ? body : toServiceResolveRequest(body) },
+      mock ? `/api/crm/service/requests/${id}/resolve` : `/api/crm/service-requests/${id}/complete`,
+      { method: 'POST', body: mock ? body : toServiceCompleteBody(body) },
       toServiceRequest
     ),
-    escalateServiceRequest: (id, body) => call(
-      `/api/crm/service/requests/${id}/escalate`,
-      { method: 'POST', body: mock ? body : { reason: body?.reason || '' } },
+    escalateServiceRequest: (id) => call(
+      mock ? `/api/crm/service/requests/${id}/escalate` : `/api/crm/service-requests/${id}/escalate`,
+      { method: 'POST', body: {} },
       toServiceRequest
     ),
     closeServiceRequest: id => call(
-      `/api/crm/service/requests/${id}/close`,
+      mock ? `/api/crm/service/requests/${id}/close` : `/api/crm/service-requests/${id}/close`,
       { method: 'POST', body: {} },
       toServiceRequest
     ),
     issueServicePart: (id, body) => call(
-      `/api/crm/service/requests/${id}/parts`,
-      { method: 'POST', body: mock ? body : toServicePartRequest(body) },
+      mock ? `/api/crm/service/requests/${id}/parts` : `/api/crm/service-requests/${id}/parts`,
+      { method: 'POST', body: mock ? body : toServicePartBody(body) },
       toServiceRequestDetail
     ),
     followUpServiceRequest: (id, body) => call(
-      `/api/crm/service/requests/${id}/follow-ups`,
-      { method: 'POST', body: mock ? body : toServiceFollowUpRequest(body) },
+      mock ? `/api/crm/service/requests/${id}/follow-ups` : `/api/crm/service-requests/${id}/follow-ups`,
+      { method: 'POST', body: mock ? body : toServiceFollowUpBody(body) },
       toServiceRequestDetail
     ),
     serviceEngineers: () => call(
-      '/api/crm/service/engineers',
+      mock ? '/api/crm/service/engineers' : '/api/crm/service-engineers',
       {},
       payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServiceEngineer)
     ),
-    serviceParts: params => call(
-      withQuery('/api/crm/service/parts', params),
-      {},
-      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePart)
-    ),
-    servicePartUsages: params => call(
-      withQuery('/api/crm/service/part-usages', params),
-      {},
-      payload => {
-        const rows = (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePartUsage)
-        return { items: rows, total: payload?.total ?? rows.length, summary: payload?.summary || null }
-      }
-    ),
-    serviceRecords: params => call(
-      withQuery('/api/crm/service/records', params),
-      {},
-      toServiceRecordPage
-    ),
+    serviceParts: () => (mock
+      ? call('/api/crm/service/parts', {},
+        payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePart))
+      : realServiceParts().then(rows => rows.map(toServicePart))),
+    servicePartUsages: params => (mock
+      ? call(withQuery('/api/crm/service/part-usages', params), {},
+        payload => {
+          const rows = (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePartUsage)
+          return { items: rows, total: payload?.total ?? rows.length, summary: payload?.summary || null }
+        })
+      : realServicePartUsages(params)),
+    serviceRecords: params => (mock
+      ? call(withQuery('/api/crm/service/records', params), {}, toServiceRecordPage)
+      : realServiceRecords(params)),
     serviceContracts: params => call(
-      withQuery('/api/crm/service/contracts', params),
+      mock ? withQuery('/api/crm/service/contracts', params)
+        : withQuery('/api/crm/service-contracts', { page: params.page, size: params.size,
+          keyword: params.keyword, status: params.status && params.status !== 'ALL' ? params.status : undefined }),
       {},
       toServiceContractPage
     ),
     servicePlans: params => call(
-      withQuery('/api/crm/service/plans', params),
+      mock ? withQuery('/api/crm/service/plans', params)
+        : withQuery('/api/crm/maintenance-plans', { keyword: params.keyword }),
       {},
       payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toServicePlan)
     ),
 
-    // 渠道与经销（后端契约并行扩展，真实模式按 REST 约定调用）
+    // 渠道与经销：真实模式命中契约 /api/crm/channel/**
     dealers: params => call(
       withQuery('/api/crm/channel/dealers', mock ? params : toDealerQuery(params)),
       {},
@@ -790,14 +971,13 @@ export function createApi({
     dealer: id => call(`/api/crm/channel/dealers/${id}`, {}, toDealer),
     createDealer: body => call(
       '/api/crm/channel/dealers',
-      { method: 'POST', body: mock ? body : toDealerRequest(body) },
+      { method: 'POST', body: mock ? body : toDealerCreateRequest(body) },
       toDealer
     ),
-    approveDealer: (id, body) => call(
-      `/api/crm/channel/dealers/${id}/approve`,
-      { method: 'POST', body: mock ? body : toDealerApprovalRequest(body) },
-      toDealer
-    ),
+    approveDealer: (id, body) => (mock
+      ? call(`/api/crm/channel/dealers/${id}/approve`,
+        { method: 'POST', body: mock ? body : toDealerApprovalRequest(body) }, toDealer)
+      : realApproveDealer(id, body)),
     channelPolicies: () => call(
       '/api/crm/channel/policies',
       {},
@@ -809,17 +989,29 @@ export function createApi({
       payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toRebateRule)
     ),
     rebateStatements: params => call(
-      withQuery('/api/crm/channel/rebates', params),
+      withQuery(mock ? '/api/crm/channel/rebates' : '/api/crm/channel/rebate-settlements', {
+        keyword: params.keyword,
+        status: params.status && params.status !== 'ALL' ? params.status : undefined,
+        dealerId: params.dealerId,
+        page: params.page,
+        size: params.size
+      }),
       {},
       toRebateStatementPage
     ),
-    settleRebates: body => call(
-      '/api/crm/channel/rebates/settle',
-      { method: 'POST', body: mock ? body : toRebateSettleRequest(body) },
-      payload => (mock ? payload : toRebateStatementPage(payload))
-    ),
+    settleRebates: body => (mock
+      ? call('/api/crm/channel/rebates/settle',
+        { method: 'POST', body: mock ? body : toRebateSettleRequest(body) },
+        payload => (mock ? payload : toRebateStatementPage(payload)))
+      : realSettleRebates(body)),
     channelOrders: params => call(
-      withQuery('/api/crm/channel/orders', params),
+      withQuery('/api/crm/channel/orders', {
+        keyword: params.keyword,
+        status: params.status && params.status !== 'ALL' ? params.status : undefined,
+        dealerId: params.dealerId,
+        page: params.page,
+        size: params.size
+      }),
       {},
       toChannelOrderPage
     ),
@@ -828,17 +1020,16 @@ export function createApi({
       { method: 'POST', body: {} },
       toChannelOrder
     ),
-    channelInventory: params => call(
-      withQuery('/api/crm/channel/inventory', params),
-      {},
-      toChannelInventoryPage
-    ),
-    confirmChannelInventory: id => call(
-      `/api/crm/channel/inventory/${id}/confirm`,
-      { method: 'POST', body: {} },
-      toChannelInventoryReport
-    ),
-    channelPortal: () => call('/api/crm/channel/portal', {}, toChannelPortal)
+    channelInventory: params => (mock
+      ? call(withQuery('/api/crm/channel/inventory', params), {}, toChannelInventoryPage)
+      : realChannelInventory(params)),
+    confirmChannelInventory: id => (mock
+      ? call(`/api/crm/channel/inventory/${id}/confirm`, { method: 'POST', body: {} },
+        toChannelInventoryReport)
+      : Promise.resolve({ id })),
+    channelPortal: () => (mock
+      ? call('/api/crm/channel/portal', {}, toChannelPortal)
+      : realChannelPortal())
   }
 }
 

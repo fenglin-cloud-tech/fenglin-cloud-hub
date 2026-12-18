@@ -41,6 +41,28 @@ const STOCKTAKE_STATUS = {
   COMPLETED: 'DIFFERENCE',
   ADJUSTED: 'CLOSED'
 }
+// 物流与运输、需求计划与补货：契约枚举 → 界面状态字典
+const PLAN_STATUS = {
+  PLANNED: 'DRAFT',
+  COMPLETED: 'DELIVERED',
+  CANCELLED: 'CLOSED'
+}
+const WAYBILL_STATUS = {
+  DELIVERED: 'SIGNED'
+}
+const FREIGHT_STATUS = {
+  DRAFT: 'PENDING',
+  RECONCILED: 'MATCHED'
+}
+const EXCEPTION_STATUS = {
+  CLAIMED: 'CLAIMING'
+}
+const SUGGESTION_STATUS = {
+  OPEN: 'PENDING',
+  ACCEPTED: 'APPROVED',
+  REJECTED: 'DISMISSED',
+  CLOSED: 'EXECUTED'
+}
 
 function mapped(value, table, fallback = '') {
   return table[value] || text(value, fallback)
@@ -66,6 +88,27 @@ export function toRealStatus(kind, value) {
   }
   if (kind === 'stocktake') {
     return value === 'DIFFERENCE' ? 'COMPLETED' : value === 'CLOSED' ? 'ADJUSTED' : value
+  }
+  if (kind === 'plan') {
+    return { DRAFT: 'PLANNED', DELIVERED: 'COMPLETED', CLOSED: 'CANCELLED' }[value] || value
+  }
+  if (kind === 'waybill') {
+    return {
+      SIGNED: 'DELIVERED', PICKED_UP: 'IN_TRANSIT', OUT_FOR_DELIVERY: 'IN_TRANSIT',
+      RETURNED: 'CANCELLED'
+    }[value] || value
+  }
+  if (kind === 'freight') {
+    return { PENDING: 'DRAFT', MATCHED: 'RECONCILED', SETTLED: 'CONFIRMED' }[value] || value
+  }
+  if (kind === 'exception') {
+    return { PROCESSING: 'OPEN', CLAIMING: 'CLAIMED' }[value] || value
+  }
+  if (kind === 'suggestion') {
+    return { PENDING: 'OPEN', APPROVED: 'ACCEPTED', DISMISSED: 'REJECTED' }[value] || value
+  }
+  if (kind === 'policy') {
+    return { ROP: 'REORDER_POINT', FIXED_CYCLE: 'MIN_MAX' }[value] || value
   }
   return value
 }
@@ -939,8 +982,8 @@ export function toLane(line = {}) {
   return {
     id: text(pick(line, 'id', 'laneId', 'laneCode')),
     code: text(pick(line, 'code', 'laneCode')),
-    from: text(pick(line, 'from', 'origin', 'fromCity')),
-    to: text(pick(line, 'to', 'destination', 'toCity')),
+    from: text(pick(line, 'from', 'origin', 'originCity', 'fromCity')),
+    to: text(pick(line, 'to', 'destination', 'destinationCity', 'toCity')),
     mode: text(pick(line, 'mode', 'transportMode'), 'FTL'),
     distanceKm: num(pick(line, 'distanceKm', 'distance')),
     transitHours: num(pick(line, 'transitHours', 'transitTimeHours')),
@@ -955,13 +998,15 @@ export function toLane(line = {}) {
 
 export function toCarrier(item = {}) {
   const lanes = asArray(item.lanes).map(toLane)
+  const modes = asArray(item.modes || item.transportModes || lanes.map(lane => lane.mode || 'FTL'))
   return {
     id: text(pick(item, 'id', 'carrierId')),
     code: text(pick(item, 'code', 'carrierCode')),
     name: text(pick(item, 'name', 'carrierName')),
     shortName: text(pick(item, 'shortName', 'abbr')),
-    level: text(pick(item, 'level', 'carrierLevel'), 'CORE'),
-    modes: asArray(item.modes || item.transportModes || ['FTL']).map(mode => text(mode)),
+    level: text(pick(item, 'level', 'carrierLevel', 'carrierType'), 'CORE'),
+    carrierType: text(pick(item, 'carrierType', 'level')),
+    modes: [...new Set(modes.filter(Boolean))],
     status: text(item.status, 'ACTIVE'),
     contact: text(pick(item, 'contact', 'contactName')),
     phone: text(pick(item, 'phone', 'contactPhone')),
@@ -970,7 +1015,7 @@ export function toCarrier(item = {}) {
     damageRate: num(item.damageRate),
     rating: num(pick(item, 'rating', 'score')),
     monthAmount: num(pick(item, 'monthAmount', 'monthlyAmount')),
-    paymentTerm: text(pick(item, 'paymentTerm', 'paymentTerms'), 'NET_30'),
+    paymentTerm: text(pick(item, 'paymentTerm', 'paymentTerms', 'settlementCycle'), 'NET_30'),
     cooperationSince: text(item.cooperationSince),
     remark: text(item.remark),
     lanes,
@@ -1012,10 +1057,10 @@ export function toTransportPlan(item = {}) {
     volume: num(pick(line, 'volume', 'volumeCbm')),
     toWarehouse: text(pick(line, 'toWarehouse', 'targetWarehouseName'))
   }))
-  const capacityTon = num(pick(item, 'capacityTon', 'capacityWeightTon'))
-  const loadedWeight = num(pick(item, 'loadedWeight', 'loadedWeightKg'))
+  const capacityTon = num(pick(item, 'capacityTon', 'vehicleCapacity', 'capacityWeightTon'))
+  const loadedWeight = num(pick(item, 'loadedWeight', 'totalWeight', 'loadedWeightKg'))
   const capacityVolume = num(pick(item, 'capacityVolume', 'capacityCbm'))
-  const loadedVolume = num(pick(item, 'loadedVolume', 'loadedVolumeCbm'))
+  const loadedVolume = num(pick(item, 'loadedVolume', 'totalVolume', 'loadedVolumeCbm'))
   const weightRate = capacityTon ? loadedWeight / capacityTon : 0
   const volumeRate = capacityVolume ? loadedVolume / capacityVolume : 0
   return {
@@ -1024,13 +1069,13 @@ export function toTransportPlan(item = {}) {
     carrierId: text(item.carrierId),
     carrierName: text(item.carrierName),
     laneCode: text(pick(item, 'laneCode', 'lane')),
-    from: text(pick(item, 'from', 'origin')),
-    to: text(pick(item, 'to', 'destination')),
+    from: text(pick(item, 'from', 'origin', 'originName')),
+    to: text(pick(item, 'to', 'destination', 'destinationName')),
     mode: text(pick(item, 'mode', 'transportMode'), 'FTL'),
-    status: text(item.status, 'DRAFT'),
+    status: mapped(item.status, PLAN_STATUS, 'DRAFT'),
     planDate: text(pick(item, 'planDate', 'planningDate')),
-    departAt: text(pick(item, 'departAt', 'departureAt')),
-    arriveAt: text(pick(item, 'arriveAt', 'arrivalAt')),
+    departAt: text(pick(item, 'departAt', 'dispatchedAt', 'departureAt')),
+    arriveAt: text(pick(item, 'arriveAt', 'expectedArrival', 'arrivalAt')),
     vehicleNo: text(pick(item, 'vehicleNo', 'vehicleNumber')),
     driver: text(item.driver),
     driverPhone: text(pick(item, 'driverPhone', 'driverMobile')),
@@ -1039,8 +1084,9 @@ export function toTransportPlan(item = {}) {
     capacityVolume,
     loadedVolume,
     packages: num(pick(item, 'packages', 'packageCount'), lines.reduce((total, line) => total + line.quantity, 0)),
-    quantityTotal: lines.reduce((total, line) => total + line.quantity, 0),
-    freight: num(pick(item, 'freight', 'freightAmount')),
+    quantityTotal: num(pick(item, 'quantityTotal', 'totalQuantity'),
+      lines.reduce((total, line) => total + line.quantity, 0)),
+    freight: num(pick(item, 'freight', 'estimatedFreight', 'freightAmount')),
     waybillNos: asArray(item.waybillNos || item.waybillNumbers).map(no => text(no)),
     remark: text(item.remark),
     lines,
@@ -1055,37 +1101,57 @@ export function toTransportPlan(item = {}) {
 export function toTransportPlanPage(payload) {
   const page = pageOf(payload, toTransportPlan)
   const summary = payload?.summary || {}
+  const counts = payload?.statusCounts || {}
   return {
     ...page,
     summary: {
       total: num(summary.total, page.total),
-      pending: num(summary.pending),
-      inTransit: num(summary.inTransit),
-      delivered: num(summary.delivered),
+      pending: num(pick(summary, 'pending'), num(counts.PLANNED)),
+      inTransit: num(pick(summary, 'inTransit'), num(counts.DISPATCHED)),
+      delivered: num(pick(summary, 'delivered'), num(counts.COMPLETED)),
       loadRate: num(summary.loadRate),
       freight: num(summary.freight)
     }
   }
 }
 
+/** 运输计划详情：契约返回 { plan, lines, shipment } */
+export function toTransportPlanDetail(payload = {}) {
+  const plan = payload.plan || payload
+  const detail = toTransportPlan({ ...plan, lines: payload.lines || plan.lines })
+  const shipment = payload.shipment
+  return {
+    ...detail,
+    shipmentId: text(shipment?.id),
+    shipmentNo: text(shipment?.shipmentNo),
+    waybillNos: shipment?.shipmentNo ? [text(shipment.shipmentNo)] : detail.waybillNos
+  }
+}
+
 function toTrackingNode(node = {}) {
   return {
-    at: text(pick(node, 'at', 'occurredAt', 'time')),
-    code: text(pick(node, 'code', 'status')),
-    node: text(pick(node, 'node', 'title', 'name')),
+    at: text(pick(node, 'at', 'occurredAt', 'nodeTime', 'time')),
+    code: text(pick(node, 'code', 'nodeType', 'status')),
+    node: text(pick(node, 'node', 'nodeTypeLabel', 'title', 'name')),
     location: text(node.location),
     operator: text(node.operator),
     description: text(pick(node, 'description', 'remark'))
   }
 }
 
+/** 运单详情：契约返回 { shipment, lines, tracks, exceptions } */
+export function toWaybillDetail(payload = {}) {
+  const shipment = payload.shipment || payload
+  return toWaybill({ ...shipment, tracks: payload.tracks || shipment.tracks })
+}
+
 export function toWaybill(item = {}) {
   const tracking = asArray(item.tracking || item.tracks || item.events).map(toTrackingNode)
   const progressMap = { CREATED: 0.1, PICKED_UP: 0.35, IN_TRANSIT: 0.6, OUT_FOR_DELIVERY: 0.85, SIGNED: 1, EXCEPTION: 0.5, RETURNED: 1 }
-  const status = text(item.status, 'CREATED')
+  const status = mapped(text(item.status, 'CREATED'), WAYBILL_STATUS, 'CREATED')
   return {
     id: text(item.id),
-    no: text(pick(item, 'no', 'waybillNo'), item.id),
+    no: text(pick(item, 'no', 'waybillNo', 'shipmentNo'), item.id),
     planId: text(item.planId),
     planNo: text(pick(item, 'planNo', 'transportPlanNo')),
     carrierId: text(item.carrierId),
@@ -1093,20 +1159,20 @@ export function toWaybill(item = {}) {
     laneCode: text(item.laneCode),
     mode: text(pick(item, 'mode', 'transportMode'), 'FTL'),
     status,
-    sender: text(pick(item, 'sender', 'senderName')),
+    sender: text(pick(item, 'sender', 'senderName', 'originName')),
     senderContact: text(item.senderContact),
     receiver: text(pick(item, 'receiver', 'receiverName')),
-    consignee: text(item.consignee),
+    consignee: text(pick(item, 'consignee', 'receiver', 'receiverName')),
     consigneePhone: text(pick(item, 'consigneePhone', 'receiverPhone')),
-    pieces: num(pick(item, 'pieces', 'pieceCount')),
-    weight: num(pick(item, 'weight', 'weightKg')),
-    volume: num(pick(item, 'volume', 'volumeCbm')),
+    pieces: num(pick(item, 'pieces', 'pieceCount', 'totalQuantity')),
+    weight: num(pick(item, 'weight', 'weightKg', 'totalWeight')),
+    volume: num(pick(item, 'volume', 'volumeCbm', 'totalVolume')),
     freight: num(pick(item, 'freight', 'freightAmount')),
     insured: Boolean(item.insured),
     insuranceFee: num(item.insuranceFee),
-    signedAt: text(item.signedAt),
-    signer: text(item.signer),
-    estimatedArrival: text(pick(item, 'estimatedArrival', 'expectedArrival')),
+    signedAt: text(pick(item, 'signedAt', 'deliveredAt')),
+    signer: text(pick(item, 'signer', 'receiver')),
+    estimatedArrival: text(pick(item, 'estimatedArrival', 'expectedArrival', 'expectedArrivalAt')),
     createdAt: text(item.createdAt),
     remark: text(item.remark),
     tracking,
@@ -1119,51 +1185,53 @@ export function toWaybill(item = {}) {
 export function toWaybillPage(payload) {
   const page = pageOf(payload, toWaybill)
   const summary = payload?.summary || {}
+  const counts = payload?.statusCounts || {}
   return {
     ...page,
     summary: {
       total: num(summary.total, page.total),
-      inTransit: num(summary.inTransit),
-      signed: num(summary.signed),
-      exception: num(summary.exception),
+      inTransit: num(pick(summary, 'inTransit'), num(counts.IN_TRANSIT)),
+      signed: num(pick(summary, 'signed'), num(counts.DELIVERED)),
+      exception: num(pick(summary, 'exception'), num(counts.EXCEPTION)),
       freight: num(summary.freight)
     }
   }
 }
 
 export function toFreightStatement(item = {}) {
-  const amount = num(pick(item, 'amount', 'totalAmount'))
+  const amount = num(pick(item, 'amount', 'totalAmount', 'totalFreight'))
   const taxRate = num(item.taxRate)
   const lines = asArray(item.lines).map(line => ({
-    waybillNo: text(pick(line, 'waybillNo', 'no')),
+    waybillNo: text(pick(line, 'waybillNo', 'shipmentNo', 'no')),
     route: text(line.route),
     weight: num(line.weight),
-    amount: num(line.amount),
-    systemAmount: num(pick(line, 'systemAmount', 'systemTotal')),
-    diff: num(pick(line, 'diff', 'difference'), num(line.amount) - num(pick(line, 'systemAmount', 'systemTotal')))
+    amount: num(pick(line, 'amount', 'freightAmount')),
+    systemAmount: num(pick(line, 'systemAmount', 'systemTotal', 'carrierAmount')),
+    diff: num(pick(line, 'diff', 'difference', 'varianceAmount'),
+      num(pick(line, 'amount', 'freightAmount')) - num(pick(line, 'systemAmount', 'systemTotal', 'carrierAmount')))
   }))
   return {
     id: text(item.id),
-    no: text(pick(item, 'no', 'statementNo', 'billNo'), item.id),
+    no: text(pick(item, 'no', 'statementNo', 'settlementNo', 'billNo'), item.id),
     carrierId: text(item.carrierId),
     carrierName: text(item.carrierName),
     period: text(pick(item, 'period', 'periodNo', 'month')),
-    status: text(item.status, 'PENDING'),
-    waybillCount: num(pick(item, 'waybillCount', 'billCount')),
+    status: mapped(item.status, FREIGHT_STATUS, 'PENDING'),
+    waybillCount: num(pick(item, 'waybillCount', 'shipmentCount', 'billCount')),
     weight: num(item.weight),
     amount,
-    systemAmount: num(pick(item, 'systemAmount', 'systemTotal'), amount),
-    diffAmount: num(pick(item, 'diffAmount', 'difference')),
+    systemAmount: num(pick(item, 'systemAmount', 'systemTotal', 'payableAmount'), amount),
+    diffAmount: num(pick(item, 'diffAmount', 'difference', 'varianceAmount')),
     taxRate,
     taxAmount: num(item.taxAmount, round(amount * taxRate)),
-    payable: num(item.payable, round(amount * (1 + taxRate))),
+    payable: num(pick(item, 'payable', 'payableAmount'), round(amount * (1 + taxRate))),
     paidAmount: num(item.paidAmount),
     dueDate: text(pick(item, 'dueDate', 'paymentDueDate')),
     confirmedBy: text(item.confirmedBy),
     confirmedAt: text(item.confirmedAt),
     remark: text(item.remark),
     lines,
-    diffRate: amount ? round(num(pick(item, 'diffAmount', 'difference')) / amount, 4) : 0
+    diffRate: amount ? round(num(pick(item, 'diffAmount', 'difference', 'varianceAmount')) / amount, 4) : 0
   }
 }
 
@@ -1191,15 +1259,15 @@ export function toLogisticsException(item = {}) {
     description: text(pick(node, 'description', 'remark'))
   }))
   const claimAmount = num(item.claimAmount)
-  const approvedAmount = num(item.approvedAmount)
+  const approvedAmount = num(pick(item, 'approvedAmount', 'compensationAmount'))
   return {
     id: text(item.id),
     no: text(pick(item, 'no', 'exceptionNo'), item.id),
-    waybillNo: text(pick(item, 'waybillNo', 'waybill')),
+    waybillNo: text(pick(item, 'waybillNo', 'waybill', 'shipmentNo')),
     carrierName: text(item.carrierName),
     type: text(pick(item, 'type', 'exceptionType'), 'DELAY'),
     level: text(pick(item, 'level', 'severity'), 'MEDIUM'),
-    status: text(item.status, 'OPEN'),
+    status: mapped(item.status, EXCEPTION_STATUS, 'OPEN'),
     occurredAt: text(pick(item, 'occurredAt', 'happenedAt')),
     location: text(item.location),
     description: text(pick(item, 'description', 'detail')),
@@ -1243,7 +1311,8 @@ export function toForecast(item = {}) {
     lower: num(pick(row, 'lower', 'lowerBound')),
     upper: num(pick(row, 'upper', 'upperBound'))
   }))
-  const accuracy = num(pick(item, 'accuracy', 'forecastAccuracy'))
+  const accuracySource = num(pick(item, 'accuracy', 'forecastAccuracy'))
+  const accuracy = accuracySource > 1 ? round(accuracySource / 100, 4) : accuracySource
   return {
     id: text(item.id),
     materialId: text(item.materialId),
@@ -1347,20 +1416,20 @@ export function toSuggestion(item = {}) {
     unit: text(item.unit),
     warehouseId: text(item.warehouseId),
     warehouseName: text(item.warehouseName),
-    fromWarehouseId: text(item.fromWarehouseId),
-    fromWarehouseName: text(item.fromWarehouseName),
+    fromWarehouseId: text(pick(item, 'fromWarehouseId', 'sourceWarehouseId')),
+    fromWarehouseName: text(pick(item, 'fromWarehouseName', 'sourceWarehouseName')),
     quantity: num(pick(item, 'quantity', 'suggestedQty')),
-    available: num(item.available),
+    available: num(pick(item, 'available', 'availableQty', 'currentQty')),
     safetyStock: num(item.safetyStock),
     reorderPoint: num(pick(item, 'reorderPoint', 'orderPoint')),
-    urgency: text(item.urgency, 'MEDIUM'),
-    status: text(item.status, 'PENDING'),
-    requiredAt: text(item.requiredAt),
+    urgency: text(pick(item, 'urgency', 'priority'), 'MEDIUM'),
+    status: mapped(item.status, SUGGESTION_STATUS, 'PENDING'),
+    requiredAt: text(pick(item, 'requiredAt', 'suggestedDate')),
     estimatedAmount: num(pick(item, 'estimatedAmount', 'estimatedCost')),
     reason: text(item.reason),
     sourceRef: text(pick(item, 'sourceRef', 'source')),
     createdAt: text(item.createdAt),
-    gapToReorder: round(num(pick(item, 'reorderPoint', 'orderPoint')) - num(item.available))
+    gapToReorder: round(num(pick(item, 'reorderPoint', 'orderPoint')) - num(pick(item, 'available', 'availableQty', 'currentQty')))
   }
 }
 
@@ -1420,17 +1489,17 @@ export function toShortagePage(payload) {
   const page = pageOf(payload, toKittingOrder)
   const summary = payload?.summary || {}
   const alerts = asArray(payload?.alerts).map(alert => ({
-    orderNo: text(pick(alert, 'orderNo', 'no')),
-    planDate: text(alert.planDate),
+    orderNo: text(pick(alert, 'orderNo', 'sourceRef', 'no')),
+    planDate: text(pick(alert, 'planDate', 'requiredDate')),
     materialCode: text(alert.materialCode),
     materialName: text(alert.materialName),
     unit: text(alert.unit),
     requiredQty: num(pick(alert, 'requiredQty', 'requiredQuantity')),
     availableQty: num(pick(alert, 'availableQty', 'availableQuantity')),
     shortageQty: num(pick(alert, 'shortageQty', 'shortageQuantity')),
-    requiredAt: text(alert.requiredAt),
+    requiredAt: text(pick(alert, 'requiredAt', 'requiredDate')),
     substitute: text(pick(alert, 'substitute'), '—'),
-    level: text(alert.level, 'HIGH')
+    level: text(pick(alert, 'level'), 'HIGH')
   }))
   return {
     ...page,
@@ -1526,5 +1595,95 @@ export function toSuggestionRequest(body = {}) {
     requiredAt: body.requiredAt,
     reason: body.reason,
     sourceRef: body.sourceRef
+  }
+}
+
+// ---------- 契约请求体（真实模式按 ecosystem/contracts/openapi/scm.yaml 组包）----------
+
+export function toCarrierLaneRequest(body = {}) {
+  return {
+    laneCode: body.code || body.laneCode,
+    originCity: body.from || body.originCity,
+    destinationCity: body.to || body.destinationCity,
+    transportMode: body.mode || body.transportMode || 'FTL',
+    distanceKm: body.distanceKm,
+    transitHours: body.transitHours,
+    baseFreight: body.basePrice ?? body.baseFreight,
+    pricePerKg: body.pricePerKg,
+    pricePerKm: body.pricePerKm,
+    minCharge: body.minCharge,
+    status: body.status || 'ACTIVE'
+  }
+}
+
+export function toPlanCreateRequest(body = {}) {
+  return {
+    carrierId: body.carrierId,
+    laneId: body.laneId,
+    originWarehouseId: body.originWarehouseId,
+    destinationWarehouseId: body.destinationWarehouseId,
+    planDate: body.planDate,
+    expectedArrival: body.arriveAt || body.expectedArrival,
+    vehicleCapacity: body.capacityTon || body.vehicleCapacity,
+    remark: body.remark,
+    lines: (body.lines || []).map(line => ({
+      sourceType: line.sourceType || 'TRANSFER',
+      sourceRef: line.sourceNo || line.sourceRef,
+      materialId: line.materialId,
+      materialCode: line.materialCode,
+      materialName: line.materialName,
+      unit: line.unit,
+      quantity: line.quantity,
+      weight: line.weight,
+      volume: line.volume,
+      toWarehouse: line.toWarehouse
+    }))
+  }
+}
+
+export function toDepartRequest(body = {}) {
+  return {
+    driver: body.driver,
+    vehicleNo: body.vehicleNo,
+    location: body.location,
+    description: body.description || body.operator || '发车'
+  }
+}
+
+export function toDeliverRequest(body = {}) {
+  return {
+    receiver: body.receiver || body.signer || '收货人',
+    location: body.location,
+    description: body.description || '签收',
+    deliveredAt: body.deliveredAt
+  }
+}
+
+export function toReconcileRequest(body = {}) {
+  return {
+    lines: asArray(body.lines).map(line => ({
+      shipmentId: line.shipmentId,
+      carrierAmount: line.carrierAmount,
+      remark: line.remark
+    })),
+    remark: body.reason || body.remark
+  }
+}
+
+export function toClaimRequest(body = {}) {
+  return {
+    compensationAmount: body.approvedAmount ?? body.compensationAmount,
+    approvedReason: body.reason || body.approvedReason,
+    decision: body.decision || 'APPROVED'
+  }
+}
+
+export function toPolicyUpdateRequest(body = {}) {
+  return {
+    materialId: body.materialId,
+    warehouseId: body.warehouseId,
+    serviceLevel: body.serviceLevel,
+    leadTimeDays: body.leadDays ?? body.leadTimeDays,
+    status: body.status || 'ACTIVE'
   }
 }

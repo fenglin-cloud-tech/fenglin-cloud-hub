@@ -49,7 +49,7 @@ function renderList({ approve = true } = {}) {
         approve: {
           visible: approve,
           allowed: true,
-          reason: approve ? '' : '缺少渠道准入审批权限 crm:channel:approve'
+          reason: approve ? '' : '缺少渠道准入审批权限 crm:channel:write'
         }
       },
       permissionNotes: approve
@@ -74,8 +74,8 @@ describe('DealerListView 经销商与准入', () => {
     renderList({ approve: false })
     const button = screen.getByRole('button', { name: '准入审批' })
     expect(button).toBeDisabled()
-    expect(button.getAttribute('title')).toContain('crm:channel:approve')
-    expect(screen.getByText(/crm:channel:approve/)).toBeInTheDocument()
+    expect(button.getAttribute('title')).toContain('crm:channel:write')
+    expect(screen.getByText(/crm:channel:write/)).toBeInTheDocument()
   })
 
   it('点击准入审批发出事件', async () => {

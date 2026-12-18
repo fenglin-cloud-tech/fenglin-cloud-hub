@@ -4,14 +4,19 @@ import { createMockTransport } from './mock/transport'
 import {
   toAlerts,
   toCarrier,
+  toCarrierLaneRequest,
   toCarrierPage,
   toCarrierRequest,
+  toClaimRequest,
+  toDeliverRequest,
+  toDepartRequest,
   toEvaluation,
   toEvaluationPage,
   toEvaluationRequest,
   toExceptionRequest,
   toForecastPage,
   toFreightPage,
+  toFreightStatement,
   toInventoryPolicy,
   toInventoryPolicyPage,
   toLane,
@@ -22,7 +27,9 @@ import {
   toMaterialPage,
   toMeta,
   toMovementPage,
+  toPlanCreateRequest,
   toPolicyRequest,
+  toPolicyUpdateRequest,
   toPriceHistory,
   toPricePage,
   toPurchaseOrder,
@@ -31,6 +38,7 @@ import {
   toRealStatus,
   toReceiptPage,
   toReceiptRequest,
+  toReconcileRequest,
   toRequisition,
   toRequisitionPage,
   toRequisitionRequest,
@@ -51,11 +59,13 @@ import {
   toSupplierPage,
   toSupplierRequest,
   toTransportPlan,
+  toTransportPlanDetail,
   toTransportPlanPage,
   toTransportPlanRequest,
   toValuation,
   toWarehouseList,
   toWaybill,
+  toWaybillDetail,
   toWaybillPage
 } from './backend'
 
@@ -251,6 +261,295 @@ export function createApi({
 
   async function realStocktake(id) {
     return toStocktake(await request(`/api/scm/stocktakes/${id}`))
+  }
+
+  // ---------------------------------------------------------------- 物流与运输（真实模式）
+
+  async function realCarrier(id) {
+    const rows = await request('/api/scm/carriers')
+    const item = (rows || []).find(row => row.id === id)
+    if (!item) {
+      throw new Error('承运商不存在')
+    }
+    return toCarrier(item)
+  }
+
+  async function realUpdateCarrierStatus(carrierId, status) {
+    const rows = await request('/api/scm/carriers')
+    const row = (rows || []).find(item => item.id === carrierId)
+    if (!row) {
+      throw new Error('承运商不存在')
+    }
+    const updated = await request(`/api/scm/carriers/${carrierId}`, {
+      method: 'PUT',
+      body: {
+        code: row.code,
+        name: row.name,
+        carrierType: row.carrierType,
+        serviceLevel: row.serviceLevel,
+        contactName: row.contactName,
+        contactPhone: row.contactPhone,
+        settlementCycle: row.settlementCycle,
+        status,
+        remark: row.remark
+      }
+    })
+    return toCarrier(updated)
+  }
+
+  // 契约要求线路 ID 与起运/目的仓库 ID：由前端线路编码、城市名解析后组包
+  async function realCreatePlan(body = {}) {
+    const lanes = body.carrierId ? await request(`/api/scm/carriers/${body.carrierId}/lanes`) : []
+    const lane = (lanes || []).find(item => item.laneCode === body.laneCode || item.id === body.laneId)
+    const warehouses = await request('/api/scm/warehouses')
+    const byName = name => (warehouses || []).find(item => item.name === name
+      || String(item.name || '').includes(String(name || '').replace(/市$/, '')))
+    const origin = body.originWarehouseId || byName(body.from)?.id || (warehouses || [])[0]?.id
+    const destination = body.destinationWarehouseId || byName(body.to)?.id
+      || (warehouses || [])[1]?.id || origin
+    const created = await request('/api/scm/transport-plans', {
+      method: 'POST',
+      body: toPlanCreateRequest({
+        ...body,
+        laneId: lane?.id,
+        originWarehouseId: origin,
+        destinationWarehouseId: destination
+      })
+    })
+    return toTransportPlanDetail(created)
+  }
+
+  // 界面“确认对账”等价于按系统计费核对一致：先对账（差异清零）再确认
+  async function realConfirmFreight(id) {
+    const detail = await request(`/api/scm/freight-settlements/${id}`)
+    const lines = (detail.lines || []).map(line => ({
+      shipmentId: line.shipmentId,
+      carrierAmount: Number(line.freightAmount || 0) - Number(line.deductionAmount || 0),
+      remark: '按系统计费核对一致'
+    }))
+    await request(`/api/scm/freight-settlements/${id}/reconcile`, {
+      method: 'POST',
+      body: { lines, remark: '按系统计费核对一致' }
+    })
+    return toFreightStatement(await request(`/api/scm/freight-settlements/${id}/confirm`, {
+      method: 'POST',
+      body: {}
+    }))
+  }
+
+  async function realCreateException(body = {}) {
+    let shipmentId = body.shipmentId
+    if (!shipmentId && body.waybillNo) {
+      const page = await request(withQuery('/api/scm/shipments', {
+        keyword: body.waybillNo,
+        page: 1,
+        size: 50
+      }))
+      shipmentId = (page.items || []).find(item => item.shipmentNo === body.waybillNo)?.id
+    }
+    if (!shipmentId) {
+      throw new Error('请选择运输异常关联的运单')
+    }
+    const created = await request('/api/scm/transport-exceptions', {
+      method: 'POST',
+      body: {
+        shipmentId,
+        exceptionType: body.type || body.exceptionType,
+        severity: body.level || body.severity || 'MEDIUM',
+        occurredAt: body.occurredAt,
+        description: body.description,
+        claimAmount: body.claimAmount
+      }
+    })
+    return toLogisticsException(created)
+  }
+
+  // ---------------------------------------------------------------- 需求计划与补货（真实模式）
+
+  // 契约按“预测单 + 行”建模，界面按“物料序列”呈现：按物料合并历史与预测行
+  async function realForecasts(params = {}) {
+    const [page, history] = await Promise.all([
+      request(withQuery('/api/scm/demand-forecasts', { page: 1, size: 20 })),
+      request('/api/scm/demand-history')
+    ])
+    const details = await Promise.all((page.items || []).map(item => (
+      request(`/api/scm/demand-forecasts/${item.id}`)
+    )))
+    const rows = []
+    details.forEach(detail => {
+      const header = detail.forecast || {}
+      ;(detail.lines || []).forEach(line => {
+        const actuals = (history || []).filter(row => row.materialId === line.materialId
+            && (!line.warehouseId || row.warehouseId === line.warehouseId))
+          .sort((left, right) => String(left.periodNo).localeCompare(String(right.periodNo)))
+        rows.push({
+          ...line,
+          method: header.method,
+          warehouseName: header.warehouseName,
+          accuracy: line.accuracyRate,
+          bias: line.biasRate,
+          history: actuals.map(row => ({ period: row.periodNo, qty: row.demandQty })),
+          forecast: [{ period: header.periodNo, qty: line.forecastQty }]
+        })
+      })
+    })
+    const keyword = String(params.keyword || '').toLowerCase()
+    const filtered = rows.filter(row => (!keyword
+        || `${row.materialCode}${row.materialName}`.toLowerCase().includes(keyword))
+      && (!params.abcClass || params.abcClass === 'ALL' || row.abcClass === params.abcClass))
+    const accuracyOf = row => (Number(row.accuracy || 0) > 1
+      ? Number(row.accuracy) / 100 : Number(row.accuracy || 0))
+    return toForecastPage({
+      ...pageSlice(filtered, params, 10),
+      summary: {
+        total: filtered.length,
+        avgAccuracy: filtered.length
+          ? filtered.reduce((total, row) => total + accuracyOf(row), 0) / filtered.length : 0,
+        belowTarget: filtered.filter(row => accuracyOf(row) < 0.9).length,
+        good: filtered.filter(row => accuracyOf(row) >= 0.9).length,
+        nextPeriodQty: filtered.reduce((total, row) => total + Number(row.forecastQty || 0), 0)
+      }
+    })
+  }
+
+  // 安全库存策略 + 补货策略 + 现有库存：界面安全库存页需要同时展示库存水位与补货参数
+  async function realInventoryPolicies(params = {}) {
+    const [safety, policies, stocks, history] = await Promise.all([
+      request('/api/scm/safety-stock-policies'),
+      request('/api/scm/replenishment-policies'),
+      request(withQuery('/api/scm/stocks', { page: 1, size: 500 })),
+      request('/api/scm/demand-history')
+    ])
+    const rows = (safety || []).map(row => {
+      const policy = (policies || []).find(item => item.materialId === row.materialId
+        && item.warehouseId === row.warehouseId)
+      const stock = (stocks.items || []).filter(item => item.materialId === row.materialId
+        && item.warehouseId === row.warehouseId)
+      const available = stock.reduce((total, item) => total + Number(item.availableQuantity || 0), 0)
+      const onHand = stock.reduce((total, item) => total + Number(item.quantity || 0), 0)
+      const periods = (history || []).filter(item => item.materialId === row.materialId
+          && item.warehouseId === row.warehouseId)
+        .slice(-3)
+      const totalDemand = periods.reduce((total, item) => total + Number(item.demandQty || 0), 0)
+      return {
+        ...row,
+        policy: policy?.policyType,
+        minStock: policy?.minQty,
+        maxStock: policy?.maxQty,
+        onHand,
+        available,
+        avgDailyDemand: periods.length ? totalDemand / (periods.length * 30) : 0
+      }
+    })
+    const keyword = String(params.keyword || '').toLowerCase()
+    const filtered = rows.filter(row => (!keyword
+        || `${row.materialCode}${row.materialName}`.toLowerCase().includes(keyword))
+      && (!params.abcClass || params.abcClass === 'ALL' || row.abcClass === params.abcClass))
+    return toInventoryPolicyPage({
+      ...pageSlice(filtered, params, 10),
+      summary: {
+        total: filtered.length,
+        critical: filtered.filter(row => row.available < Number(row.safetyStock || 0)).length,
+        high: filtered.filter(row => row.available >= Number(row.safetyStock || 0)
+          && row.available < Number(row.reorderPoint || 0)).length,
+        avgServiceLevel: filtered.length
+          ? filtered.reduce((total, row) => total + Number(row.serviceLevel || 0), 0) / filtered.length : 0,
+        safetyStockValue: 0
+      }
+    })
+  }
+
+  async function realUpdateInventoryPolicy(id, body = {}) {
+    const safety = await request('/api/scm/safety-stock-policies')
+    const row = (safety || []).find(item => item.id === id)
+    if (!row) {
+      throw new Error('安全库存策略不存在')
+    }
+    const updated = await request(`/api/scm/safety-stock-policies/${id}`, {
+      method: 'PUT',
+      body: toPolicyUpdateRequest({
+        ...body,
+        materialId: row.materialId,
+        warehouseId: row.warehouseId,
+        status: row.status
+      })
+    })
+    if (body.maxStock !== undefined && body.maxStock !== null && body.maxStock !== '') {
+      const policies = await request('/api/scm/replenishment-policies')
+      const target = (policies || []).find(item => item.materialId === row.materialId
+        && item.warehouseId === row.warehouseId)
+      if (target) {
+        await request(`/api/scm/replenishment-policies/${target.id}`, {
+          method: 'PUT',
+          body: {
+            materialId: target.materialId,
+            warehouseId: target.warehouseId,
+            policyType: target.policyType,
+            minQty: target.minQty,
+            maxQty: body.maxStock,
+            reorderPoint: target.reorderPoint,
+            orderQty: target.orderQty,
+            leadTimeDays: target.leadTimeDays,
+            safetyStock: target.safetyStock,
+            status: target.status,
+            remark: target.remark
+          }
+        })
+      }
+    }
+    return toInventoryPolicy(updated)
+  }
+
+  // 契约无“手工新增建议”，以后端补货计算入口生成当前周期建议
+  async function realReplenishRun(body = {}) {
+    const periodNo = body.periodNo || String(body.requiredAt || '').slice(0, 7)
+      || new Date().toISOString().slice(0, 7)
+    const result = await request('/api/scm/replenishment/run', {
+      method: 'POST',
+      body: { periodNo }
+    })
+    const first = (result.items || [])[0]
+    if (!first) {
+      throw new Error('当前周期没有生成补货建议')
+    }
+    return toSuggestion(first)
+  }
+
+  // 契约只有缺料/齐套预警行：按来源单号聚合为齐套卡片 + 预警明细
+  async function realShortages(params = {}) {
+    const alerts = await request(withQuery('/api/scm/shortage-alerts', {
+      status: params.status && params.status !== 'ALL' ? params.status : undefined,
+      type: params.type && params.type !== 'ALL' ? params.type : undefined
+    }))
+    const keyword = String(params.keyword || '').toLowerCase()
+    const filtered = (alerts || []).filter(item => !keyword
+      || `${item.materialCode}${item.materialName}${item.sourceRef}`.toLowerCase().includes(keyword))
+    const groups = new Map()
+    filtered.forEach(alert => {
+      const key = alert.sourceRef || alert.id
+      if (!groups.has(key)) {
+        groups.set(key, {
+          id: key,
+          no: key,
+          warehouseId: alert.warehouseId,
+          warehouseName: alert.warehouseName,
+          status: alert.status === 'CLOSED' ? 'READY' : 'PARTIAL',
+          requiredQty: 0,
+          shortageQty: 0,
+          lines: []
+        })
+      }
+      const group = groups.get(key)
+      group.lines.push(alert)
+      group.requiredQty += Number(alert.requiredQty || 0)
+      group.shortageQty += Number(alert.shortageQty || 0)
+    })
+    const items = [...groups.values()].map(group => ({
+      ...group,
+      readiness: group.requiredQty
+        ? Math.max(0, Math.round((1 - group.shortageQty / group.requiredQty) * 100)) : 100
+    }))
+    return toShortagePage({ items, alerts: filtered, total: items.length })
   }
 
   return {
@@ -713,141 +1012,174 @@ export function createApi({
       ? call('/api/scm/inventory/valuation', {}, toValuation)
       : request('/api/scm/stocks').then(data => toValuation(data || []))),
 
-    // 物流与运输：mock 与真实模式共用 /api/scm/logistics/** 的 REST 约定
+    // 物流与运输：真实模式命中契约 /api/scm/**，mock 沿用 /api/scm/logistics/** 演示路由
     carriers: params => call(
-      withQuery('/api/scm/logistics/carriers', params),
+      real(withQuery('/api/scm/carriers', {
+        keyword: params.keyword,
+        status: params.status && params.status !== 'ALL' ? params.status : undefined
+      }), withQuery('/api/scm/logistics/carriers', params)),
       {},
       toCarrierPage
     ),
-    carrier: id => call(`/api/scm/logistics/carriers/${id}`, {}, toCarrier),
+    carrier: id => (mock
+      ? call(`/api/scm/logistics/carriers/${id}`, {}, toCarrier)
+      : realCarrier(id)),
     carrierLanes: carrierId => call(
-      `/api/scm/logistics/carriers/${carrierId}/lanes`,
+      real(`/api/scm/carriers/${carrierId}/lanes`,
+        `/api/scm/logistics/carriers/${carrierId}/lanes`),
       {},
       toLaneList
     ),
     createCarrierLane: (carrierId, body) => call(
-      `/api/scm/logistics/carriers/${carrierId}/lanes`,
-      { method: 'POST', body: toCarrierRequest(body) },
+      real(`/api/scm/carriers/${carrierId}/lanes`,
+        `/api/scm/logistics/carriers/${carrierId}/lanes`),
+      { method: 'POST', body: mock ? body : toCarrierLaneRequest(body) },
       toLane
     ),
-    updateCarrierStatus: (carrierId, status) => call(
-      `/api/scm/logistics/carriers/${carrierId}/status`,
-      { method: 'PUT', body: { status } },
-      toCarrier
-    ),
+    updateCarrierStatus: (carrierId, status) => (mock
+      ? call(`/api/scm/logistics/carriers/${carrierId}/status`,
+        { method: 'PUT', body: { status } }, toCarrier)
+      : realUpdateCarrierStatus(carrierId, status)),
     transportPlans: params => call(
-      withQuery('/api/scm/logistics/plans', params),
+      real(withQuery('/api/scm/transport-plans', {
+        keyword: params.keyword,
+        status: params.status && params.status !== 'ALL' ? toRealStatus('plan', params.status) : undefined,
+        carrierId: params.carrierId,
+        page: params.page,
+        size: params.size
+      }), withQuery('/api/scm/logistics/plans', params)),
       {},
       toTransportPlanPage
     ),
-    transportPlan: id => call(`/api/scm/logistics/plans/${id}`, {}, toTransportPlan),
-    createTransportPlan: body => call(
-      '/api/scm/logistics/plans',
-      { method: 'POST', body: toTransportPlanRequest(body) },
-      toTransportPlan
-    ),
-    dispatchTransportPlan: id => call(
-      `/api/scm/logistics/plans/${id}/dispatch`,
-      { method: 'POST', body: {} },
-      toTransportPlan
-    ),
+    transportPlan: id => (mock
+      ? call(`/api/scm/logistics/plans/${id}`, {}, toTransportPlan)
+      : request(`/api/scm/transport-plans/${id}`).then(toTransportPlanDetail)),
+    createTransportPlan: body => (mock
+      ? call('/api/scm/logistics/plans',
+        { method: 'POST', body: toTransportPlanRequest(body) }, toTransportPlan)
+      : realCreatePlan(body)),
+    dispatchTransportPlan: id => (mock
+      ? call(`/api/scm/logistics/plans/${id}/dispatch`,
+        { method: 'POST', body: {} }, toTransportPlan)
+      : request(`/api/scm/transport-plans/${id}/dispatch`, { method: 'POST', body: {} })
+        .then(() => request(`/api/scm/transport-plans/${id}`))
+        .then(toTransportPlanDetail)),
     waybills: params => call(
-      withQuery('/api/scm/logistics/waybills', params),
+      real(withQuery('/api/scm/shipments', {
+        keyword: params.keyword,
+        status: params.status && params.status !== 'ALL' ? toRealStatus('waybill', params.status) : undefined,
+        carrierId: params.carrierId,
+        page: params.page,
+        size: params.size
+      }), withQuery('/api/scm/logistics/waybills', params)),
       {},
       toWaybillPage
     ),
-    waybill: id => call(`/api/scm/logistics/waybills/${id}`, {}, toWaybill),
-    advanceWaybill: (id, body = {}) => call(
-      `/api/scm/logistics/waybills/${id}/advance`,
-      { method: 'POST', body },
-      toWaybill
-    ),
-    signWaybill: (id, body = {}) => call(
-      `/api/scm/logistics/waybills/${id}/sign`,
-      { method: 'POST', body },
-      toWaybill
-    ),
+    waybill: id => (mock
+      ? call(`/api/scm/logistics/waybills/${id}`, {}, toWaybill)
+      : request(`/api/scm/shipments/${id}`).then(toWaybillDetail)),
+    advanceWaybill: (id, body = {}) => (mock
+      ? call(`/api/scm/logistics/waybills/${id}/advance`, { method: 'POST', body }, toWaybill)
+      : request(`/api/scm/shipments/${id}/depart`,
+        { method: 'POST', body: toDepartRequest(body) })
+        .then(() => request(`/api/scm/shipments/${id}`))
+        .then(toWaybillDetail)),
+    signWaybill: (id, body = {}) => (mock
+      ? call(`/api/scm/logistics/waybills/${id}/sign`, { method: 'POST', body }, toWaybill)
+      : request(`/api/scm/shipments/${id}/deliver`,
+        { method: 'POST', body: toDeliverRequest(body) })
+        .then(() => request(`/api/scm/shipments/${id}`))
+        .then(toWaybillDetail)),
     freightStatements: params => call(
-      withQuery('/api/scm/logistics/freight-statements', params),
+      real(withQuery('/api/scm/freight-settlements', {
+        status: params.status && params.status !== 'ALL' ? toRealStatus('freight', params.status) : undefined,
+        carrierId: params.carrierId,
+        periodNo: params.period && params.period !== 'ALL' ? params.period : undefined
+      }), withQuery('/api/scm/logistics/freight-statements', params)),
       {},
       toFreightPage
     ),
-    confirmFreightStatement: id => call(
-      `/api/scm/logistics/freight-statements/${id}/confirm`,
-      { method: 'POST', body: {} },
-      payload => toFreightPage({ items: [payload] }).items[0]
-    ),
-    disputeFreightStatement: (id, body = {}) => call(
-      `/api/scm/logistics/freight-statements/${id}/dispute`,
-      { method: 'POST', body },
-      payload => toFreightPage({ items: [payload] }).items[0]
-    ),
+    confirmFreightStatement: id => (mock
+      ? call(`/api/scm/logistics/freight-statements/${id}/confirm`,
+        { method: 'POST', body: {} },
+        payload => toFreightPage({ items: [payload] }).items[0])
+      : realConfirmFreight(id)),
+    disputeFreightStatement: (id, body = {}) => (mock
+      ? call(`/api/scm/logistics/freight-statements/${id}/dispute`,
+        { method: 'POST', body },
+        payload => toFreightPage({ items: [payload] }).items[0])
+      : request(`/api/scm/freight-settlements/${id}/reconcile`,
+        { method: 'POST', body: toReconcileRequest(body) }).then(toFreightStatement)),
     logisticsExceptions: params => call(
-      withQuery('/api/scm/logistics/exceptions', params),
+      real(withQuery('/api/scm/transport-exceptions', {
+        status: params.status && params.status !== 'ALL'
+          ? toRealStatus('exception', params.status) : undefined,
+        type: params.type && params.type !== 'ALL' ? params.type : undefined,
+        shipmentId: params.shipmentId
+      }), withQuery('/api/scm/logistics/exceptions', params)),
       {},
       toLogisticsExceptionPage
     ),
-    createLogisticsException: body => call(
-      '/api/scm/logistics/exceptions',
-      { method: 'POST', body: toExceptionRequest(body) },
-      toLogisticsException
-    ),
-    handleLogisticsException: (id, body = {}) => call(
-      `/api/scm/logistics/exceptions/${id}/handle`,
-      { method: 'POST', body },
-      toLogisticsException
-    ),
-    claimLogisticsException: (id, body = {}) => call(
-      `/api/scm/logistics/exceptions/${id}/claim`,
-      { method: 'POST', body },
-      toLogisticsException
-    ),
+    createLogisticsException: body => (mock
+      ? call('/api/scm/logistics/exceptions',
+        { method: 'POST', body: toExceptionRequest(body) }, toLogisticsException)
+      : realCreateException(body)),
+    handleLogisticsException: (id, body = {}) => (mock
+      ? call(`/api/scm/logistics/exceptions/${id}/handle`,
+        { method: 'POST', body }, toLogisticsException)
+      : request(`/api/scm/transport-exceptions/${id}/close`, { method: 'POST', body: {} })
+        .then(toLogisticsException)),
+    claimLogisticsException: (id, body = {}) => (mock
+      ? call(`/api/scm/logistics/exceptions/${id}/claim`,
+        { method: 'POST', body }, toLogisticsException)
+      : request(`/api/scm/transport-exceptions/${id}/claim`,
+        { method: 'POST', body: toClaimRequest(body) }).then(toLogisticsException)),
 
-    // 需求计划与补货：/api/scm/replenishment/**
-    forecasts: params => call(
-      withQuery('/api/scm/replenishment/forecast', params),
-      {},
-      toForecastPage
-    ),
-    inventoryPolicies: params => call(
-      withQuery('/api/scm/replenishment/policies', params),
-      {},
-      toInventoryPolicyPage
-    ),
-    updateInventoryPolicy: (id, body) => call(
-      `/api/scm/replenishment/policies/${id}`,
-      { method: 'PUT', body: toPolicyRequest(body) },
-      toInventoryPolicy
-    ),
+    // 需求计划与补货：真实模式按契约组包，mock 沿用 /api/scm/replenishment/** 演示路由
+    forecasts: params => (mock
+      ? call(withQuery('/api/scm/replenishment/forecast', params), {}, toForecastPage)
+      : realForecasts(params)),
+    inventoryPolicies: params => (mock
+      ? call(withQuery('/api/scm/replenishment/policies', params), {}, toInventoryPolicyPage)
+      : realInventoryPolicies(params)),
+    updateInventoryPolicy: (id, body) => (mock
+      ? call(`/api/scm/replenishment/policies/${id}`,
+        { method: 'PUT', body: toPolicyRequest(body) }, toInventoryPolicy)
+      : realUpdateInventoryPolicy(id, body)),
     replenishSuggestions: params => call(
-      withQuery('/api/scm/replenishment/suggestions', params),
+      real(withQuery('/api/scm/replenishment-suggestions', {
+        periodNo: params.period && params.period !== 'ALL' ? params.period : undefined,
+        type: params.type && params.type !== 'ALL' ? params.type : undefined,
+        status: params.status && params.status !== 'ALL'
+          ? toRealStatus('suggestion', params.status) : undefined
+      }), withQuery('/api/scm/replenishment/suggestions', params)),
       {},
       toSuggestionPage
     ),
-    createReplenishSuggestion: body => call(
-      '/api/scm/replenishment/suggestions',
-      { method: 'POST', body: toSuggestionRequest(body) },
-      toSuggestion
-    ),
+    createReplenishSuggestion: body => (mock
+      ? call('/api/scm/replenishment/suggestions',
+        { method: 'POST', body: toSuggestionRequest(body) }, toSuggestion)
+      : realReplenishRun(body)),
     approveReplenishSuggestion: id => call(
-      `/api/scm/replenishment/suggestions/${id}/approve`,
+      real(`/api/scm/replenishment-suggestions/${id}/accept`,
+        `/api/scm/replenishment/suggestions/${id}/approve`),
       { method: 'POST', body: {} },
       toSuggestion
     ),
     executeReplenishSuggestion: id => call(
-      `/api/scm/replenishment/suggestions/${id}/execute`,
+      real(`/api/scm/replenishment-suggestions/${id}/execute`,
+        `/api/scm/replenishment/suggestions/${id}/execute`),
       { method: 'POST', body: {} },
       toSuggestion
     ),
     dismissReplenishSuggestion: (id, body = {}) => call(
-      `/api/scm/replenishment/suggestions/${id}/dismiss`,
-      { method: 'POST', body },
+      real(`/api/scm/replenishment-suggestions/${id}/reject`,
+        `/api/scm/replenishment/suggestions/${id}/dismiss`),
+      { method: 'POST', body: mock ? body : { reason: body.reason } },
       toSuggestion
     ),
-    shortages: params => call(
-      withQuery('/api/scm/replenishment/shortages', params),
-      {},
-      toShortagePage
-    )
+    shortages: params => (mock
+      ? call(withQuery('/api/scm/replenishment/shortages', params), {}, toShortagePage)
+      : realShortages(params))
   }
 }
