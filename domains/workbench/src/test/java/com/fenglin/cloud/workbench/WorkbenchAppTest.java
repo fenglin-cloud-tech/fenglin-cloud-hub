@@ -67,14 +67,18 @@ class WorkbenchAppTest {
     void keywordMatchesNameBrandAndDomain() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps?keyword=资产"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(3))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-bi-metric"))
                 .andExpect(jsonPath("$.data.subscribed[0].name").value("指标与数据资产"))
                 .andExpect(jsonPath("$.data.subscribed[0].entryPath")
                         .value("/apps/bi?tab=metric"))
                 .andExpect(jsonPath("$.data.subscribed[1].appId").value("fl-asset"))
                 .andExpect(jsonPath("$.data.subscribed[1].name").value("固定资产"))
-                .andExpect(jsonPath("$.data.subscribed[1].entryPath").value("/apps/eam"));
+                .andExpect(jsonPath("$.data.subscribed[1].entryPath").value("/apps/eam"))
+                .andExpect(jsonPath("$.data.subscribed[2].appId").value("fl-eam-facility"))
+                .andExpect(jsonPath("$.data.subscribed[2].name").value("设施与空间"))
+                .andExpect(jsonPath("$.data.subscribed[2].entryPath")
+                        .value("/apps/eam?tab=facility"));
     }
 
     @Test
