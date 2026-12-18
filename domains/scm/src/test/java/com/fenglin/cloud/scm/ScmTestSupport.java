@@ -13,6 +13,12 @@ final class ScmTestSupport {
             + "scm:supplier:approve,scm:purchase:read,scm:purchase:write,scm:purchase:approve,"
             + "scm:inventory:read,scm:inventory:write,scm:inventory:adjust";
 
+    static final String LOGISTICS_PERMISSIONS = "scm:logistics:read,scm:logistics:write,"
+            + "scm:logistics:settle";
+
+    static final String REPLENISH_PERMISSIONS = "scm:replenish:read,scm:replenish:write,"
+            + "scm:replenish:run";
+
     private ScmTestSupport() {
     }
 
@@ -158,6 +164,121 @@ final class ScmTestSupport {
         return """
                 {"comment":"集成测试意见","reason":"%s"}
                 """.formatted(reason);
+    }
+
+    // ---------------------------------------------------------------- 物流与运输（SCM-04）
+
+    static String carrierBody(String code, String name) {
+        return """
+                {"code":"%s","name":"%s","carrierType":"TRUCK","serviceLevel":"STANDARD",
+                 "contactName":"测试调度","contactPhone":"021-61009999",
+                 "settlementCycle":"MONTHLY","status":"ACTIVE","remark":"集成测试承运商"}
+                """.formatted(code, name);
+    }
+
+    static String laneBody(String laneCode, String origin, String destination, double distanceKm,
+                           double baseFreight, double perKg, double perKm, double minCharge) {
+        return """
+                {"laneCode":"%s","originCity":"%s","destinationCity":"%s",
+                 "transportMode":"TRUCK","distanceKm":%s,"transitHours":3,
+                 "baseFreight":%s,"pricePerKg":%s,"pricePerKm":%s,"minCharge":%s,
+                 "status":"ACTIVE"}
+                """.formatted(laneCode, origin, destination, distanceKm, baseFreight, perKg, perKm,
+                minCharge);
+    }
+
+    static String planBody(String carrierId, String laneId, String originWarehouseId,
+                           String destWarehouseId, String planDate, String expectedArrival,
+                           double quantity, double weight, double volume) {
+        return """
+                {"carrierId":"%s","laneId":"%s","originWarehouseId":"%s",
+                 "destinationWarehouseId":"%s","planDate":"%s","expectedArrival":"%s",
+                 "remark":"集成测试运输计划",
+                 "lines":[{"sourceType":"TRANSFER","sourceRef":"tr_test_001",
+                 "materialId":"mat_demo_001","materialCode":"SKU-RAW-001",
+                 "materialName":"冷轧钢板","unit":"张","quantity":%s,"weight":%s,"volume":%s}]}
+                """.formatted(carrierId, laneId, originWarehouseId, destWarehouseId, planDate,
+                expectedArrival, quantity, weight, volume);
+    }
+
+    static String trackBody(String nodeType, String location, String description) {
+        return """
+                {"nodeType":"%s","location":"%s","description":"%s"}
+                """.formatted(nodeType, location, description);
+    }
+
+    static String deliverBody(String receiver, String deliveredAt) {
+        return """
+                {"receiver":"%s","location":"测试收货地","description":"客户签收",
+                 "deliveredAt":%s}
+                """.formatted(receiver, deliveredAt == null ? "null" : '"' + deliveredAt + '"');
+    }
+
+    static String settlementBody(String carrierId, String periodNo) {
+        return """
+                {"carrierId":"%s","periodNo":"%s","remark":"集成测试运费对账"}
+                """.formatted(carrierId, periodNo);
+    }
+
+    static String reconcileBody(String shipmentId, Double carrierAmount) {
+        return """
+                {"lines":[{"shipmentId":"%s","carrierAmount":%s,"remark":"承运商申报"}],
+                 "remark":"集成测试对账"}
+                """.formatted(shipmentId, carrierAmount);
+    }
+
+    static String exceptionBody(String shipmentId, String type, double claimAmount) {
+        return """
+                {"shipmentId":"%s","exceptionType":"%s","severity":"MEDIUM",
+                 "description":"集成测试运输异常","claimAmount":%s}
+                """.formatted(shipmentId, type, claimAmount);
+    }
+
+    static String claimBody(double compensationAmount) {
+        return """
+                {"decision":"APPROVED","compensationAmount":%s,"approvedReason":"承运商责任"}
+                """.formatted(compensationAmount);
+    }
+
+    // ---------------------------------------------------------------- 需求计划与补货（SCM-05）
+
+    static String forecastRunBody(String periodNo, String warehouseId, String method,
+                                  int windowPeriods, double alpha) {
+        return """
+                {"periodNo":"%s","warehouseId":"%s","method":"%s","windowPeriods":%d,
+                 "smoothingAlpha":%s,"remark":"集成测试需求预测"}
+                """.formatted(periodNo, warehouseId, method, windowPeriods, alpha);
+    }
+
+    static String safetyStockBody(String materialId, String warehouseId, double serviceLevel,
+                                  double leadTimeDays) {
+        return """
+                {"materialId":"%s","warehouseId":"%s","serviceLevel":%s,"leadTimeDays":%s,
+                 "status":"ACTIVE"}
+                """.formatted(materialId, warehouseId, serviceLevel, leadTimeDays);
+    }
+
+    static String policyBody(String materialId, String warehouseId, String policyType,
+                             double minQty, double maxQty, double reorderPoint, double orderQty,
+                             int leadTimeDays) {
+        return """
+                {"materialId":"%s","warehouseId":"%s","policyType":"%s","minQty":%s,
+                 "maxQty":%s,"reorderPoint":%s,"orderQty":%s,"leadTimeDays":%d,
+                 "status":"ACTIVE","remark":"集成测试补货策略"}
+                """.formatted(materialId, warehouseId, policyType, minQty, maxQty, reorderPoint,
+                orderQty, leadTimeDays);
+    }
+
+    static String replenishRunBody(String periodNo) {
+        return """
+                {"periodNo":"%s"}
+                """.formatted(periodNo);
+    }
+
+    static String shortageScanBody(String periodNo) {
+        return """
+                {"periodNo":"%s"}
+                """.formatted(periodNo);
     }
 
     static String readId(MvcResult result) throws Exception {

@@ -18,6 +18,12 @@ final class ScmTopics {
     /** 库存低于安全库存预警（同一物料同一仓库同一预警周期只投递一次）。 */
     static final String STOCK_LOW = "fl.scm.stock.low.v1";
 
+    /** 运单签收完成（SCM-04 物流与运输，签收幂等，重复签收不重复投递）。 */
+    static final String SHIPMENT_DELIVERED = "fl.scm.shipment.delivered.v1";
+
+    /** 补货建议生成（SCM-05 需求计划与补货，同一账期同一物料同一仓库只投递一次）。 */
+    static final String REPLENISHMENT_SUGGESTED = "fl.scm.replenishment.suggested.v1";
+
     private ScmTopics() {
     }
 }

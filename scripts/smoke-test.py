@@ -139,7 +139,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 43
+          and summary.get('subscribedAppCount') == 45
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -181,10 +181,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 43 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 43
+    check('应用清单 45 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 45
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 45,
+          and len(apps.get('items', [])) == 47,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -218,7 +218,9 @@ def main():
             ('fl-scm', '丰麟云供应链', '/apps/scm?tab=supplier'),
             ('fl-scm-supplier', '供应商管理', '/apps/scm?tab=supplier'),
             ('fl-scm-purchase', '采购管理', '/apps/scm?tab=purchase'),
-            ('fl-scm-inventory', '库存与仓储', '/apps/scm?tab=inventory')):
+            ('fl-scm-inventory', '库存与仓储', '/apps/scm?tab=inventory'),
+            ('fl-scm-logistics', '物流与运输', '/apps/scm?tab=logistics'),
+            ('fl-scm-replenishment', '需求计划与补货', '/apps/scm?tab=replenishment')):
         scm_app = next((a for a in apps.get('subscribed', []) if a['appId'] == app_id), {})
         check(f'{name}应用已上线并返回 {path}',
               scm_app.get('name') == name
