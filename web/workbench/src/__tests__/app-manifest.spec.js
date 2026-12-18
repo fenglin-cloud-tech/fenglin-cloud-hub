@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendBiEntries, appendOacEntries, expandAppEntries, normalizeAppManifest } from '../constants'
+import { appendBiEntries, appendMomEntries, appendOacEntries, expandAppEntries, normalizeAppManifest } from '../constants'
 
 describe('工作台应用清单接管', () => {
   it('资产占位在后端未订阅时也接管为可启动的固定资产入口', () => {
@@ -379,5 +379,44 @@ describe('工作台应用清单接管', () => {
 
     const searched = appendOacEntries([], '知识')
     expect(searched.map(item => item.appId)).toEqual(['fl-oac-knowledge'])
+  })
+
+  it('制造域并列展开工艺与 BOM / 生产计划与排程两个入口', () => {
+    const apps = appendMomEntries([
+      { appId: 'fl-exp', name: '丰麟云财务·费用报销', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-exp',
+      'fl-mom-bom',
+      'fl-mom-plan'
+    ])
+    expect(apps[1].name).toBe('丰麟云制造·工艺与 BOM')
+    expect(apps[1].entryPath).toBe('/apps/mom?tab=bom')
+    expect(apps[2].name).toBe('丰麟云制造·生产计划与排程')
+    expect(apps[2].entryPath).toBe('/apps/mom?tab=planning')
+    expect(apps.slice(1).every(item => item.subscription === 'SUBSCRIBED')).toBe(true)
+  })
+
+  it('制造域入口不重复追加，关键词搜索按品牌与名称过滤', () => {
+    const existing = appendMomEntries([
+      { appId: 'fl-mom-bom', name: '丰麟云制造·工艺与 BOM', subscription: 'SUBSCRIBED' }
+    ])
+    expect(existing.filter(item => item.appId === 'fl-mom-bom')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-mom-plan')).toHaveLength(1)
+
+    const searched = appendMomEntries([], '排程')
+    expect(searched.map(item => item.appId)).toEqual(['fl-mom-plan'])
+  })
+
+  it('后端提供 fl-mom 占位时接管为可启动的制造域入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-mom',
+      name: '丰麟云制造',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED'
+    })
+    expect(app.entryPath).toBe('/apps/mom?tab=bom')
+    expect(app.subscription).toBe('SUBSCRIBED')
+    expect(app.availability).toBe('READY')
   })
 })
