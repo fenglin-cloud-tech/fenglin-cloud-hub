@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元 + P31 客户域订单与履约 / 会员与营销 + P33 数据域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；**客户域客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销五单元齐备**；项目域立项与计划/执行与工时/成本与收入三单元齐备；**数据域经营分析驾驶舱/自助分析与报表/指标与数据资产三单元齐备**）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元 + P31 客户域订单与履约 / 会员与营销 + P33 数据域三单元 + P36 制造域工艺与 BOM / 生产计划与排程（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；**客户域客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销五单元齐备**；项目域立项与计划/执行与工时/成本与收入三单元齐备；**数据域经营分析驾驶舱/自助分析与报表/指标与数据资产三单元齐备**；制造域工艺与 BOM（多级 BOM/工艺路线/ECN）与生产计划与排程（MPS/MRP/产能/APS/工单）两单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -103,6 +103,9 @@
 | 指标与数据资产（P33 / FL-BI-03） | 独立入口 `/apps/bi?tab=metric`：指标目录（关键词/主题域/状态）、指标详情（业务定义、统计口径、计算逻辑、负责人、质量分、来源表与分析维度、口径版本台账、指标血缘图）、登记新版本（公式或口径变化时版本号递增并发布 `fl.bi.metric.changed.v1`）、数据资产台账（类型/业务域/规模/敏感级别）、质量规则（`NOT_NULL/UNIQUE/RANGE/REGEX/FRESHNESS`）执行校验与校验记录、业务术语表 |
 | 数据域服务与契约（P33） | `domains/bi` 独立服务（8097）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__bi_rls.sql` 租户 RLS）；契约 `bi.yaml` 覆盖 30 个路径、40+ schema 与 4 个事件 schema；分析数据集为跨域只读快照（订单收入、人力成本、库存成本），数据域不回写来源域 |
 | 数据域权限点（P33） | `bi:dashboard:read/write/publish`、`bi:report:read/write`、`bi:metric:read/write`、`bi:asset:read`（IAM `V24__bi_permissions.sql`：平台管理员/租户管理员/财务经理全量，财务会计可维护报表，其余角色按职责授予只读） |
+| 制造域服务与契约（P36） | `domains/mom` 独立服务（8098）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__mom_rls.sql` 租户 RLS）；契约 `mom.yaml` 覆盖 BOM/工艺路线/ECN/MPS/MRP/产能/APS/工单；发布 `fl.mom.workorder.released.v1` |
+| 制造域权限点（P36） | `mom:bom:read/write/release`、`mom:plan:read/write/run`（IAM `V26__mom_permissions.sql`：租户管理员全量，计划员可维护与运行，车间主管只读 + 工单下达） |
+| 制造域微应用（P36） | `web/mom-app` 独立构建的 ESM 模块（5186，`mom-app.js`），由工作台 `/apps/mom` 动态装载，`tab=bom`（清单/多级结构/工艺路线/ECN）、`tab=planning`（MPS/MRP/产能负荷/APS/工单） |
 | P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）、`fl-bi`（三单元入口 `fl-bi`/`fl-bi-analysis`/`fl-bi-metric`）与 P17 两个入口同为中心已订阅项（含 P34 档案管理、知识库后订阅 33 / 总数 35），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
@@ -175,6 +178,8 @@ scripts/stop-local.sh
 | 客户域服务 | http://localhost:8095 | `/api/crm/**`（端口被占用时用 `FL_CRM_PORT=18095` 覆盖，脚本会同步设置网关 `FL_CRM_URI`） |
 | 数据域微应用（独立） | http://localhost:5185 | 独立构建的 ESM 模块，由工作台 `/apps/bi` 动态装载，`tab=dashboard` / `analysis` / `metric`（端口占用时用 `FL_BI_APP_PORT` 覆盖） |
 | 数据域服务 | http://localhost:8097 | `/api/bi/**`（端口被占用时用 `FL_BI_PORT=18097` 覆盖，脚本会同步设置网关 `FL_BI_URI`） |
+| 制造域微应用（独立） | http://localhost:5186 | 独立构建的 ESM 模块，由工作台 `/apps/mom` 动态装载，`tab=bom` / `planning` |
+| 制造域服务 | http://localhost:8098 | `/api/mom/**`（端口被占用时用 `FL_MOM_PORT=18098` 覆盖，脚本会同步设置网关 `FL_MOM_URI`） |
 
 ### 2.3 演示账号
 
@@ -1145,6 +1150,77 @@ python3 scripts/smoke-test.py
 - 驾驶舱新建/编辑无 UI（`POST/PUT /dashboards` 已具备），联调草稿通过 API 预置；发布动作已走 UI。
 - `EMPLOYEE` 仅授予 `bi:dashboard:read`，可进驾驶舱但不能使用自助分析（数据集接口 403）；如需员工自助分析，应在 IAM 追加 `bi:report:read`。
 
+### 3.15 P36 制造域两单元集成（`mom-integration`，2026-12-18）
+
+制造域后端 `5251f7e`（`domains/mom` 微服务、契约 `mom.yaml`、Flyway 迁移、网关路由、工作台应用清单）与前端 `bf233f0`（`web/mom-app` 工艺与 BOM / 生产计划与排程微应用、`/apps/mom` 宿主）在 P1 收口基线 `5f7527d` 上分别以 `mom-backend` / `mom-frontend` 分支合入集成分支 `mom-integration`（先合后端、再合前端），交付分支 `mom-plan-complete`。两次合并均无文本冲突（后端改 `domains/`、`platform/`、`scripts/`，前端改 `web/` 与根 `package.json`），真实冲突面在「契约 ↔ 前端适配层」。
+
+两个业务单元（服务 `fl-biz-mom`，端口 8098，库 `fl_mom`，权限点 `mom:bom:*` / `mom:plan:*`）：
+
+- **MOM-05 工艺与 BOM**：工厂/车间/工作中心/工作日历与物料主数据、多级 BOM（版本、生效失效、替代料与损耗率）、BOM 多级展开、工艺路线（工序、工序参数、准备/单件/排队工时）、设计变更 ECN（发起 → 提交 → 审批 → 生效，生效落 BOM 行）。
+- **MOM-01 生产计划与排程**：主生产计划 MPS（独立需求、发布、关闭）、MRP（低层码逐层展开、库存与在途净算、计划订单、需求明细）、产能负荷（工作中心日历、负荷率）、简化 APS（有限产能正排、工序衔接）、生产工单头/行与下达事件 `fl.mom.workorder.released.v1`。
+
+#### 3.15.1 契约与前端适配修正（不改变后端业务逻辑）
+
+| # | 类别 | 契约（`mom.yaml` / 后端 DTO） | 前端原实现 | 修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 工艺路线入口 | 工艺路线按物料维护：`GET /api/mom/routings?materialId=`，无 BOM 子资源 | `GET /api/mom/boms/{id}/routing`（契约不存在） | 先取 `GET /boms/{id}` 得 `materialId`，再按物料取路线（草稿优先、否则最新已发布） |
+| 2 | 工序保存 | `PUT /api/mom/routings/{routingId}`，请求体为整单 `RoutingRequest`（工序全量替换） | `PUT /api/mom/boms/{bomId}/routing/operations/{opId}`（契约不存在） | 取路线原值 → 仅替换被编辑工序的工时/参数 → 整单 PUT；非草稿路线禁用编辑（与后端 409 口径一致） |
+| 3 | 路线发布 | `POST /api/mom/routings/{routingId}/release` | `POST /api/mom/boms/{bomId}/routing/release` | 改为契约路径，`bomId` 保留在视图模型供页签联动 |
+| 4 | BOM 详情聚合 | `GET /boms/{id}` 返回扁平 `lines`，多级结构在 `GET /boms/{id}/tree`；无 `versions` 子资源 | 一次取 `boms/{id}` 后直接用内嵌 `versions`/`route` | 详情并行聚合「详情 + 多级树 + 同物料版本列表 + 路线 + ECN」，树节点映射 `quantityPerParent → 标准用量`，替代料行从树里剔除并挂到主料行做优先级标签 |
+| 5 | BOM 清单汇总 | `Bom` 无 `levelCount`，`substitute` 为行级布尔 | 列表直接读 `levelCount/substituteCount` | 列表按多级树推导结构层级（最多补齐 12 条，避免 N+1），替代料数按 `substitute=true` 行统计 |
+| 6 | 损耗率口径 | 契约 `lossRate` 为**百分点**（`2.00 = 2%`） | 适配层把 ≤1 的值放大 100 倍 | 统一按百分点读，避免 0.5% 显示为 50% |
+| 7 | ECN 创建 | `EcnRequest` 必填 `materialId` + `lines[]`（`changeAction/bomLineId/...`），`targetBomId` 关联 BOM | 只提交 `bomId/type/title/reason/impactLines` | 适配层按目标 BOM 当前行生成同等数量的 `UPDATE` 明细（数量/损耗保持原值，等效不改数），表单字段映射 `reason→changeReason`、`bomId→targetBomId` |
+| 8 | ECN 生效 | `POST /api/mom/ecns/{id}/apply`，`APPROVED → EFFECTIVE` | 列表只到「已通过」，无生效入口 | 新增「生效」动作（`mom:bom:release` + `APPROVED` 可点）与 `EFFECTIVE` 状态徽章，mock 传输层同步 |
+| 9 | ECN 字段 | `changeType/changeReason/submittedBy/approvedAt/rejectReason/targetBomId` | 读 `type/reason/applicant/decidedAt/comment/bomId` | `toEcn` 增加契约别名，`impactLines` 回落 `lines.length`，`type` 客户端过滤（契约不支持类型参数） |
+| 10 | MPS 列表 | `Mps` 为「计划头 + `lines[]` 独立需求行」，状态 `DRAFT/RELEASED/CLOSED`，`priority` 为 1~9 整数 | 表格按单行计划渲染，状态 `CONFIRMED`，优先级 `HIGH/MEDIUM/LOW` | 头行拍平为需求行（`id` 取 MPS 头、另存 `lineId`），`RELEASED→CONFIRMED`、`1~3/4~6/7~9 → 高/中/低` |
+| 11 | MPS 新建/确认 | `MpsRequest` 必填 `name/plantId/lines[{materialId,demandDate,quantity}]`；发布为 `POST /mps/{id}/release` | 提交 `materialCode/period/...` 单行扁平体，确认走 `/confirm` | 适配层按物料编码查主数据、取首个工厂拼装 `MpsRequest`，确认映射 `/release` |
+| 12 | MPS 需求行修改 | 契约无需求行更新接口（只有追加行/发布/关闭） | `PUT /api/mom/mps/{id}` | 真实模式明确提示「未提供需求行修改」，不做伪造写入（见 3.15.4） |
+| 13 | MRP 运行 | `POST /api/mom/mrp/runs` 入参仅 `{mpsId, remark}`，结果 `MrpRunDetail{run, demands, plannedOrders}` | 提交需求日期/展望期/批量策略，读取 `results[]` 平铺结构 | 取已发布 MPS 传 `mpsId`；`demands` 与 `plannedOrders` 按物料合并为视图行（毛/净/计划量/`MAKE|BUY`/提前期=需求日−建议下单日/缺料=净需求>0 且无计划订单） |
+| 14 | 最近一次 MRP | 只有 `GET /mrp/runs` 列表 + `GET /mrp/runs/{id}` | `GET /api/mom/mrp/runs/latest`（契约不存在） | 取列表首条再按 ID 读详情，无记录时按 404 交给空态 |
+| 15 | 产能负荷 | `GET /api/mom/capacity/loads` 返回「工作中心 × 日期」扁平行（`requiredMinutes/availableMinutes/loadRate`） | 读 `weeks/rows/cells` 矩阵 | 适配层按周一分组聚合成「工作中心 × 周」矩阵（工时=分钟/60，负荷率=占用/可用，≥85% 饱和、>100% 超载），窗口按数据日期最大 6 周 |
+| 16 | APS 排程 | `GET/POST /api/mom/schedules` 返回工序级扁平行（`plannedStart/End`、`operationSeq`、`priority` 整数） | `GET/POST /api/mom/aps/schedule|reschedule`（契约不存在） | 改为 `/schedules`；按工作中心分组成泳道，日期取 `plannedStart/End`，重新排程传 `{runId, priorityRule, startDate, horizonDays}`（`runId` 取最新 MRP 运行）；无工单量的计划订单任务以工序名展示 |
+| 17 | 工单 | `GET /api/mom/production-orders`、`POST /production-orders/{id}/release`，状态 `DRAFT/RELEASED/CANCELLED`，计划期为 `plannedStartDate/plannedEndDate` | `/api/mom/work-orders`、状态 `PLANNED/…`、`planStart/planEnd` | 路径与字段对齐，`DRAFT→计划`、`CANCELLED` 新增枚举；工单无工作中心字段，页面显示「—」 |
+| 18 | 应用中心清单 | 后端 `wb_app` 应用 ID 为 `fl-mom-bom` / `fl-mom-planning` | 前端 `MOM_PLAN_APP_ID = fl-mom-plan`，与后端 ID 不同 | 前端 ID 对齐后端，`appendMomEntries` 去重后应用中心不再出现重复的「生产计划与排程」 |
+| 19 | 一键启动 | `scripts/start-local.sh` 只启动了 8098 服务 | 制造域微应用 5186 未纳入启动与清单 | 增加 `fl-mom-app` 静态站点（5186）与启动摘要，`/apps/mom` 可直接装载 |
+
+#### 3.15.2 集成验证结果（本机真实运行，2026-12-18）
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | `BUILD SUCCESS`，22 个模块 444 个用例通过，0 失败 / 0 错误 / 0 跳过（制造域 24 个用例：BOM 版本与替代料、ECN 审批生效、MRP 低层码展开、产能与 APS、工单下达、权限、租户隔离、事件幂等、RLS、种子数据、全链路冒烟） |
+| 前端依赖与构建 | `npm install`、`npm run build` | 232 个包安装通过，14 个前端产物全部构建成功（`mom-app` 393.26 kB / gzip 100.94 kB） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个测试文件 / 42 个用例通过（含制造域入口展开与去重） |
+| 制造域测试 | `npm test -w @fl/mom-app` | 4 个测试文件 / 17 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 327 项断言全部通过（含制造域 8098 健康、两个应用入口、BOM→工艺→MPS→MRP→产能→APS→工单下达与跨租户隔离） |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 327 项断言全部通过；`fl_mom` 迁移 `V1/V2/V3` + `V100__mom_rls.sql` 成功，`fl.mom.workorder.released.v1` 经 Outbox `SENT` |
+
+端口说明：本机 8087 / 8088 被预览代理占用，按 README 用 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖启动（网关 `FL_HCM_URI` / `FL_FIN_URI` 由脚本同步，冒烟用 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 覆盖）；制造域服务 8098 与微应用 5186 使用默认端口。
+
+#### 3.15.3 真实模式浏览器联调（PostgreSQL profile，`/apps/mom`，右上角「真实接口」）
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| BOM 多级树 | `/apps/mom?tab=bom&sub=bom` → 多级结构 | `BOM-2026-0002`（草稿）结构层级 2 层、物料行 3；`SF-CTRL-MOD` 展开 `RM-CHIP-01`/`PK-BOX-01` 两个二级件，`RM-STEEL-01` 挂替代料 `RM-STEEL-02`（优先级 1），损耗率 2.0% |
+| 工艺路线 | 工艺路线页签 | `RT-2026-0001`（已发布 V1.0）3 道工序、4 项工艺参数、准备工时 55 min 合计，工时与参数来自 `/api/mom/routings` |
+| ECN 发起审批生效 | ECN 变更 → 发起 ECN（关联 `BOM-2026-0002`、影响 2 行）→ 提交 → 通过 → 生效 | `ECN-2026-0002` 状态 `DRAFT → PENDING → APPROVED → EFFECTIVE`，`fl_mom.mom_ecn` 落库 `EFFECTIVE`，变更明细 `mom_ecn_line` 2 行 |
+| MPS | 生产计划与排程 → MPS 主计划 → 新建（`FG-CTRL-CAB` / 2026-12 / 2027-01-12 / 80 台）→ 确认 | `MPS-2026-0004` 创建为草稿后发布为 `RELEASED`，`fl_mom.mom_mps` + `mom_mps_line` 落库 |
+| MRP 运行 | MRP 运算 → 执行 MRP | `MRP-2026-0003`：5 个物料、毛需求/净需求（钢板毛 326.4 / 净 226.4、芯片毛 1,240 / 净 940）、5 张计划订单（`MAKE` 控制柜 80、控制模块 155；`BUY` 钢板 226.4、芯片 940、包装箱 237），需求日期 2027-01-12 |
+| 产能负荷 | 产能负荷页签 | 3 个工作中心 × 2 周矩阵，平均负荷率 42.0%，瓶颈「总装线」，总负荷/产能 23h / 54.8h，来自 `GET /api/mom/capacity/loads` |
+| APS 排程 | APS 排程 → 重新排程 | `APS-2026-0003`：5 个工序任务、3 个工作中心泳道、12-18 ~ 12-22 窗口，`fl_mom.mom_schedule` 落库 5 行 |
+| 工单下达 | 工单下达 → 下达 `WO-2026-0002` | 状态 `DRAFT → RELEASED`，下达人 `u_tadmin`，`fl.mom.workorder.released.v1` 进入 Outbox 并 `SENT` |
+
+以上请求全部命中真实 `/api/mom/**`（网关 8080 → 制造域 8098），页面右上角为「真实接口」；数据由 `fl_mom` 的 `mom_bom`/`mom_bom_line`、`mom_routing`/`mom_routing_operation`、`mom_ecn`/`mom_ecn_line`、`mom_mps`/`mom_mps_line`、`mom_mrp_run`/`mom_mrp_demand`/`mom_planned_order`、`mom_capacity_load`、`mom_schedule`、`mom_production_order` 与 `outbox_event` 交叉核对（26 张表，Flyway `V1/V2/V3/V100` 全部 success）。
+
+#### 3.15.4 已知限制（本分支未扩展契约）
+
+- MPS 需求行只能新增/发布/关闭，契约无 `PATCH/PUT` 行更新接口，真实模式下「编辑」给出明确提示，不落伪造写入。
+- ECN 表单只维护「影响行数」，适配层按目标 BOM 当前行生成 `UPDATE` 明细（数值不变），行级改数需补前端行编辑器与契约明细编辑；`changeType=ROUTING/BOTH` 的工艺变更后端仍未落地。
+- MRP 运行参数（需求日期、展望期、批量策略、安全库存口径、计划范围）不在 `MrpRunRequest` 中，页面参数仅用于展示，实际口径由已发布 MPS 与物料主数据决定；运行耗时后端未返回，显示 0 ms。
+- 产能负荷为「MRP 计划订单 → 工作中心日负荷」的既有结果，页面不触发计算（计算接口 `POST /capacity/loads` 需 `mom:plan:run`，未接入按钮）。
+- APS 为简化有限产能正排，不支持拖拽调整与资源日历；计划订单任务没有工单数量，甘特条显示工序名。
+- 工单无工作中心字段，「工作中心」列显示「—」；来源 MPS 显示 MPS ID（契约未带 MPS 编号）。
+- 未做万级 BOM 展开与大批量 MRP 压测，毫秒级目标仍以单测/冒烟规模验证。
+
 ## 4. 目录结构
 
 
@@ -1832,6 +1908,7 @@ P1 二十一单元（`档案管理与知识库` 同属「档案与知识」单�
 | 客户域 | `fl-biz-crm` | 8095 | 客户、线索、报价、订单、会员 |
 | 项目域 | `fl-biz-pm` | 8096 | 立项、执行工时、成本收入 |
 | 数据域 | `fl-biz-bi` | 8097 | 驾驶舱、自助分析、指标资产 |
+| 制造域 | `fl-biz-mom` | 8098 | 工艺与 BOM、生产计划与排程 |
 
 中间件服务：IAM 8081、租户 8082、授权 8083、审计 8084、费用 8085。本机 8087/8088 被桌面预览代理占用，须以 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088` 启动，冒烟时同步 `FL_HCM_HEALTH_URL`、`FL_FIN_HEALTH_URL`。
 
@@ -1872,6 +1949,7 @@ P1 二十一单元（`档案管理与知识库` 同属「档案与知识」单�
 | — | — | fl-biz-crm | 49 |
 | — | — | fl-biz-pm | 24 |
 | — | — | fl-biz-bi | 31 |
+| — | — | fl-biz-mom | 24 |
 
 前端：`npm install` + `npm run build`（13 个前端产物）通过；`npm test -w @fl/workbench` 5 个测试文件 39 用例通过；`npm test -w @fl/oac-app` 9 个测试文件 51 用例通过。
 
