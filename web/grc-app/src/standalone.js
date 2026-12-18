@@ -14,7 +14,11 @@ mount('#app', {
     'grc:contract:write',
     'grc:contract:approve',
     'grc:contract:sign',
-    'grc:contract:archive'
+    'grc:contract:archive',
+    'grc:legal:read',
+    'grc:legal:write',
+    'grc:audit:read',
+    'grc:audit:write'
   ],
   roles: ['GRC_ADMIN'],
   // 默认演示数据；?grcMock=0 / VITE_GRC_MOCK=0 显式切换真实接口

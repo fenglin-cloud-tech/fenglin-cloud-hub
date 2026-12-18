@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  auditIssueActionState,
+  auditPlanActionState,
   contractActionState,
   createPermissionSet,
   editState,
   isExpiring,
-  resolveViewMode
+  legalCaseActionState,
+  resolveViewMode,
+  whistleActionState
 } from '../permissions'
 import { GRC_PERMISSIONS } from '../constants'
 
@@ -13,7 +17,11 @@ const FULL = [
   GRC_PERMISSIONS.CONTRACT_WRITE,
   GRC_PERMISSIONS.CONTRACT_APPROVE,
   GRC_PERMISSIONS.CONTRACT_SIGN,
-  GRC_PERMISSIONS.CONTRACT_ARCHIVE
+  GRC_PERMISSIONS.CONTRACT_ARCHIVE,
+  GRC_PERMISSIONS.LEGAL_READ,
+  GRC_PERMISSIONS.LEGAL_WRITE,
+  GRC_PERMISSIONS.AUDIT_READ,
+  GRC_PERMISSIONS.AUDIT_WRITE
 ]
 
 describe('合同权限与动作可用性', () => {
@@ -22,6 +30,22 @@ describe('合同权限与动作可用性', () => {
     expect(createPermissionSet([]).any()).toBe(false)
     expect(resolveViewMode(FULL)).toBe('full')
     expect(resolveViewMode([GRC_PERMISSIONS.READ, GRC_PERMISSIONS.CONTRACT_WRITE])).toBe('owner')
+  })
+
+  it('仅法务或仅审计权限时整应用仍可访问，且只派生对应视角', () => {
+    expect(resolveViewMode([GRC_PERMISSIONS.LEGAL_READ, GRC_PERMISSIONS.LEGAL_WRITE])).toBe('legal')
+    expect(resolveViewMode([GRC_PERMISSIONS.AUDIT_READ, GRC_PERMISSIONS.AUDIT_WRITE])).toBe('audit')
+    expect(resolveViewMode([GRC_PERMISSIONS.AUDIT_WRITE])).toBe('audit')
+  })
+
+  it('域通配与写权限隐含同域读取权限', () => {
+    const can = createPermissionSet(['grc:legal:*'])
+    expect(can.has(GRC_PERMISSIONS.LEGAL_READ)).toBe(true)
+    expect(can.has(GRC_PERMISSIONS.LEGAL_WRITE)).toBe(true)
+    expect(can.has(GRC_PERMISSIONS.AUDIT_READ)).toBe(false)
+
+    const audit = createPermissionSet([GRC_PERMISSIONS.AUDIT_WRITE])
+    expect(audit.has(GRC_PERMISSIONS.AUDIT_READ)).toBe(true)
   })
 
   it('待审批合同仅审批动作可用，签署动作禁用并给出原因', () => {
@@ -68,5 +92,42 @@ describe('合同权限与动作可用性', () => {
     const expireDate = soon.toISOString().slice(0, 10)
     expect(isExpiring({ status: 'ACTIVE', expireDate }, 30)).toBe(true)
     expect(isExpiring({ status: 'DRAFT', expireDate }, 30)).toBe(false)
+  })
+
+  it('案件阶段只能向前推进，结案后禁用并说明原因', () => {
+    const can = permission => permission === GRC_PERMISSIONS.LEGAL_WRITE
+    const inProgress = legalCaseActionState({ stage: 'EVIDENCE' }, { can })
+    expect(inProgress.advance.allowed).toBe(true)
+    expect(inProgress.nextStage).toBe('FIRST_HEARING')
+    expect(inProgress.nextStageLabel).toBe('一审开庭')
+
+    const closed = legalCaseActionState({ stage: 'CLOSED' }, { can })
+    expect(closed.advance.allowed).toBe(false)
+    expect(closed.advance.visible).toBe(true)
+    expect(closed.advance.reason).toContain('不可继续推进')
+
+    const readonly = legalCaseActionState({ stage: 'EVIDENCE' }, { can: () => false })
+    expect(readonly.advance.visible).toBe(false)
+    expect(readonly.advance.reason).toContain('grc:legal:write')
+  })
+
+  it('审计计划与举报调查按流程推进，关闭后禁用', () => {
+    const can = permission => permission === GRC_PERMISSIONS.AUDIT_WRITE
+    const plan = auditPlanActionState({ status: 'APPROVED' }, { can })
+    expect(plan.advance.allowed).toBe(true)
+    expect(plan.nextStatus).toBe('IN_PROGRESS')
+    expect(auditPlanActionState({ status: 'CLOSED' }, { can }).advance.allowed).toBe(false)
+
+    const whistle = whistleActionState({ status: 'RECEIVED' }, { can })
+    expect(whistle.advance.allowed).toBe(true)
+    expect(whistleActionState({ status: 'DISMISSED' }, { can }).advance.allowed).toBe(false)
+  })
+
+  it('审计问题关闭后整改动作禁用并给出原因', () => {
+    const can = permission => permission === GRC_PERMISSIONS.AUDIT_WRITE
+    expect(auditIssueActionState({ status: 'RECTIFYING' }, { can }).rectify.allowed).toBe(true)
+    const closed = auditIssueActionState({ status: 'CLOSED' }, { can })
+    expect(closed.rectify.allowed).toBe(false)
+    expect(closed.rectify.reason).toContain('无需继续整改')
   })
 })

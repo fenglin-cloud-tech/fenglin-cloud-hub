@@ -3,6 +3,15 @@
 import { createSeed } from './data'
 import { daysUntil, today } from '../format'
 
+const LEGAL_STAGE_LABELS = {
+  INTAKE: '立案受理',
+  EVIDENCE: '证据准备',
+  FIRST_HEARING: '一审开庭',
+  JUDGMENT: '判决裁决',
+  ENFORCEMENT: '执行阶段',
+  CLOSED: '已结案'
+}
+
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function fail(status, code, message) {
@@ -686,6 +695,206 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     return clone(party)
   }
 
+  function filterList(items, query, fields) {
+    const keyword = String(query.keyword || '').trim().toLowerCase()
+    let list = items.slice()
+    if (query.status && query.status !== 'ALL') {
+      list = list.filter(item => item.status === query.status)
+    }
+    if (query.stage && query.stage !== 'ALL') {
+      list = list.filter(item => item.stage === query.stage)
+    }
+    if (query.type && query.type !== 'ALL') {
+      list = list.filter(item => item.type === query.type)
+    }
+    if (query.department && query.department !== 'ALL') {
+      list = list.filter(item => item.department === query.department)
+    }
+    if (keyword) {
+      list = list.filter(item =>
+        fields
+          .map(field => item[field])
+          .join(' ')
+          .toLowerCase()
+          .includes(keyword)
+      )
+    }
+    return list
+  }
+
+  function requireLegalCase(id) {
+    const record = state.legalCases.find(item => item.id === id)
+    if (!record) {
+      throw fail(404, 'FL400404', '案件不存在或已删除')
+    }
+    return record
+  }
+
+  function advanceLegalCase(id, payload) {
+    const record = requireLegalCase(id)
+    const stages = ['INTAKE', 'EVIDENCE', 'FIRST_HEARING', 'JUDGMENT', 'ENFORCEMENT', 'CLOSED']
+    const current = stages.indexOf(record.stage)
+    const target = payload.stage || stages[Math.min(current + 1, stages.length - 1)]
+    if (!stages.includes(target)) {
+      throw fail(400, 'FL400400', '无效的案件阶段')
+    }
+    if (stages.indexOf(target) <= current) {
+      throw fail(409, 'FL400409', '案件阶段只能向前推进')
+    }
+    if (target === record.stage) {
+      throw fail(409, 'FL400409', '案件已处于最终阶段')
+    }
+    record.stage = target
+    record.updatedAt = nowText()
+    record.timeline = [
+      {
+        id: nextId('lt'),
+        at: nowText(),
+        type: target,
+        title: `阶段推进至${LEGAL_STAGE_LABELS[target] || target}`,
+        operator: payload.operator || '王敏',
+        detail: payload.comment || '案件阶段推进'
+      },
+      ...(record.timeline || [])
+    ]
+    return clone(record)
+  }
+
+  function createConsultation(payload) {
+    const title = requireText(payload.title, '请填写咨询标题')
+    const question = requireText(payload.question, '请填写咨询问题')
+    const item = {
+      id: nextId('cs'),
+      ticketNo: `LQ-${new Date().getFullYear()}-${String(state.consultations.length + 35).padStart(4, '0')}`,
+      title,
+      department: payload.department || '法务部',
+      requester: payload.requester || '当前用户',
+      category: payload.category || '合同审查',
+      priority: payload.priority || 'MEDIUM',
+      status: 'OPEN',
+      assignee: '',
+      question,
+      answer: '',
+      createdAt: today(),
+      dueDate: payload.dueDate || '',
+      answeredAt: ''
+    }
+    state.consultations.unshift(item)
+    return clone(item)
+  }
+
+  function createLegalRisk(payload) {
+    const title = requireText(payload.title, '请填写风险标题')
+    const probability = Math.min(5, Math.max(1, Number(payload.probability) || 1))
+    const impact = Math.min(5, Math.max(1, Number(payload.impact) || 1))
+    const score = probability * impact
+    const level = score >= 20 ? 'CRITICAL' : score >= 12 ? 'HIGH' : score >= 6 ? 'MEDIUM' : 'LOW'
+    const item = {
+      id: nextId('lr'),
+      riskNo: `LR-${new Date().getFullYear()}-${String(state.legalRisks.length + 1).padStart(3, '0')}`,
+      title,
+      category: payload.category || '合同履约',
+      source: payload.source || '人工登记',
+      department: payload.department || '法务部',
+      probability,
+      impact,
+      score,
+      level,
+      trend: 'FLAT',
+      status: 'OPEN',
+      owner: payload.owner || '王敏',
+      identifiedDate: today(),
+      dueDate: payload.dueDate || '',
+      mitigation: payload.mitigation || '',
+      linkedCaseNo: payload.linkedCaseNo || ''
+    }
+    state.legalRisks.unshift(item)
+    return clone(item)
+  }
+
+  function createLegalFee(payload) {
+    const amount = Number(payload.amount)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw fail(400, 'FL400400', '请输入有效的费用金额')
+    }
+    const item = {
+      id: nextId('lf'),
+      feeNo: `LF-${new Date().getFullYear()}-${String(state.legalFees.length + 18).padStart(4, '0')}`,
+      caseNo: payload.caseNo || '',
+      type: payload.type || 'OTHER',
+      payee: requireText(payload.payee, '请填写收款方'),
+      amount,
+      currency: 'CNY',
+      status: 'PLANNED',
+      invoiceNo: '',
+      incurredDate: payload.incurredDate || today(),
+      applicant: payload.applicant || '当前用户',
+      remark: payload.remark || ''
+    }
+    state.legalFees.unshift(item)
+    return clone(item)
+  }
+
+  function requireAuditPlan(id) {
+    const plan = state.auditPlans.find(item => item.id === id || item.planNo === id)
+    if (!plan) {
+      throw fail(404, 'FL400404', '审计计划不存在')
+    }
+    return plan
+  }
+
+  function advanceAuditPlan(id, payload) {
+    const plan = requireAuditPlan(id)
+    const flow = ['DRAFT', 'APPROVED', 'IN_PROGRESS', 'REVIEW', 'CLOSED']
+    const current = flow.indexOf(plan.status)
+    const target = payload.status || flow[Math.min(current + 1, flow.length - 1)]
+    if (!flow.includes(target) || flow.indexOf(target) <= current) {
+      throw fail(409, 'FL400409', '审计计划状态只能按流程推进')
+    }
+    plan.status = target
+    if (target === 'CLOSED') {
+      plan.progress = 100
+    }
+    plan.updatedAt = nowText()
+    return clone(plan)
+  }
+
+  function rectifyAuditIssue(id, payload) {
+    const issue = state.auditIssues.find(item => item.id === id)
+    if (!issue) {
+      throw fail(404, 'FL400404', '审计问题不存在')
+    }
+    if (issue.status === 'CLOSED') {
+      throw fail(409, 'FL400409', '问题已关闭')
+    }
+    const progress = Math.min(100, Math.max(0, Number(payload.progress ?? issue.progress) || 0))
+    issue.progress = progress
+    if (payload.rectification) {
+      issue.rectification = payload.rectification
+    }
+    issue.status = progress >= 100 ? 'PENDING_VERIFY' : 'RECTIFYING'
+    issue.updatedAt = nowText()
+    return clone(issue)
+  }
+
+  function advanceWhistle(id, payload) {
+    const record = state.whistleCases.find(item => item.id === id)
+    if (!record) {
+      throw fail(404, 'FL400404', '举报案件不存在')
+    }
+    const flow = ['RECEIVED', 'INVESTIGATING', 'REVIEW', 'CLOSED']
+    const current = flow.indexOf(record.status)
+    if (!flow.includes(payload.status) || flow.indexOf(payload.status) <= current) {
+      throw fail(409, 'FL400409', '举报调查状态只能按流程推进')
+    }
+    record.status = payload.status
+    if (payload.findings) {
+      record.findings = payload.findings
+    }
+    record.updatedAt = nowText()
+    return clone(record)
+  }
+
   async function handle(path, { method = 'GET', body } = {}) {
     const { pathname, query } = splitPath(path)
     const verb = method.toUpperCase()
@@ -811,6 +1020,124 @@ export function createMockTransport(seed = createSeed(), options = {}) {
 
     if (pathname === '/api/grc/reminders' && verb === 'GET') {
       return listReminders(query.days)
+    }
+
+    // ---------- 法务与诉讼 ----------
+    if (pathname === '/api/grc/legal/cases' && verb === 'GET') {
+      const items = filterList(state.legalCases, query, ['caseNo', 'title', 'counterparty', 'court', 'owner'])
+      return { items: clone(items), total: items.length }
+    }
+
+    const legalCaseMatch = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)$/)
+    if (legalCaseMatch && verb === 'GET') {
+      const record = requireLegalCase(legalCaseMatch[1])
+      return clone(record)
+    }
+
+    const legalCaseAdvance = pathname.match(/^\/api\/grc\/legal\/cases\/([^/]+)\/advance$/)
+    if (legalCaseAdvance && verb === 'POST') {
+      return advanceLegalCase(legalCaseAdvance[1], payload)
+    }
+
+    if (pathname === '/api/grc/legal/lawyers' && verb === 'GET') {
+      const items = filterList(state.lawyers, query, ['name', 'firm', 'licenseNo', 'partner'])
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/grc/legal/consultations' && verb === 'GET') {
+      const items = filterList(state.consultations, query, ['ticketNo', 'title', 'requester', 'department', 'category'])
+      return { items: clone(items), total: items.length }
+    }
+    if (pathname === '/api/grc/legal/consultations' && verb === 'POST') {
+      return createConsultation(payload)
+    }
+
+    if (pathname === '/api/grc/legal/ip-assets' && verb === 'GET') {
+      const items = filterList(state.ipAssets, query, ['ipNo', 'name', 'applicationNo', 'ownerDept', 'inventors'])
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/grc/legal/risks' && verb === 'GET') {
+      const items = filterList(state.legalRisks, query, ['riskNo', 'title', 'category', 'department', 'owner'])
+      return { items: clone(items), total: items.length }
+    }
+    if (pathname === '/api/grc/legal/risks' && verb === 'POST') {
+      return createLegalRisk(payload)
+    }
+
+    if (pathname === '/api/grc/legal/fees' && verb === 'GET') {
+      const items = filterList(state.legalFees, query, ['feeNo', 'caseNo', 'payee', 'applicant', 'invoiceNo'])
+      return {
+        items: clone(items),
+        total: items.length,
+        summary: {
+          amount: sum(items, item => item.amount),
+          paid: sum(items.filter(item => item.status === 'PAID'), item => item.amount),
+          pending: sum(items.filter(item => ['PLANNED', 'APPROVED'].includes(item.status)), item => item.amount)
+        }
+      }
+    }
+    if (pathname === '/api/grc/legal/fees' && verb === 'POST') {
+      return createLegalFee(payload)
+    }
+
+    // ---------- 内控与审计 ----------
+    if (pathname === '/api/grc/audit/risk-matrix' && verb === 'GET') {
+      const items = filterList(state.auditRisks, query, ['code', 'name', 'process', 'department', 'owner'])
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/grc/audit/controls' && verb === 'GET') {
+      const items = filterList(state.auditControls, query, ['controlNo', 'name', 'process', 'owner', 'objective'])
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/grc/audit/plans' && verb === 'GET') {
+      const items = filterList(state.auditPlans, query, ['planNo', 'name', 'scope', 'lead'])
+      return { items: clone(items), total: items.length }
+    }
+
+    const auditPlanMatch = pathname.match(/^\/api\/grc\/audit\/plans\/([^/]+)$/)
+    if (auditPlanMatch && verb === 'GET') {
+      return clone(requireAuditPlan(auditPlanMatch[1]))
+    }
+
+    const auditPlanAdvance = pathname.match(/^\/api\/grc\/audit\/plans\/([^/]+)\/advance$/)
+    if (auditPlanAdvance && verb === 'POST') {
+      return advanceAuditPlan(auditPlanAdvance[1], payload)
+    }
+
+    if (pathname === '/api/grc/audit/workpapers' && verb === 'GET') {
+      const items = filterList(state.workpapers, query, ['paperNo', 'title', 'planNo', 'preparer', 'conclusion'])
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/grc/audit/issues' && verb === 'GET') {
+      const items = filterList(state.auditIssues, query, ['issueNo', 'title', 'department', 'owner', 'rectification'])
+      return {
+        items: clone(items),
+        total: items.length,
+        summary: {
+          open: items.filter(item => ['OPEN', 'RECTIFYING', 'OVERDUE'].includes(item.status)).length,
+          overdue: items.filter(item => item.status === 'OVERDUE').length,
+          closed: items.filter(item => item.status === 'CLOSED').length
+        }
+      }
+    }
+
+    const issueRectify = pathname.match(/^\/api\/grc\/audit\/issues\/([^/]+)\/rectify$/)
+    if (issueRectify && verb === 'POST') {
+      return rectifyAuditIssue(issueRectify[1], payload)
+    }
+
+    if (pathname === '/api/grc/audit/whistleblowing' && verb === 'GET') {
+      const items = filterList(state.whistleCases, query, ['caseNo', 'summary', 'department', 'investigator', 'findings'])
+      return { items: clone(items), total: items.length }
+    }
+
+    const whistleAdvance = pathname.match(/^\/api\/grc\/audit\/whistleblowing\/([^/]+)\/advance$/)
+    if (whistleAdvance && verb === 'POST') {
+      return advanceWhistle(whistleAdvance[1], payload)
     }
 
     throw fail(404, 'FL400404', `mock 未实现该接口：${verb} ${pathname}`)

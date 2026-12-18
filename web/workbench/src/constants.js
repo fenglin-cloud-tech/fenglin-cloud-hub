@@ -147,6 +147,21 @@ const APP_MANIFEST_OVERRIDES = {
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
+  // 法务与诉讼、内控与审计复用合同微应用，按页签深链
+  'fl-ctr-legal': {
+    name: '丰麟云合同·法务与诉讼',
+    description: '诉讼仲裁案件与阶段推进、外聘律师与律所、法律咨询、知识产权、法律风险与法律费用',
+    entryPath: '/apps/grc?tab=legal',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  'fl-ctr-audit': {
+    name: '丰麟云合同·内控与审计',
+    description: '风险矩阵、内控流程与关键控制点、审计计划与项目、审计底稿、问题整改与举报调查',
+    entryPath: '/apps/grc?tab=audit',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
   // 薪酬域占位由前端接管为可启动的薪酬与个税微应用
   'fl-pay': {
     name: '丰麟云人力·薪酬与个税',
@@ -272,6 +287,29 @@ export const MOM_PLAN_APP_ID = 'fl-mom-planning'
 export const MOM_EXECUTION_APP_ID = 'fl-mom-execution'
 export const MOM_QUALITY_APP_ID = 'fl-mom-quality'
 export const MOM_EQUIPMENT_APP_ID = 'fl-mom-equipment'
+
+export const GRC_LEGAL_APP_ID = 'fl-ctr-legal'
+export const GRC_AUDIT_APP_ID = 'fl-ctr-audit'
+
+const GRC_LEGAL_ENTRY = {
+  appId: GRC_LEGAL_APP_ID,
+  name: '丰麟云合同·法务与诉讼',
+  brand: '丰麟云合同',
+  domain: 'GRC',
+  description: '诉讼仲裁案件台账与阶段推进、外聘律师与律所、法律咨询工单、知识产权与法律风险台账、法律费用',
+  initial: '法',
+  entryPath: '/apps/grc?tab=legal'
+}
+
+const GRC_AUDIT_ENTRY = {
+  appId: GRC_AUDIT_APP_ID,
+  name: '丰麟云合同·内控与审计',
+  brand: '丰麟云合同',
+  domain: 'GRC',
+  description: '风险矩阵、内控流程与关键控制点、审计计划与项目、审计底稿、问题与整改跟踪、举报与调查',
+  initial: '审',
+  entryPath: '/apps/grc?tab=audit'
+}
 
 const BI_DASHBOARD_ENTRY = {
   appId: BI_DASHBOARD_APP_ID,
@@ -531,8 +569,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、法务与诉讼、内控与审计、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-ctr-legal', 'fl-ctr-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -561,6 +599,14 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(HCM_PERF_APP_ID)) {
         result.push({ ...app, ...HCM_PERF_ENTRY, lastUsedAt: '' })
+      }
+    }
+    if (app?.appId === 'fl-ctr' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(GRC_LEGAL_APP_ID)) {
+        result.push({ ...app, ...GRC_LEGAL_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(GRC_AUDIT_APP_ID)) {
+        result.push({ ...app, ...GRC_AUDIT_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-fin' && app.subscription === 'SUBSCRIBED') {

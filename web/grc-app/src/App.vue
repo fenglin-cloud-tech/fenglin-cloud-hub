@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import DashboardView from './components/DashboardView.vue'
 import ContractListView from './components/ContractListView.vue'
@@ -9,6 +9,8 @@ import ContractActionDialog from './components/ContractActionDialog.vue'
 import TemplateLibraryView from './components/TemplateLibraryView.vue'
 import PartyView from './components/PartyView.vue'
 import ReminderView from './components/ReminderView.vue'
+import LegalWorkspace from './components/legal/LegalWorkspace.vue'
+import AuditWorkspace from './components/audit/AuditWorkspace.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import { GRC_PERMISSIONS, NAV_GROUPS, PERSONAS, TABS } from './constants'
 import {
@@ -55,6 +57,16 @@ const PAGE_META = {
     kicker: 'COUNTERPARTY',
     title: '相对方',
     desc: '客户、供应商与合作伙伴的相对方档案、合作状态与合同金额分布，起草合同时直接引用。'
+  },
+  legal: {
+    kicker: 'LEGAL & LITIGATION',
+    title: '法务与诉讼',
+    desc: '诉讼仲裁案件、外聘律师与律所、法律咨询、知识产权、法律风险与费用一体化管理。'
+  },
+  audit: {
+    kicker: 'INTERNAL CONTROL & AUDIT',
+    title: '内控与审计',
+    desc: '风险矩阵、内控流程与关键控制点、审计计划与项目、底稿、整改跟踪与举报调查闭环。'
   }
 }
 
@@ -106,6 +118,15 @@ const client = computed(() =>
   })
 )
 
+provide('grc', {
+  get client() {
+    return client.value
+  },
+  permissionSet,
+  showToast,
+  userName: props.userName || '当前用户'
+})
+
 const navGroups = computed(() => {
   const allowed = new Set(TABS.filter(tab => permissionSet.value.has(tab.permission)).map(tab => tab.key))
   return NAV_GROUPS.map(group => ({
@@ -120,6 +141,7 @@ const initialTab = readParam('tab')
 const activeTab = ref(
   allowedTabs.value.includes(initialTab) ? initialTab : (allowedTabs.value[0] || 'dashboard')
 )
+const workspaceKey = ref(0)
 
 const meta = reactive({
   types: [],
@@ -345,6 +367,8 @@ function refreshCurrent() {
     loadLibrary()
   } else if (activeTab.value === 'parties') {
     loadParties()
+  } else if (activeTab.value === 'legal' || activeTab.value === 'audit') {
+    workspaceKey.value += 1
   }
 }
 
@@ -566,10 +590,12 @@ onBeforeUnmount(() => {
 
     <div v-if="denied" class="grc-main">
       <div class="grc-card grc-denied">
-        <h3>无合同全生命周期访问权限</h3>
+        <h3>无治理、风险与合规访问权限</h3>
         <p class="grc-muted">
-          当前账号缺少 <code>grc:read</code> 权限，无法查看合同、模板条款、相对方与到期提醒。
-          请联系租户管理员在角色中授予丰麟云合同权限。
+          当前账号缺少 <code>grc:read</code>、<code>grc:legal:read</code> 或
+          <code>grc:audit:read</code> 权限，无法查看合同、法务与诉讼、内控与审计数据。
+          请联系租户管理员在角色中授予对应读取权限；办理动作还需要
+          <code>grc:legal:write</code> 或 <code>grc:audit:write</code>。
         </p>
         <button class="grc-btn primary" type="button" style="margin-top: 16px;" @click="refreshAll">
           重新检查权限
@@ -578,7 +604,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="grc-shell">
-      <aside class="grc-side" aria-label="合同全生命周期导航">
+      <aside class="grc-side" aria-label="治理、风险与合规导航">
         <div v-for="group in navGroups" :key="group.key" class="grc-nav-group">
           <span class="grc-nav-label">{{ group.label }}</span>
           <button
@@ -594,9 +620,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="grc-side-foot">
-          <strong>合同全生命周期 · 微应用</strong>
+          <strong>治理、风险与合规 · 微应用</strong>
           租户 {{ tenantName || '—' }}<br />
-          到期提醒 {{ reminders.days }} 天 · 权限 {{ effectivePermissions.length }} 项
+          到期提醒 {{ reminders.days }} 天 · 权限 {{ effectivePermissions.length }} 项<br />
+          合同 / 法务与诉讼 / 内控与审计统一入口
         </div>
       </aside>
 
@@ -610,7 +637,7 @@ onBeforeUnmount(() => {
             <p class="grc-page-desc">{{ currentPage.desc }}</p>
           </div>
           <div class="grc-page-actions">
-            <span class="grc-muted" style="font-size: 11.5px;">合同档案 {{ today() }} · 租户级隔离</span>
+            <span class="grc-muted" style="font-size: 11.5px;">GRC 档案 {{ today() }} · 租户级隔离</span>
             <button
               v-if="canWrite && ['contracts', 'templates', 'dashboard'].includes(activeTab)"
               class="grc-btn small primary"
@@ -698,6 +725,18 @@ onBeforeUnmount(() => {
           :loading="parties.loading"
           :error="parties.error"
           @retry="loadParties"
+        />
+
+        <LegalWorkspace
+          v-else-if="activeTab === 'legal'"
+          :key="`legal-${workspaceKey}-${mockEnabled}`"
+          :permission-set="permissionSet"
+        />
+
+        <AuditWorkspace
+          v-else-if="activeTab === 'audit'"
+          :key="`audit-${workspaceKey}-${mockEnabled}`"
+          :permission-set="permissionSet"
         />
       </main>
     </div>

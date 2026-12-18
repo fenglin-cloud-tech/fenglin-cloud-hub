@@ -1,7 +1,11 @@
 // 权限校验与动作可用性：入口按权限点隐藏，状态不满足时禁用并给出原因
 import {
+  AUDIT_PLAN_STATUS_MAP,
   CONTRACT_ACTIONS,
   GRC_PERMISSIONS,
+  LEGAL_CASE_STAGE_FLOW,
+  LEGAL_CASE_STAGE_MAP,
+  PERMISSION_LABELS,
   PERSONAS,
   PERSONA_MAP,
   TABS
@@ -10,33 +14,79 @@ import { daysUntil } from './format'
 
 export { GRC_PERMISSIONS }
 
+/**
+ * 权限集合：
+ * - has(permission)：精确命中，或命中域通配 grc:legal:* / grc:audit:* / grc:* / *
+ * - 具备写权限时同时视为具备同域读权限（后端仍会二次校验）
+ */
 export function createPermissionSet(permissions = []) {
-  const values = Array.isArray(permissions) ? permissions : []
-  const set = new Set(values.filter(Boolean))
+  const values = Array.isArray(permissions) ? permissions.filter(Boolean) : []
+  const set = new Set(values)
+  const wildcards = new Set(
+    values
+      .filter(item => item === '*' || String(item).endsWith(':*'))
+      .map(item => String(item).replace(/\*$/, ''))
+  )
+
+  function granted(permission) {
+    if (!permission) {
+      return false
+    }
+    if (set.has(permission)) {
+      return true
+    }
+    const parts = String(permission).split(':')
+    for (let index = parts.length - 1; index > 0; index -= 1) {
+      if (wildcards.has(`${parts.slice(0, index).join(':')}:`)) {
+        return true
+      }
+    }
+    if (wildcards.has('')) {
+      return true
+    }
+    if (String(permission).endsWith(':read')) {
+      return granted(permission.replace(/:read$/, ':write'))
+    }
+    return false
+  }
+
   return {
     values: [...set],
-    has: permission => set.has(permission),
-    any: () => [...set].some(item => item.startsWith('grc:'))
+    has: granted,
+    any: () => values.some(item => String(item).startsWith('grc:') || item === '*')
   }
 }
 
 /**
- * denied：无 grc:read，整个微应用拒绝访问
- * full：同时具备合同写、审批、签署与归档权限（合同管理员）
- * owner / legal / archive / readonly：按权限点组合派生
+ * denied：无合同、法务或审计任一读取权限，整个微应用拒绝访问
+ * full：合同全生命周期 + 法务 + 审计读写全覆盖（合同管理员）
+ * legal / audit：仅法务或仅审计角色
+ * owner / archive / readonly：按合同权限点组合派生
  */
 export function resolveViewMode(permissions = []) {
   const can = createPermissionSet(permissions)
-  if (!can.has(GRC_PERMISSIONS.READ)) {
+  const contractRead = can.has(GRC_PERMISSIONS.READ)
+  const legalRead = can.has(GRC_PERMISSIONS.LEGAL_READ)
+  const auditRead = can.has(GRC_PERMISSIONS.AUDIT_READ)
+  if (!contractRead && !legalRead && !auditRead) {
     return 'denied'
   }
   if (
+    contractRead &&
     can.has(GRC_PERMISSIONS.CONTRACT_WRITE) &&
     can.has(GRC_PERMISSIONS.CONTRACT_APPROVE) &&
     can.has(GRC_PERMISSIONS.CONTRACT_SIGN) &&
-    can.has(GRC_PERMISSIONS.CONTRACT_ARCHIVE)
+    can.has(GRC_PERMISSIONS.CONTRACT_ARCHIVE) &&
+    legalRead &&
+    auditRead
   ) {
     return 'full'
+  }
+  if (!contractRead && legalRead && !auditRead) {
+    return 'legal'
+  }
+  if (!contractRead && auditRead && !legalRead) {
+    return 'audit'
   }
   if (can.has(GRC_PERMISSIONS.CONTRACT_APPROVE) || can.has(GRC_PERMISSIONS.CONTRACT_SIGN)) {
     return 'legal'
@@ -62,10 +112,13 @@ export function personaByPermissions(permissions = []) {
   if (mode === 'owner') {
     return PERSONAS[1]
   }
-  if (mode === 'legal' || mode === 'archive') {
+  if (mode === 'legal') {
     return PERSONAS[2]
   }
-  return PERSONAS[3]
+  if (mode === 'audit') {
+    return PERSONAS[3]
+  }
+  return PERSONAS[4]
 }
 
 export function visibleTabs(permissions = []) {
@@ -176,4 +229,135 @@ export function editState(contract, { can } = {}) {
     return denied(`仅草稿或已驳回合同可编辑，当前为${STATUS_TEXT[contract.status] || contract.status}`)
   }
   return ALLOWED
+}
+
+/* ---------- 法务与诉讼、内控与审计动作 ---------- */
+
+export function actionState({
+  can,
+  permission,
+  allowed = true,
+  missingReason = '',
+  denyReason = ''
+} = {}) {
+  const granted = typeof can === 'function' ? can(permission) : true
+  if (!granted) {
+    return { visible: false, allowed: false, reason: missingReason || `缺少权限 ${permission}` }
+  }
+  if (!allowed) {
+    return { visible: true, allowed: false, reason: denyReason }
+  }
+  return { visible: true, allowed: true, reason: '' }
+}
+
+function hasOf(permissionSet, can) {
+  return permission => (permissionSet ? permissionSet.has(permission) : Boolean(can?.(permission)))
+}
+
+/** 案件下一阶段：结案后不可推进 */
+export function legalCaseNextStage(stage) {
+  const index = LEGAL_CASE_STAGE_FLOW.indexOf(stage)
+  if (index < 0 || index >= LEGAL_CASE_STAGE_FLOW.length - 1) {
+    return ''
+  }
+  return LEGAL_CASE_STAGE_FLOW[index + 1]
+}
+
+export function legalCaseActionState(row, { permissionSet, can } = {}) {
+  const has = hasOf(permissionSet, can)
+  const stage = row?.stage || 'INTAKE'
+  const next = legalCaseNextStage(stage)
+  return {
+    advance: actionState({
+      can: has,
+      permission: GRC_PERMISSIONS.LEGAL_WRITE,
+      allowed: Boolean(next),
+      missingReason: '缺少法务事项办理权限 grc:legal:write',
+      denyReason: '案件已结案，不可继续推进阶段'
+    }),
+    nextStage: next,
+    nextStageLabel: next ? LEGAL_CASE_STAGE_MAP[next]?.label || next : ''
+  }
+}
+
+/** 法务新增类动作（咨询工单、风险登记、费用登记） */
+export function legalCreateState({ permissionSet, can, label = '法务事项' } = {}) {
+  const has = hasOf(permissionSet, can)
+  return actionState({
+    can: has,
+    permission: GRC_PERMISSIONS.LEGAL_WRITE,
+    missingReason: `缺少法务事项办理权限 grc:legal:write，无法新增${label}`
+  })
+}
+
+const AUDIT_PLAN_FLOW = ['DRAFT', 'APPROVED', 'IN_PROGRESS', 'REVIEW', 'CLOSED']
+
+export function auditPlanNextStatus(status) {
+  const index = AUDIT_PLAN_FLOW.indexOf(status)
+  if (index < 0 || index >= AUDIT_PLAN_FLOW.length - 1) {
+    return ''
+  }
+  return AUDIT_PLAN_FLOW[index + 1]
+}
+
+export function auditPlanActionState(plan, { permissionSet, can } = {}) {
+  const has = hasOf(permissionSet, can)
+  const status = plan?.status || 'DRAFT'
+  const next = auditPlanNextStatus(status)
+  return {
+    advance: actionState({
+      can: has,
+      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      allowed: Boolean(next),
+      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      denyReason: '审计项目已关闭，不可继续推进'
+    }),
+    nextStatus: next,
+    nextStatusLabel: next ? AUDIT_PLAN_STATUS_MAP[next]?.label || next : ''
+  }
+}
+
+export function auditIssueActionState(issue, { permissionSet, can } = {}) {
+  const has = hasOf(permissionSet, can)
+  const status = issue?.status || 'OPEN'
+  return {
+    rectify: actionState({
+      can: has,
+      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      allowed: !['CLOSED'].includes(status),
+      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      denyReason: '问题已关闭，无需继续整改'
+    })
+  }
+}
+
+export function whistleActionState(row, { permissionSet, can } = {}) {
+  const has = hasOf(permissionSet, can)
+  const status = row?.status || 'RECEIVED'
+  return {
+    advance: actionState({
+      can: has,
+      permission: GRC_PERMISSIONS.AUDIT_WRITE,
+      allowed: !['CLOSED', 'DISMISSED'].includes(status),
+      missingReason: '缺少内控审计办理权限 grc:audit:write',
+      denyReason: '举报调查已结案'
+    })
+  }
+}
+
+export function auditWriteState({ permissionSet, can, label = '审计事项' } = {}) {
+  const has = hasOf(permissionSet, can)
+  return actionState({
+    can: has,
+    permission: GRC_PERMISSIONS.AUDIT_WRITE,
+    missingReason: `缺少内控审计办理权限 grc:audit:write，无法办理${label}`
+  })
+}
+
+/** 权限说明条：列出当前角色缺失的权限，解释入口为何隐藏/禁用 */
+export function missingPermissionNotes(permissionSet, permissions = []) {
+  const has = hasOf(permissionSet)
+  return permissions
+    .filter(item => !has(item))
+    .map(item => ({ permission: item, label: PERMISSION_LABELS[item] || item }))
 }
