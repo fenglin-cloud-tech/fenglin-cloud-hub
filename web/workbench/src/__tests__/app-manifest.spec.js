@@ -167,6 +167,9 @@ describe('工作台应用清单接管', () => {
       'fl-fin-ap',
       'fl-fin-budget',
       'fl-fin-tax',
+      'fl-fin-travel',
+      'fl-fin-treasury',
+      'fl-fin-consolidation',
       'fl-asset'
     ])
     expect(apps[1].entryPath).toBe('/apps/fin?tab=ar')
@@ -177,6 +180,42 @@ describe('工作台应用清单接管', () => {
     expect(apps[3].name).toBe('丰麟云财务·全面预算')
     expect(apps[4].entryPath).toBe('/apps/fin?tab=tax')
     expect(apps[4].name).toBe('丰麟云财务·税务与发票')
+    expect(apps[5].entryPath).toBe('/apps/fin?tab=travel')
+    expect(apps[5].name).toBe('丰麟云财务·商旅与差旅')
+    expect(apps[6].entryPath).toBe('/apps/fin?tab=treasury')
+    expect(apps[6].name).toBe('丰麟云财务·资金与银企')
+    expect(apps[7].entryPath).toBe('/apps/fin?tab=consolidation')
+    expect(apps[7].name).toBe('丰麟云财务·集团合并')
+  })
+
+  it('商旅、资金与合并占位也接管为可启动入口', () => {
+    const travel = normalizeAppManifest({
+      appId: 'fl-fin-travel',
+      name: '丰麟云财务·商旅与差旅',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    const treasury = normalizeAppManifest({
+      appId: 'fl-fin-treasury',
+      name: '丰麟云财务·资金与银企',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    const consolidation = normalizeAppManifest({
+      appId: 'fl-fin-consolidation',
+      name: '丰麟云财务·集团合并',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(travel.entryPath).toBe('/apps/fin?tab=travel')
+    expect(travel.availability).toBe('READY')
+    expect(treasury.entryPath).toBe('/apps/fin?tab=treasury')
+    expect(treasury.availability).toBe('READY')
+    expect(consolidation.entryPath).toBe('/apps/fin?tab=consolidation')
+    expect(consolidation.availability).toBe('READY')
   })
 
   it('应收应付入口不重复展开已存在的清单项', () => {

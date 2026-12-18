@@ -3,6 +3,43 @@ import { createArMockTransport } from './ar/mock'
 import { createApMockTransport } from './ap/mock'
 import { createBudgetMockTransport } from './budget/mock'
 import { createTaxMockTransport } from './tax/mock'
+import { createTravelMockTransport } from './travel/mock'
+import {
+  toTravelBooking,
+  toTravelBookings,
+  toTravelDashboard,
+  toTravelReconciliation,
+  toTravelReconciliations,
+  toTravelRequest,
+  toTravelRequestCreate,
+  toTravelRequests,
+  toTravelStandards
+} from './travel/backend'
+import { createTreasuryMockTransport } from './treasury/mock'
+import {
+  toTreasuryAccounts,
+  toTreasuryBill,
+  toTreasuryBills,
+  toTreasuryDashboard,
+  toTreasuryInstruction,
+  toTreasuryInstructionCreate,
+  toTreasuryInstructions,
+  toTreasuryPlan,
+  toTreasuryPlans,
+  toTreasuryPositions,
+  toTreasurySweep
+} from './treasury/backend'
+import { createConsolidationMockTransport } from './consolidation/mock'
+import {
+  toConsolidatedStatements,
+  toConsolidationDisclosure,
+  toConsolidationStructure,
+  toEliminationCreate,
+  toEliminationEntries,
+  toEliminationEntry,
+  toIntercompanyTransaction,
+  toIntercompanyTransactions
+} from './consolidation/backend'
 import {
   budgetCurrentIds,
   toBudgetChecksFromReport,
@@ -187,15 +224,30 @@ export function createApi({
   arTransport,
   apTransport,
   budgetTransport,
-  taxTransport
+  taxTransport,
+  travelTransport,
+  treasuryTransport,
+  consolidationTransport
 } = {}) {
   const mockTransport = mock ? (transport || createMockTransport()) : null
   const arMock = mock ? (arTransport || createArMockTransport()) : null
   const apMock = mock ? (apTransport || createApMockTransport()) : null
   const budgetMock = mock ? (budgetTransport || createBudgetMockTransport()) : null
   const taxMock = mock ? (taxTransport || createTaxMockTransport()) : null
+  const travelMock = mock ? (travelTransport || createTravelMockTransport()) : null
+  const treasuryMock = mock ? (treasuryTransport || createTreasuryMockTransport()) : null
+  const consolidationMock = mock ? (consolidationTransport || createConsolidationMockTransport()) : null
 
   async function request(path, { method = 'GET', body } = {}) {
+    if (consolidationMock && consolidationMock.handles(path)) {
+      return consolidationMock.handle(path, { method, body, actor: userName })
+    }
+    if (treasuryMock && treasuryMock.handles(path)) {
+      return treasuryMock.handle(path, { method, body, actor: userName })
+    }
+    if (travelMock && travelMock.handles(path)) {
+      return travelMock.handle(path, { method, body, actor: userName })
+    }
     if (budgetMock && budgetMock.handles(path)) {
       return budgetMock.handle(path, { method, body, actor: userName })
     }
@@ -338,7 +390,59 @@ export function createApi({
       taxPayments: params => request(withQuery('/api/fin/tax/payments', params)),
       payTax: (id, body) =>
         request(`/api/fin/tax/payments/${id}/pay`, { method: 'POST', body }),
-      taxLedger: params => request(withQuery('/api/fin/tax/ledger', params))
+      taxLedger: params => request(withQuery('/api/fin/tax/ledger', params)),
+      // 商旅与差旅（mock 传输层直接返回视图模型）
+      travelDashboard: () => request('/api/fin/travel/dashboard'),
+      travelRequests: params => request(withQuery('/api/fin/travel/requests', params)),
+      createTravelRequest: body => request('/api/fin/travel/requests', { method: 'POST', body }),
+      submitTravelRequest: id =>
+        request(`/api/fin/travel/requests/${id}/submit`, { method: 'POST', body: {} }),
+      approveTravelRequest: (id, body) =>
+        request(`/api/fin/travel/requests/${id}/approve`, { method: 'POST', body }),
+      rejectTravelRequest: (id, body) =>
+        request(`/api/fin/travel/requests/${id}/reject`, { method: 'POST', body }),
+      travelStandards: params => request(withQuery('/api/fin/travel/standards', params)),
+      travelBookings: params => request(withQuery('/api/fin/travel/bookings', params)),
+      changeTravelBooking: (id, body) =>
+        request(`/api/fin/travel/bookings/${id}/change`, { method: 'POST', body }),
+      cancelTravelBooking: (id, body) =>
+        request(`/api/fin/travel/bookings/${id}/cancel`, { method: 'POST', body }),
+      travelReconciliations: params => request(withQuery('/api/fin/travel/reconciliations', params)),
+      writeBackTravelReconciliation: (id, body) =>
+        request(`/api/fin/travel/reconciliations/${id}/write-back`, { method: 'POST', body }),
+      // 资金与银企（mock 传输层直接返回视图模型）
+      treasuryDashboard: () => request('/api/fin/treasury/dashboard'),
+      treasuryAccounts: params => request(withQuery('/api/fin/treasury/accounts', params)),
+      treasuryPlans: params => request(withQuery('/api/fin/treasury/plans', params)),
+      submitTreasuryPlan: id =>
+        request(`/api/fin/treasury/plans/${id}/submit`, { method: 'POST', body: {} }),
+      treasuryInstructions: params => request(withQuery('/api/fin/treasury/instructions', params)),
+      createTreasuryInstruction: body =>
+        request('/api/fin/treasury/instructions', { method: 'POST', body }),
+      submitTreasuryInstruction: id =>
+        request(`/api/fin/treasury/instructions/${id}/submit`, { method: 'POST', body: {} }),
+      executeTreasuryInstruction: (id, body) =>
+        request(`/api/fin/treasury/instructions/${id}/execute`, { method: 'POST', body }),
+      treasuryPositions: () => request('/api/fin/treasury/positions'),
+      treasuryBills: params => request(withQuery('/api/fin/treasury/bills', params)),
+      endorseTreasuryBill: (id, body) =>
+        request(`/api/fin/treasury/bills/${id}/endorse`, { method: 'POST', body }),
+      treasurySweep: () => request('/api/fin/treasury/sweep'),
+      // 集团合并（mock 传输层直接返回视图模型）
+      consolidationStructure: () => request('/api/fin/consolidation/structure'),
+      intercompanyTransactions: params =>
+        request(withQuery('/api/fin/consolidation/intercompany', params)),
+      matchIntercompany: (id, body) =>
+        request(`/api/fin/consolidation/intercompany/${id}/match`, { method: 'POST', body }),
+      eliminations: params => request(withQuery('/api/fin/consolidation/eliminations', params)),
+      createElimination: body =>
+        request('/api/fin/consolidation/eliminations', { method: 'POST', body }),
+      postElimination: (id, body) =>
+        request(`/api/fin/consolidation/eliminations/${id}/post`, { method: 'POST', body }),
+      consolidatedStatements: params =>
+        request(withQuery('/api/fin/consolidation/statements', params)),
+      consolidationDisclosure: params =>
+        request(withQuery('/api/fin/consolidation/disclosure', params))
     }
   }
 
@@ -909,7 +1013,163 @@ export function createApi({
       const summaryViews = toTaxSummaries(summaries).items
       const paymentViews = toTaxPaymentsFromPage(payments).items
       return toTaxLedgerReport(ledger, voucherIndex(summaryViews, paymentViews))
-    }
+    },
+    // 商旅与差旅：真实模式按 /api/fin/travel/** 调用，经 travel/backend.js 适配
+    travelDashboard: async () => {
+      const [requests, bookings, reconciliations, dashboard] = await Promise.all([
+        fetchAll('/api/fin/travel/requests', {}, 500),
+        fetchAll('/api/fin/travel/bookings', {}, 500),
+        fetchAll('/api/fin/travel/reconciliations', {}, 120),
+        request('/api/fin/travel/dashboard').catch(() => null)
+      ])
+      return toTravelDashboard({ requests, bookings, reconciliations, dashboard })
+    },
+    travelRequests: async params =>
+      toTravelRequests(await request(withQuery('/api/fin/travel/requests', {
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined,
+        keyword: params?.keyword,
+        page: params?.page,
+        size: params?.size
+      }))),
+    createTravelRequest: async body =>
+      toTravelRequest(await request('/api/fin/travel/requests', {
+        method: 'POST',
+        body: toTravelRequestCreate(body)
+      })),
+    submitTravelRequest: async id =>
+      toTravelRequest(await request(`/api/fin/travel/requests/${id}/submit`, { method: 'POST', body: {} })),
+    approveTravelRequest: async (id, body) =>
+      toTravelRequest(await request(`/api/fin/travel/requests/${id}/approve`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    rejectTravelRequest: async (id, body) =>
+      toTravelRequest(await request(`/api/fin/travel/requests/${id}/reject`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    travelStandards: async params =>
+      toTravelStandards(await request(withQuery('/api/fin/travel/standards', {
+        level: params?.level && params.level !== 'ALL' ? params.level : undefined,
+        cityTier: params?.cityTier && params.cityTier !== 'ALL' ? params.cityTier : undefined
+      }))),
+    travelBookings: async params =>
+      toTravelBookings(await request(withQuery('/api/fin/travel/bookings', {
+        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    changeTravelBooking: async (id, body) =>
+      toTravelBooking(await request(`/api/fin/travel/bookings/${id}/change`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    cancelTravelBooking: async (id, body) =>
+      toTravelBooking(await request(`/api/fin/travel/bookings/${id}/cancel`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    travelReconciliations: async params =>
+      toTravelReconciliations(await request(withQuery('/api/fin/travel/reconciliations', {
+        period: params?.period
+      }))),
+    writeBackTravelReconciliation: async (id, body) =>
+      toTravelReconciliation(await request(`/api/fin/travel/reconciliations/${id}/write-back`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    // 资金与银企：真实模式按 /api/fin/treasury/** 调用，经 treasury/backend.js 适配
+    treasuryDashboard: async () => {
+      const [accounts, instructions, plans, positions, dashboard] = await Promise.all([
+        fetchAll('/api/fin/treasury/accounts', {}, 200),
+        fetchAll('/api/fin/treasury/instructions', {}, 300),
+        fetchAll('/api/fin/treasury/plans', {}, 200),
+        request('/api/fin/treasury/positions').catch(() => null),
+        request('/api/fin/treasury/dashboard').catch(() => null)
+      ])
+      return toTreasuryDashboard({ accounts, instructions, plans, positions, dashboard })
+    },
+    treasuryAccounts: async params =>
+      toTreasuryAccounts(await request(withQuery('/api/fin/treasury/accounts', {
+        keyword: params?.keyword
+      }))),
+    treasuryPlans: async params =>
+      toTreasuryPlans(await request(withQuery('/api/fin/treasury/plans', {
+        period: params?.period,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    submitTreasuryPlan: async id =>
+      toTreasuryPlan(await request(`/api/fin/treasury/plans/${id}/submit`, { method: 'POST', body: {} })),
+    treasuryInstructions: async params =>
+      toTreasuryInstructions(await request(withQuery('/api/fin/treasury/instructions', {
+        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    createTreasuryInstruction: async body =>
+      toTreasuryInstruction(await request('/api/fin/treasury/instructions', {
+        method: 'POST',
+        body: toTreasuryInstructionCreate(body)
+      })),
+    submitTreasuryInstruction: async id =>
+      toTreasuryInstruction(await request(`/api/fin/treasury/instructions/${id}/submit`, {
+        method: 'POST',
+        body: {}
+      })),
+    executeTreasuryInstruction: async (id, body) =>
+      toTreasuryInstruction(await request(`/api/fin/treasury/instructions/${id}/execute`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    treasuryPositions: async () =>
+      toTreasuryPositions(await request('/api/fin/treasury/positions')),
+    treasuryBills: async params =>
+      toTreasuryBills(await request(withQuery('/api/fin/treasury/bills', {
+        type: params?.type && params.type !== 'ALL' ? params.type : undefined,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    endorseTreasuryBill: async (id, body) =>
+      toTreasuryBill(await request(`/api/fin/treasury/bills/${id}/endorse`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    treasurySweep: async () => toTreasurySweep(await request('/api/fin/treasury/sweep')),
+    // 集团合并：真实模式按 /api/fin/consolidation/** 调用，经 consolidation/backend.js 适配
+    consolidationStructure: async () =>
+      toConsolidationStructure(await request('/api/fin/consolidation/structure')),
+    intercompanyTransactions: async params =>
+      toIntercompanyTransactions(await request(withQuery('/api/fin/consolidation/intercompany', {
+        period: params?.period,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    matchIntercompany: async (id, body) =>
+      toIntercompanyTransaction(await request(`/api/fin/consolidation/intercompany/${id}/match`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    eliminations: async params =>
+      toEliminationEntries(await request(withQuery('/api/fin/consolidation/eliminations', {
+        period: params?.period,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined
+      }))),
+    createElimination: async body =>
+      toEliminationEntry(await request('/api/fin/consolidation/eliminations', {
+        method: 'POST',
+        body: toEliminationCreate(body)
+      })),
+    postElimination: async (id, body) =>
+      toEliminationEntry(await request(`/api/fin/consolidation/eliminations/${id}/post`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    consolidatedStatements: async params =>
+      toConsolidatedStatements(await request(withQuery('/api/fin/consolidation/statements', {
+        period: params?.period,
+        standard: params?.standard
+      }))),
+    consolidationDisclosure: async params =>
+      toConsolidationDisclosure(await request(withQuery('/api/fin/consolidation/disclosure', {
+        period: params?.period,
+        scope: params?.scope
+      })))
   }
 }
 

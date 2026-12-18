@@ -116,6 +116,21 @@ const APP_MANIFEST_OVERRIDES = {
     description: '税率税码、销项/进项发票池、查验登记、增值税与附加税、企业所得税、税款缴纳与税务台账',
     entryPath: '/apps/fin?tab=tax'
   },
+  'fl-fin-travel': {
+    name: '丰麟云财务·商旅与差旅',
+    description: '出差申请与审批、差旅标准对照、机票酒店用车预订、改签取消、月度对账与回写报销',
+    entryPath: '/apps/fin?tab=travel'
+  },
+  'fl-fin-treasury': {
+    name: '丰麟云财务·资金与银企',
+    description: '银行账户、资金计划、收付款指令与执行、头寸与余额、票据管理与资金归集',
+    entryPath: '/apps/fin?tab=treasury'
+  },
+  'fl-fin-consolidation': {
+    name: '丰麟云财务·集团合并',
+    description: '合并架构与持股、内部交易对账、抵消分录、合并三表与多口径披露',
+    entryPath: '/apps/fin?tab=consolidation'
+  },
   // 资产域占位由前端接管为可启动的固定资产微应用：后端清单仍为 PLANNED / 未订阅时也允许进入
   'fl-asset': {
     name: '丰麟云资产·固定资产',
@@ -229,6 +244,9 @@ export const FIN_AR_APP_ID = 'fl-fin-ar'
 export const FIN_AP_APP_ID = 'fl-fin-ap'
 export const FIN_BUDGET_APP_ID = 'fl-fin-budget'
 export const FIN_TAX_APP_ID = 'fl-fin-tax'
+export const FIN_TRAVEL_APP_ID = 'fl-fin-travel'
+export const FIN_TREASURY_APP_ID = 'fl-fin-treasury'
+export const FIN_CONSOLIDATION_APP_ID = 'fl-fin-consolidation'
 
 export const SCM_PURCHASE_APP_ID = 'fl-scm-purchase'
 export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
@@ -475,6 +493,36 @@ const FIN_TAX_ENTRY = {
   entryPath: '/apps/fin?tab=tax'
 }
 
+const FIN_TRAVEL_ENTRY = {
+  appId: FIN_TRAVEL_APP_ID,
+  name: '丰麟云财务·商旅与差旅',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '出差申请与审批、差旅标准对照、机票酒店用车预订、改签取消、月度对账与回写报销',
+  initial: '旅',
+  entryPath: '/apps/fin?tab=travel'
+}
+
+const FIN_TREASURY_ENTRY = {
+  appId: FIN_TREASURY_APP_ID,
+  name: '丰麟云财务·资金与银企',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '银行账户、资金计划、收付款指令与执行、头寸与余额、票据管理与资金归集',
+  initial: '资',
+  entryPath: '/apps/fin?tab=treasury'
+}
+
+const FIN_CONSOLIDATION_ENTRY = {
+  appId: FIN_CONSOLIDATION_APP_ID,
+  name: '丰麟云财务·集团合并',
+  brand: '丰麟云财务',
+  domain: 'FIN',
+  description: '合并架构与持股、内部交易对账、抵消分录、合并三表与多口径披露',
+  initial: '并',
+  entryPath: '/apps/fin?tab=consolidation'
+}
+
 export function normalizeAppManifest(app) {
   if (!app) {
     return app
@@ -484,7 +532,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -527,6 +575,15 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(FIN_TAX_APP_ID)) {
         result.push({ ...app, ...FIN_TAX_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_TRAVEL_APP_ID)) {
+        result.push({ ...app, ...FIN_TRAVEL_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_TREASURY_APP_ID)) {
+        result.push({ ...app, ...FIN_TREASURY_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(FIN_CONSOLIDATION_APP_ID)) {
+        result.push({ ...app, ...FIN_CONSOLIDATION_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-scm' && app.subscription === 'SUBSCRIBED') {

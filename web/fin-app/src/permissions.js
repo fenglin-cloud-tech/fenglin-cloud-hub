@@ -42,18 +42,18 @@ export function findPersona(key) {
 export function personaByPermissions(permissions = []) {
   const mode = resolveViewMode(permissions)
   if (mode === 'full') {
-    return PERSONAS[0]
+    return findPersona('chief')
   }
   if (mode === 'maker') {
-    return PERSONAS[1]
+    return findPersona('maker')
   }
   if (mode === 'reviewer') {
-    return PERSONAS[2]
+    return findPersona('reviewer')
   }
   if (mode === 'readonly') {
-    return PERSONAS[3]
+    return findPersona('readonly')
   }
-  return PERSONAS[0]
+  return findPersona('chief')
 }
 
 function deny(reason) {

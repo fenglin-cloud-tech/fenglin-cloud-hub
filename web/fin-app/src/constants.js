@@ -22,7 +22,16 @@ export const FIN_PERMISSIONS = {
   BUDGET_APPROVE: 'fin:budget:approve',
   TAX_READ: 'fin:tax:read',
   TAX_WRITE: 'fin:tax:write',
-  TAX_FILE: 'fin:tax:file'
+  TAX_FILE: 'fin:tax:file',
+  TRAVEL_READ: 'fin:travel:read',
+  TRAVEL_WRITE: 'fin:travel:write',
+  TRAVEL_APPROVE: 'fin:travel:approve',
+  TREASURY_READ: 'fin:treasury:read',
+  TREASURY_WRITE: 'fin:treasury:write',
+  TREASURY_EXECUTE: 'fin:treasury:execute',
+  CONSOLIDATION_READ: 'fin:consolidation:read',
+  CONSOLIDATION_WRITE: 'fin:consolidation:write',
+  CONSOLIDATION_APPROVE: 'fin:consolidation:approve'
 }
 
 export const ACCOUNT_CATEGORIES = [
@@ -91,6 +100,9 @@ export const TABS = [
   { key: 'ap', label: '应付与结算', permission: 'fin:ap:read' },
   { key: 'budget', label: '全面预算', permission: 'fin:budget:read' },
   { key: 'tax', label: '税务与发票', permission: 'fin:tax:read' },
+  { key: 'travel', label: '商旅与差旅', permission: 'fin:travel:read' },
+  { key: 'treasury', label: '资金与银企', permission: 'fin:treasury:read' },
+  { key: 'consolidation', label: '集团合并', permission: 'fin:consolidation:read' },
   { key: 'periods', label: '期间管理', permission: 'fin:read' },
   { key: 'reports', label: '财务报表', permission: 'fin:report:read' }
 ]
@@ -100,6 +112,9 @@ export const TAB_PERMISSION_LABELS = {
   'fin:ap:read': '查看应付与结算',
   'fin:budget:read': '查看全面预算',
   'fin:tax:read': '查看税务与发票',
+  'fin:travel:read': '查看商旅与差旅',
+  'fin:treasury:read': '查看资金与银企',
+  'fin:consolidation:read': '查看集团合并',
   'fin:report:read': '查看财务报表'
 }
 
@@ -140,9 +155,18 @@ export const PERSONAS = [
       'fin:budget:approve',
       'fin:tax:read',
       'fin:tax:write',
-      'fin:tax:file'
+      'fin:tax:file',
+      'fin:travel:read',
+      'fin:travel:write',
+      'fin:travel:approve',
+      'fin:treasury:read',
+      'fin:treasury:write',
+      'fin:treasury:execute',
+      'fin:consolidation:read',
+      'fin:consolidation:write',
+      'fin:consolidation:approve'
     ],
-    note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证，也不能审批本人编制的预算版本'
+    note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证，也不能审批本人编制的预算版本或本人提交的出差申请'
   },
   {
     key: 'maker',
@@ -163,9 +187,13 @@ export const PERSONAS = [
       'fin:budget:write',
       'fin:tax:read',
       'fin:tax:write',
-      'fin:tax:file'
+      'fin:tax:file',
+      'fin:travel:read',
+      'fin:travel:write',
+      'fin:treasury:read',
+      'fin:consolidation:read'
     ],
-    note: '可维护科目、制单、开票与发票登记，可编制预算、维护税码，无收款/付款核销与预算审批权限'
+    note: '可维护科目、制单、开票与发票登记，可编制预算与出差申请、维护税码；无收付款核销、审批与资金执行权限'
   },
   {
     key: 'reviewer',
@@ -179,16 +207,35 @@ export const PERSONAS = [
       'fin:ap:read',
       'fin:budget:read',
       'fin:budget:approve',
-      'fin:tax:read'
+      'fin:tax:read',
+      'fin:travel:read',
+      'fin:travel:approve',
+      'fin:treasury:read',
+      'fin:consolidation:read',
+      'fin:consolidation:approve'
     ],
-    note: '仅审核待审核凭证、审批预算版本并查看往来与税务，不可制单、编制预算或办理涉税业务'
+    note: '审核待审核凭证、审批预算版本与出差申请、审批抵消分录，可查看往来、资金与合并报表，不可制单或办理资金执行'
+  },
+  {
+    key: 'treasurer',
+    label: '资金主管',
+    roles: ['FIN_TREASURER'],
+    permissions: [
+      'fin:read',
+      'fin:travel:read',
+      'fin:treasury:read',
+      'fin:treasury:write',
+      'fin:treasury:execute',
+      'fin:consolidation:read'
+    ],
+    note: '可维护资金计划与收付款指令、执行银企直连指令；差旅仅可查看，合并报表只读'
   },
   {
     key: 'readonly',
     label: '只读查看',
     roles: ['FIN_VIEWER'],
     permissions: ['fin:read'],
-    note: '仅可浏览科目与凭证，报表需 fin:report:read'
+    note: '仅可浏览科目与凭证；应收应付、预算、税务、商旅、资金与合并需对应 fin:*:read 权限'
   }
 ]
 
