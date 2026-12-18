@@ -6,6 +6,7 @@ import OrderFormDialog from './OrderFormDialog.vue'
 import OrderConvertDialog from './OrderConvertDialog.vue'
 import ShipmentDialog from './ShipmentDialog.vue'
 import ReturnDialog from './ReturnDialog.vue'
+import PaymentDialog from './PaymentDialog.vue'
 import InvoiceLinkDialog from './InvoiceLinkDialog.vue'
 import FulfillmentView from './FulfillmentView.vue'
 import DrawerShell from '../DrawerShell.vue'
@@ -30,6 +31,7 @@ const form = reactive({ open: false, submitting: false, error: '' })
 const convert = reactive({ open: false, submitting: false, error: '' })
 const shipment = reactive({ open: false, submitting: false, error: '' })
 const returnState = reactive({ open: false, submitting: false, error: '' })
+const payment = reactive({ open: false, submitting: false, error: '' })
 const invoice = reactive({ open: false, loading: false, submitting: false, error: '', candidates: [] })
 
 const accounts = ref([])
@@ -154,6 +156,19 @@ async function confirmOrder() {
   }
 }
 
+async function allocateOrder() {
+  try {
+    detail.order = await client.value.allocateOrder(detail.order.id, {
+      warehouseId: 'WH-MAIN',
+      warehouseName: '主仓'
+    })
+    showToast('库存已分配（主仓），可登记发货')
+    await loadOrders()
+  } catch (error) {
+    showToast(`分配失败：${error.message}`)
+  }
+}
+
 function openShipment() {
   shipment.error = ''
   shipment.open = true
@@ -195,14 +210,34 @@ async function submitReturn(body) {
   returnState.submitting = true
   returnState.error = ''
   try {
-    detail.order = await client.value.returnOrder(detail.order.id, body)
+    detail.order = await client.value.returnOrder(detail.order.id, { ...body, order: detail.order })
     returnState.open = false
-    showToast('退货已登记，订单状态更新为已退货')
+    showToast('退货已登记，退货记录已写入订单')
     await loadOrders()
   } catch (error) {
     returnState.error = error.message
   } finally {
     returnState.submitting = false
+  }
+}
+
+function openPayment() {
+  payment.error = ''
+  payment.open = true
+}
+
+async function submitPayment(body) {
+  payment.submitting = true
+  payment.error = ''
+  try {
+    detail.order = await client.value.registerOrderPayment(detail.order.id, body)
+    payment.open = false
+    showToast('回款已登记，回款状态已更新')
+    await loadOrders()
+  } catch (error) {
+    payment.error = error.message
+  } finally {
+    payment.submitting = false
   }
 }
 
@@ -220,13 +255,13 @@ async function openInvoice() {
   }
 }
 
-async function submitInvoice(invoiceIds) {
+async function submitInvoice(payload) {
   invoice.submitting = true
   invoice.error = ''
   try {
-    detail.order = await client.value.linkOrderInvoices(detail.order.id, invoiceIds)
+    detail.order = await client.value.linkOrderInvoices(detail.order.id, payload)
     invoice.open = false
-    showToast(`已关联 ${invoiceIds.length} 张发票，回款状态已按发票汇总`)
+    showToast(`发票 ${payload.invoiceNo} 已关联，已开票金额按发票汇总`)
     await loadOrders()
   } catch (error) {
     invoice.error = error.message
@@ -314,9 +349,11 @@ onMounted(loadOrders)
         :actions="detailActions"
         @retry="detail.order && openDetail(detail.order)"
         @confirm="confirmOrder"
+        @allocate="allocateOrder"
         @ship="openShipment"
         @receive="receiveOrder"
         @return="openReturn"
+        @payment="openPayment"
         @invoice="openInvoice"
       />
     </DrawerShell>
@@ -366,6 +403,15 @@ onMounted(loadOrders)
       :error="invoice.error"
       @close="invoice.open = false"
       @submit="submitInvoice"
+    />
+
+    <PaymentDialog
+      v-if="payment.open"
+      :order="detail.order"
+      :submitting="payment.submitting"
+      :error="payment.error"
+      @close="payment.open = false"
+      @submit="submitPayment"
     />
   </div>
 </template>

@@ -9,9 +9,13 @@ import {
   toActivityRequest,
   toAdvanceRequest,
   toAggregate,
+  toAllocationRequest,
   toCampaign,
+  toCampaignMember,
+  toCampaignMemberRequest,
   toCampaignPage,
   toCampaignRequest,
+  toCampaignRoi,
   toContact,
   toContactRequest,
   toContract,
@@ -22,15 +26,17 @@ import {
   toCoupon,
   toCouponPage,
   toCouponRequest,
-  toInvoiceBrief,
+  toInvoiceRequest,
   toLead,
   toLeadPage,
   toLeadQuery,
   toLeadRequest,
+  toLevelRequest,
   toMember,
   toMemberPage,
   toMemberRequest,
   toMeta,
+  toMetricRequest,
   toOpportunity,
   toOpportunityPage,
   toOpportunityQuery,
@@ -41,12 +47,15 @@ import {
   toOrderPage,
   toOrderQuery,
   toOrderRequest,
+  toPaymentRequest,
+  toPointsEntry,
   toPointsPage,
   toPointsRequest,
   toQuote,
   toQuotePage,
   toQuoteQuery,
   toQuoteRequest,
+  toReceiveRequest,
   toReturnRequest,
   toSegment,
   toSegmentPage,
@@ -471,19 +480,25 @@ export function createApi({
       { method: 'POST', body: mock ? body : toOrderRequest(body) },
       toOrder
     ),
+    // 契约以 POST /orders + quoteId / contractId 表达「报价/合同转入」
     createOrderFromQuote: body => call(
-      '/api/crm/orders/from-quote',
+      '/api/crm/orders',
       { method: 'POST', body: mock ? body : toOrderFromQuoteRequest(body) },
       toOrder
     ),
     createOrderFromContract: body => call(
-      '/api/crm/orders/from-contract',
+      '/api/crm/orders',
       { method: 'POST', body: mock ? body : toOrderFromContractRequest(body) },
       toOrder
     ),
     confirmOrder: id => call(
       `/api/crm/orders/${id}/confirm`,
       { method: 'POST', body: {} },
+      toOrder
+    ),
+    allocateOrder: (id, body = {}) => call(
+      `/api/crm/orders/${id}/allocate`,
+      { method: 'POST', body: mock ? body : toAllocationRequest(body) },
       toOrder
     ),
     shipOrder: (id, body) => call(
@@ -493,46 +508,41 @@ export function createApi({
     ),
     receiveOrder: (id, body) => call(
       `/api/crm/orders/${id}/receive`,
-      { method: 'POST', body: mock ? body : { receiver: body?.receiver } },
+      { method: 'POST', body: mock ? body : toReceiveRequest(body) },
       toOrder
     ),
     returnOrder: (id, body) => call(
-      `/api/crm/orders/${id}/return`,
+      `/api/crm/orders/${id}/returns`,
       { method: 'POST', body: mock ? body : toReturnRequest(body) },
       toOrder
     ),
+    registerOrderPayment: (id, body) => call(
+      `/api/crm/orders/${id}/payments`,
+      { method: 'POST', body: mock ? body : toPaymentRequest(body) },
+      toOrder
+    ),
+    // 契约无「候选发票」接口：真实模式直接展示订单已关联发票，新增关联走 /invoices 登记
     orderInvoiceCandidates: async id => {
       if (mock) {
         return call(`/api/crm/orders/${id}/invoice-candidates`, {},
           payload => (Array.isArray(payload) ? payload : (payload?.items || [])))
       }
-      try {
-        const payload = await request(`/api/crm/orders/${id}/invoice-candidates`)
-        const items = Array.isArray(payload) ? payload : (payload?.items || [])
-        return items.map(toInvoiceBrief)
-      } catch (error) {
-        if (![404, 405, 501].includes(error.status)) {
-          throw error
-        }
-      }
-      // 契约未提供候选接口时，按订单客户回查发票列表
       const detail = toOrder(await request(`/api/crm/orders/${id}`))
-      const payload = await request(withQuery('/api/crm/invoices', {
-        accountId: detail.accountId,
-        pageSize: 100
-      }))
-      const items = Array.isArray(payload) ? payload : (payload?.items || payload?.content || [])
-      return items.map(toInvoiceBrief)
+      return detail.invoices
     },
-    linkOrderInvoices: (id, invoiceIds) => call(
+    linkOrderInvoices: (id, invoice) => call(
       `/api/crm/orders/${id}/invoices`,
-      { method: 'POST', body: { invoiceIds } },
+      { method: 'POST', body: mock ? invoice : toInvoiceRequest(invoice) },
       toOrder
     ),
 
     // 会员与营销
+    memberLevels: () => call('/api/crm/member-levels', {}, payload => (Array.isArray(payload) ? payload : [])),
     members: params => call(
-      withQuery('/api/crm/members', params),
+      withQuery('/api/crm/members', mock ? params : {
+        ...params,
+        levelCode: params?.level && params.level !== 'ALL' ? params.level : undefined
+      }),
       {},
       toMemberPage
     ),
@@ -553,15 +563,56 @@ export function createApi({
       payload => (mock
         ? payload
         : {
-            member: toMember(payload.member || payload),
-            entry: payload.entry || null
+            member: toMember(payload),
+            entry: null
           })
     ),
-    points: params => call(
-      withQuery('/api/crm/points', params),
-      {},
-      toPointsPage
+    changeMemberLevel: (id, body) => call(
+      `/api/crm/members/${id}/level`,
+      { method: 'POST', body: mock ? body : toLevelRequest(body) },
+      toMember
     ),
+    memberPointsLedger: (id, limit = 50) => call(
+      withQuery(`/api/crm/members/${id}/points/ledger`, { limit }),
+      {},
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toPointsEntry)
+    ),
+    // 契约无全局积分台账：真实模式按会员聚合台账后本地分页
+    points: async params => {
+      if (mock) {
+        return call(withQuery('/api/crm/points', params), {}, toPointsPage)
+      }
+      const memberPage = toMemberPage(await request(withQuery('/api/crm/members', { page: '1', size: '100' })))
+      const batches = await Promise.all(memberPage.items.map(item =>
+        request(withQuery(`/api/crm/members/${item.id}/points/ledger`, { limit: 100 }))
+          .then(payload => (Array.isArray(payload) ? payload : (payload?.items || []))
+            .map(entry => toPointsEntry({ ...entry, memberName: item.name, memberNo: item.no })))
+          .catch(() => [])))
+      const keyword = String(params?.keyword || '').trim()
+      const type = params?.type && params.type !== 'ALL' ? params.type : ''
+      const rows = batches.flat()
+        .filter(entry => !type || entry.type === type)
+        .filter(entry => !keyword
+          || `${entry.memberName}${entry.memberNo || ''}${entry.source}${entry.note}`.includes(keyword))
+        .sort((left, right) => String(right.at).localeCompare(String(left.at)))
+      const page = Number(params?.page || 1)
+      const size = Number(params?.size || 10)
+      const items = rows.slice((page - 1) * size, page * size)
+      return {
+        items,
+        total: rows.length,
+        page,
+        size,
+        summary: {
+          total: rows.length,
+          earn: rows.filter(item => item.type === 'EARN').reduce((total, item) => total + Math.abs(item.points), 0),
+          redeem: rows.filter(item => item.type === 'REDEEM').reduce((total, item) => total + Math.abs(item.points), 0),
+          adjust: rows.filter(item => item.type === 'ADJUST').reduce((total, item) => total + item.points, 0),
+          expire: rows.filter(item => item.type === 'EXPIRE').reduce((total, item) => total + Math.abs(item.points), 0),
+          net: rows.reduce((total, item) => total + item.points, 0)
+        }
+      }
+    },
     coupons: params => call(
       withQuery('/api/crm/coupons', params),
       {},
@@ -572,6 +623,7 @@ export function createApi({
       { method: 'POST', body: mock ? body : toCouponRequest(body) },
       toCoupon
     ),
+    redeemCoupon: id => call(`/api/crm/coupons/${id}/redeem`, { method: 'POST', body: {} }, toCoupon),
     campaigns: params => call(
       withQuery('/api/crm/campaigns', params),
       {},
@@ -583,15 +635,29 @@ export function createApi({
       { method: 'POST', body: mock ? body : toCampaignRequest(body) },
       toCampaign
     ),
+    // 契约活动状态机只有 DRAFT → LAUNCHED → COMPLETED / CANCELLED，启动走 /launch
     updateCampaignStatus: (id, status) => call(
-      `/api/crm/campaigns/${id}/status`,
-      { method: 'POST', body: { status } },
+      status === 'LAUNCHED'
+        ? `/api/crm/campaigns/${id}/launch`
+        : `/api/crm/campaigns/${id}/status`,
+      { method: 'POST', body: mock ? { status } : {} },
       toCampaign
     ),
     campaignMembers: id => call(
       `/api/crm/campaigns/${id}/members`,
       {},
-      payload => (Array.isArray(payload) ? payload : (payload?.items || []))
+      payload => (Array.isArray(payload) ? payload : (payload?.items || [])).map(toCampaignMember)
+    ),
+    addCampaignMember: (id, body) => call(
+      `/api/crm/campaigns/${id}/members`,
+      { method: 'POST', body: mock ? body : toCampaignMemberRequest(body) },
+      toCampaignMember
+    ),
+    campaignRoi: id => call(`/api/crm/campaigns/${id}/roi`, {}, toCampaignRoi),
+    recordCampaignMetric: (id, body) => call(
+      `/api/crm/campaigns/${id}/metrics`,
+      { method: 'POST', body: mock ? body : toMetricRequest(body) },
+      payload => payload
     ),
     segments: params => call(
       withQuery('/api/crm/segments', params),

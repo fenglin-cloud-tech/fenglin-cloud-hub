@@ -58,7 +58,7 @@ describe('MemberListView 会员档案', () => {
     renderList()
     expect(screen.getByText('顾清欢')).toBeInTheDocument()
     expect(screen.getByText('MBR-2024-1001 · 林清')).toBeInTheDocument()
-    expect(screen.getAllByText('金卡会员').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('黄金会员').length).toBeGreaterThan(0)
     expect(screen.getAllByText('活跃').length).toBeGreaterThan(0)
     expect(screen.getByText('12,800')).toBeInTheDocument()
     expect(screen.getByText('¥86,000.00')).toBeInTheDocument()

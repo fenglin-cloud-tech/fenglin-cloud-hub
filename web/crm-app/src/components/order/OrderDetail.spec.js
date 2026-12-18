@@ -9,7 +9,7 @@ const order = {
   accountName: '云启信息技术股份有限公司',
   source: 'CONTRACT',
   status: 'SHIPPED',
-  paymentStatus: 'PARTIAL',
+  paymentStatus: 'PARTIALLY_PAID',
   owner: '周牧',
   taxRate: 0.06,
   amount: 499200,

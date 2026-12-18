@@ -279,7 +279,7 @@ export function contractActionStates(contract, { permissionSet } = {}) {
   }
 }
 
-/** 订单动作：新建/转入、确认、发货、签收、退货、发票关联 */
+/** 订单动作：新建/转入、确认、分配、发货、签收、退货、回款、发票关联 */
 export function orderActionStates(order, { permissionSet } = {}) {
   const has = hasOf(permissionSet)
   const status = order?.status || ''
@@ -296,36 +296,59 @@ export function orderActionStates(order, { permissionSet } = {}) {
     }),
     confirm: actionState({
       can: has,
+      permission: CRM_PERMISSIONS.ORDER_CONFIRM,
+      allowed: status === 'DRAFT',
+      missingReason: '缺少订单确认权限 crm:order:confirm',
+      denyReason: '仅草稿订单可执行确认'
+    }),
+    allocate: actionState({
+      can: has,
       permission: CRM_PERMISSIONS.ORDER_WRITE,
-      allowed: ['DRAFT', 'PENDING_CONFIRM'].includes(status),
+      allowed: status === 'CONFIRMED',
       missingReason: '缺少订单维护权限 crm:order:write',
-      denyReason: '仅草稿或待确认订单可执行确认'
+      denyReason: '仅已确认订单可分配库存'
     }),
     ship: actionState({
       can: has,
-      permission: CRM_PERMISSIONS.ORDER_WRITE,
-      allowed: ['CONFIRMED', 'PARTIALLY_SHIPPED'].includes(status),
-      missingReason: '缺少订单维护权限 crm:order:write',
-      denyReason: '仅已确认或部分发货订单可执行发货'
+      permission: CRM_PERMISSIONS.ORDER_SHIP,
+      allowed: status === 'ALLOCATED',
+      missingReason: '缺少订单发货权限 crm:order:ship',
+      denyReason: '仅已分配订单可执行发货'
     }),
     receive: actionState({
       can: has,
-      permission: CRM_PERMISSIONS.ORDER_WRITE,
-      allowed: ['SHIPPED', 'PARTIALLY_SHIPPED'].includes(status),
-      missingReason: '缺少订单维护权限 crm:order:write',
+      permission: CRM_PERMISSIONS.ORDER_SHIP,
+      allowed: status === 'SHIPPED',
+      missingReason: '缺少订单发货权限 crm:order:ship',
       denyReason: '仅已发货订单可办理签收'
     }),
     return: actionState({
       can: has,
+      permission: CRM_PERMISSIONS.ORDER_SHIP,
+      allowed: ['RECEIVED', 'CLOSED'].includes(status),
+      missingReason: '缺少订单发货权限 crm:order:ship',
+      denyReason: '仅已签收或已关闭订单可发起退货'
+    }),
+    payment: actionState({
+      can: has,
       permission: CRM_PERMISSIONS.ORDER_WRITE,
-      allowed: ['SHIPPED', 'RECEIVED', 'COMPLETED'].includes(status),
+      allowed: !['DRAFT', 'CANCELLED'].includes(status),
       missingReason: '缺少订单维护权限 crm:order:write',
-      denyReason: '仅已发货、已签收或已完成订单可发起退货'
+      denyReason: '草稿或已取消订单不可登记回款'
     }),
     invoice: actionState({
       can: has,
       permission: CRM_PERMISSIONS.ORDER_WRITE,
-      missingReason: '缺少订单维护权限 crm:order:write'
+      allowed: !['DRAFT', 'CANCELLED'].includes(status),
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '草稿或已取消订单不可关联发票'
+    }),
+    close: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      allowed: status === 'RECEIVED',
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '仅已签收订单可关闭'
     })
   }
 }
@@ -347,9 +370,14 @@ export function memberActionStates(member, { permissionSet } = {}) {
     points: actionState({
       can: has,
       permission: CRM_PERMISSIONS.MEMBER_WRITE,
-      allowed: (member?.status || 'ACTIVE') !== 'FROZEN',
+      allowed: (member?.status || 'ACTIVE') !== 'INACTIVE',
       missingReason: '缺少会员维护权限 crm:member:write',
-      denyReason: '已冻结会员不可调整积分'
+      denyReason: '已停用会员不可调整积分'
+    }),
+    level: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.MEMBER_WRITE,
+      missingReason: '缺少会员维护权限 crm:member:write'
     })
   }
 }

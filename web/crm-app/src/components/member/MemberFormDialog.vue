@@ -14,7 +14,7 @@ const form = reactive({
   name: props.member?.name || '',
   phone: props.member?.phone || '',
   email: props.member?.email || '',
-  level: props.member?.level || 'NORMAL',
+  level: props.member?.level || 'BRONZE',
   status: props.member?.status || 'ACTIVE',
   region: props.member?.region || '',
   owner: props.member?.owner || '',

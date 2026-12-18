@@ -84,8 +84,8 @@ function submit() {
             <input v-model="form.endDate" class="crm-input" type="date" aria-label="结束日期" />
           </label>
           <label class="crm-field span-2">
-            <span class="crm-field-label">活动目标</span>
-            <textarea v-model="form.goal" class="crm-textarea" aria-label="活动目标"></textarea>
+            <span class="crm-field-label">活动目标（数量，可空）</span>
+            <input v-model.number="form.goal" class="crm-input" type="number" min="0" aria-label="活动目标" />
           </label>
         </div>
         <p v-if="error" class="crm-error">{{ error }}</p>

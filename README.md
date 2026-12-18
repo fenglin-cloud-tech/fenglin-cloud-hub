@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；客户域客户 360/线索与商机/报价与销售合同三单元齐备；项目域立项与计划/执行与工时/成本与收入三单元齐备）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元 + P31 客户域订单与履约 / 会员与营销（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；**客户域客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销五单元齐备**；项目域立项与计划/执行与工时/成本与收入三单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -19,6 +19,7 @@
 > P25 在 `domains/scm` + `web/scm-app` 交付「丰麟云供应链」三单元：供应商管理（档案、分类/等级、准入审核、资质元数据、冻结/黑名单、季度绩效评分与 A+/A/B/C/D 评级）、采购管理（请购单→审批→询价比价→定标生成采购订单→订单审批→收货→退货）、库存管理（多仓/库位/批次、收货入库、出库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）；统一入口 `/apps/scm?tab=supplier|purchase|inventory`，真实接口 `/api/scm/**`，契约见 `ecosystem/contracts/openapi/scm.yaml`，发布 `fl.scm.supplier.approved.v1`、`fl.scm.purchase.order.approved.v1`、`fl.scm.inventory.stock.changed.v1` 等事件。
 > P27 在 `domains/crm` + `web/crm-app` 交付「丰麟云客户」三单元：客户 360（客户主数据、联系人、标签、活动时间线，聚合商机/报价/合同与 FIN 应收发票、SCM 订单只读快照）、线索与商机（来源/状态、线索转客户同事务建客户与商机、商机阶段推进与赢率预测、赢输原因与竞争对手）、报价与销售合同（多版本报价、行项目、折扣审批、转销售合同，合同条款/金额/分期/签署/履约/终止）；统一入口 `/apps/crm?tab=account|lead|quote`，真实接口 `/api/crm/**`，契约见 `ecosystem/contracts/openapi/crm.yaml`，发布 `fl.crm.account.created.v1`、`fl.crm.lead.converted.v1`、`fl.crm.opportunity.won.v1`、`fl.crm.quote.approved.v1`、`fl.crm.contract.signed.v1`。
 > P29 在 `domains/pm` + `web/pm-app` 交付「丰麟云项目」三单元：立项与计划（项目立项与审批、项目章程、WBS 与任务树、里程碑与依赖、基线与资源计划、项目预算）、执行与工时（任务状态与进度、周工时填报与审批、问题与风险台账、变更请求与审批）、成本与收入（工时审批自动归集人工成本、费用/采购成本录入、按里程碑或完工百分比确认收入、开票计划、项目损益与毛利率）；统一入口 `/apps/pm?tab=list|execution|finance`，真实接口 `/api/pm/**`，契约见 `ecosystem/contracts/openapi/pm.yaml`，发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1`。
+> P31 在 `domains/crm` + `web/crm-app` 补齐「丰麟云客户·订单与履约」与「丰麟云客户·会员与营销」两单元：订单侧支持报价/合同转入、订单确认、库存分配、发货、签收、退货、回款登记与发票关联（订单状态机 `DRAFT→CONFIRMED→ALLOCATED→SHIPPED→RECEIVED→CLOSED`，行级分配/发货/签收/退货数量与回款状态 `UNPAID/PARTIALLY_PAID/PAID` 全链路闭环）；会员侧支持会员建档、积分台账与等级自动升降、优惠券发放与核销、客群圈选、营销活动创建/启动、活动成员与活动 ROI（曝光/点击/线索/转化/成本/收入）；应用中心新增 `fl-crm-order`「订单与履约」`/apps/crm?tab=order` 与 `fl-crm-member`「会员与营销」`/apps/crm?tab=member`，客户域五单元齐备，契约见 `ecosystem/contracts/openapi/crm.yaml` 的 orders/members/marketing 部分。
 
 ---
 
@@ -87,14 +88,16 @@
 | 客户 360（P27 / FL-CRM-01） | 独立入口 `/apps/crm?tab=account`：客户档案（编码自动生成、等级 KA/A/B/C、状态 ACTIVE/INACTIVE、标签、联系人、上级集团）、客户列表筛选分页、客户详情与 360 聚合（商机管道金额/加权预测、报价、合同、应收发票与订单只读快照、最近活动）、联系人新增、标签维护、活动时间线（按客户与全局聚合） |
 | 线索与商机（P27 / FL-CRM-02） | 独立入口 `/apps/crm?tab=lead`：线索池（来源/状态/负责人筛选）、新建与编辑、线索确认、线索作废（须填原因）、线索转客户（同事务建档客户 + 资格阶段商机 + 首要联系人 + 发布 `fl.crm.lead.converted.v1`）；商机看板（阶段列与金额汇总）、商机详情、逐级推进 `QUALIFICATION→SOLUTION→NEGOTIATION`、赢单（仅谈判阶段，记录赢单原因）/输单、赢率与预测金额刷新、竞争对手登记 |
 | 报价与销售合同（P27 / FL-CRM-03） | 独立入口 `/apps/crm?tab=quote`：报价单多版本（`quoteNo` 版本递增、历史版本保留审批痕迹）、行项目（编码/名称/规格/单位/数量/标准价/成交单价）、折扣审批（≤10% 提交自动审批，>10% 须 `crm:quote:approve` 审批，驳回须填原因）、报价转销售合同；合同列表/详情、条款与分期、提交签署→签署→履约→完成/终止 |
-| 客户域服务与契约（P27） | `domains/crm` 独立服务（8095）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__crm_rls.sql`）；状态机 `NEW→QUALIFIED→CONVERTED`、`QUALIFICATION→SOLUTION→NEGOTIATION→WON/LOST`、`DRAFT→PENDING→APPROVED/REJECTED`、`DRAFT→PENDING→SIGNED→PERFORMING→COMPLETED/TERMINATED`，非法跳转 409；契约 `crm.yaml` 覆盖 33 个路径、30+ schema 与 5 个事件 schema |
-| 客户域权限点（P27） | `crm:account:read/write`、`crm:lead:read/write`、`crm:opportunity:read/write`、`crm:quote:read/write/approve`、`crm:contract:read/write`（IAM `V21__crm_permissions.sql`，平台管理员/租户管理员全量，销售经理含审批，销售代表不含审批） |
+| 订单与履约（P31 / FL-CRM-04） | 独立入口 `/apps/crm?tab=order`：订单台账（状态/回款/关键词筛选、汇总与状态计数）、新建订单、报价或合同转入（`POST /orders` 带 `quoteId`/`contractId`）、订单详情行项目与增减量、确认 → 分配库存（主仓）→ 登记发货（承运商 + 运单号）→ 确认签收 → 发起退货（行级退货数量 + 原因）→ 登记回款（金额/日期/方式）→ 关联发票（发票号/开票日期/金额）；履约视图汇总在途发货、退货记录与应收台账，回款状态与开票金额随明细实时汇总 |
+| 会员与营销（P31 / FL-CRM-05） | 独立入口 `/apps/crm?tab=member`：会员档案（建档、等级、状态、积分余额、标签）、积分台账与积分调整（`EARN/REDEEM/ADJUST/EXPIRE`，按累计积分自动推导等级 `BRONZE→SILVER→GOLD→PLATINUM`，亦可走 `/members/{id}/level` 显式调整）、优惠券（满减/折扣、面额与门槛、未使用/已使用/已过期）、会员参与活动与可用券、客群圈选、营销活动（草稿 → 启动 → 结束/取消、活动成员圈选、ROI 指标按日登记与活动 ROI 看板） |
+| 客户域服务与契约（P27 / P31） | `domains/crm` 独立服务（8095）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql`/`V4__order_member.sql`/`V5__seed_order_member.sql` + PostgreSQL `V100__crm_rls.sql`）；状态机 `NEW→QUALIFIED→CONVERTED`、`QUALIFICATION→SOLUTION→NEGOTIATION→WON/LOST`、`DRAFT→PENDING→APPROVED/REJECTED`、`DRAFT→PENDING→SIGNED→PERFORMING→COMPLETED/TERMINATED`、`DRAFT→CONFIRMED→ALLOCATED→SHIPPED→RECEIVED→CLOSED`、`DRAFT→LAUNCHED→COMPLETED/CANCELLED`，非法跳转 409；契约 `crm.yaml` 覆盖 48 个路径、40+ schema 与 5 个事件 schema |
+| 客户域权限点（P27 / P31） | `crm:account:read/write`、`crm:lead:read/write`、`crm:opportunity:read/write`、`crm:quote:read/write/approve`、`crm:contract:read/write`、`crm:order:read/write/confirm/ship`、`crm:member:read/write`、`crm:campaign:read/write`（IAM `V21__crm_permissions.sql` + `V23__crm_order_member_permissions.sql`，平台管理员/租户管理员全量，销售经理含确认与发货，销售代表不含审批/确认） |
 | 立项与计划（P29 / FL-PM-01） | 独立入口 `/apps/pm`：项目台账（编号自动生成、状态 `DRAFT→PENDING→APPROVED/REJECTED`、立项提交与审批、驳回原因留痕）、项目章程（版本递增、`DRAFT/CONFIRMED`）、WBS 与任务树、里程碑与依赖、基线与资源计划、项目预算（LABOR/EXPENSE/PURCHASE/OTHER 科目） |
 | 执行与工时（P29 / FL-PM-02） | 独立入口 `/apps/pm?tab=execution`：任务看板与状态推进 `TODO→IN_PROGRESS→DONE`（`BLOCKED` 可回到进行中，已完成不可回退）、周工时填报（`DRAFT→SUBMITTED→APPROVED/REJECTED`）、工时审批自动归集人工成本并回写任务实际工时、问题与风险台账、变更请求 `DRAFT→SUBMITTED→APPROVED/REJECTED` |
 | 成本与收入（P29 / FL-PM-03） | 独立入口 `/apps/pm?tab=finance`：成本归集（LABOR 由工时归集、EXPENSE/PURCHASE/OTHER 手工录入）、按里程碑或完工百分比确认收入（同一里程碑仅一次、累计不超合同额）、开票计划 `PLANNED→INVOICED`、项目损益与毛利率（确认收入 − 四类成本，毛利率四位小数）、预算偏差 |
 | 项目域服务与契约（P29） | `domains/pm` 独立服务（8096）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__pm_rls.sql`）；契约 `pm.yaml` 覆盖 34 个路径与 40+ schema、5 个事件 schema；发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1` |
 | 项目域权限点（P29） | `pm:project:read/write/approve`、`pm:task:write`、`pm:timesheet:read/write/approve`、`pm:cost:write`、`pm:revenue:write`（IAM `V22__pm_permissions.sql`，平台管理员/租户管理员全量，项目总监含审批，项目经理维持计划与工时审批，项目成员可填报本人工时，财务 BP 登记成本与收入） |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（三单元入口 `fl-crm-account/lead/quote`）与 P17 两个入口同为中心已订阅项（订阅 24 / 总数 26），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）与 P17 两个入口同为中心已订阅项（订阅 29 / 总数 31），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -162,7 +165,7 @@ scripts/stop-local.sh
 | 协同办公服务 | http://localhost:8093 | `/api/oac/**`（端口被占用时用 `FL_OAC_PORT=18093` 覆盖，脚本会同步设置网关 `FL_OAC_URI`） |
 | 供应链微应用（独立） | http://localhost:5182 | 独立构建的 ESM 模块，由工作台 `/apps/scm` 动态装载，`tab=supplier` / `purchase` / `inventory` |
 | 供应链服务 | http://localhost:8094 | `/api/scm/**`（端口被占用时用 `FL_SCM_PORT=18094` 覆盖，脚本会同步设置网关 `FL_SCM_URI`） |
-| 客户域微应用（独立） | http://localhost:5183 | 独立构建的 ESM 模块，由工作台 `/apps/crm` 动态装载，`tab=account` / `lead` / `quote`（端口占用时用 `FL_CRM_APP_PORT` 覆盖） |
+| 客户域微应用（独立） | http://localhost:5183 | 独立构建的 ESM 模块，由工作台 `/apps/crm` 动态装载，`tab=account` / `lead` / `quote` / `order` / `member`（端口占用时用 `FL_CRM_APP_PORT` 覆盖） |
 | 客户域服务 | http://localhost:8095 | `/api/crm/**`（端口被占用时用 `FL_CRM_PORT=18095` 覆盖，脚本会同步设置网关 `FL_CRM_URI`） |
 
 ### 2.3 演示账号
@@ -198,6 +201,8 @@ scripts/stop-local.sh
 13. 薪酬与个税（真实 `/api/pay/**`）：`hradmin`（或 `tenantadmin`）登录 → 应用中心 →「丰麟云人力·薪酬与个税」→ 薪酬看板核对本期应发/实发/个税/社保与部门分布 → 员工薪资档案检索并编辑基本工资、津贴、绩效、社保基数与工资卡 → 薪资项目与社保配置核对 → 算薪向导（2026-12）执行试算 → 提交审批 → 审批通过 → 锁定本期（同时发放工资条、生成银行代发文件）→ 工资表逐人明细 → 工资条与个税明细 → 「银行代发」下载 `代发工资-2026-12.csv`。`zhangsan` 登录进入同一应用只能看到「我的工资条」且仅 1 条本人记录；`caiwu` 登录财务会计「凭证」可看到来源为薪酬的工资凭证（借 660207 职工薪酬 / 贷 2212、2213、2222、1002）。全流程请求均为真实 `/api/pay/**`，无 mock。
 14. 协同办公（真实 `/api/oac/**`）：`tenantadmin`（或 OA 管理员）登录 → 应用中心 →「协同办公」→ 协同首页核对未读公告/今日会议/待办/进行中任务/文档总量 → 公告中心「发布公告」（标题+正文+类别+置顶）→ 列表出现「已发布」记录 → 打开详情「标记已读」→ 已读回执区出现本人回执（重复阅读不重复计数）→ 文档库新建文档 → 「上传版本」填写变更说明，版本号 v1 → v2，版本历史两条 → 会议室与预约选择会议室与时段预约成功，再用同一会议室同一时段预约应提示「会议室在该时段已被占用」→ 保存会议纪要 → 任务看板新建任务，按「开始处理 → 提交验收 → 验收通过」流转到已完成（已完成不可回退）。全流程请求均为真实 `/api/oac/**`，页面右上角显示「真实接口」且无「演示数据」标记。
 15. 客户域（真实 `/api/crm/**`）：`tenantadmin` 登录 → 应用中心 →「丰麟云客户·线索与商机」→ 线索池新建线索 → 详情「转客户」填写客户名称（自动建档客户 + 资格阶段商机）→ 商机看板打开商机 → 依次推进「需求确认 → 方案报价 → 商务谈判」→ 详情「赢单判定」记录赢单原因 → 切到「报价与销售合同」→ 新建报价单（行项目与折扣）→ 提交审批 → 审批通过（折扣 >10% 时须 `crm:quote:approve`）→ 转销售合同 → 合同详情「提交签署流程」→「确认签署」→ 回到「客户 360」查看该客户 360 聚合（在谈金额、报价、合同、发票快照与活动时间线）。全流程命中 `/api/crm/**`，无 mock。
+16. 订单与履约（真实 `/api/crm/orders/**`）：`tenantadmin` 登录 →「订单与履约」→「从报价 / 合同转入」（选已审批报价生成订单）→ 详情「确认订单」→「分配库存」（主仓）→「登记发货」（承运商 + 运单号）→「确认签收」→「发起退货」（数量 + 原因）→「登记回款」（金额/日期/方式）→「关联发票」（发票号/开票日期/金额）。订单状态依次 `DRAFT → CONFIRMED → ALLOCATED → SHIPPED → RECEIVED`，回款状态随累计回款变为 `PAID`，已开票金额按发票汇总，发货/退货/回款/发票均落库可在详情核对。
+17. 会员与营销（真实 `/api/crm/members|campaigns/**`）：`tenantadmin` 登录 →「会员与营销」→「会员档案 → 新建会员」→ 详情「调整积分」+6,000（等级由青铜自动升黄金）→「优惠券」新建满减券（券码/面额/门槛）→「营销活动」新建活动 → 详情「启动活动」→「加入活动」圈选会员 →「ROI 指标登记」录入成本/收入/曝光/点击/线索/转化 → ROI 看板按 `(收入−成本)/成本` 实时刷新。全流程命中 `/api/crm/**`，页面右上角为「真实接口」。
 
 也可直接运行：
 
@@ -1006,6 +1011,67 @@ python3 scripts/smoke-test.py
 - 成本类别、工时类型无契约字段：成本类别写入 `vendor` 回读展示，工时类型不落库（说明写入 `workContent`）。
 - `web/pm-app` 产物为微前端 ESM（`dist/pm-app.js`），5184 端口只托管该模块，需经工作台 `/apps/pm` 访问，无独立 `index.html`。
 
+### 3.14 P31 客户域订单与履约 / 会员与营销两单元集成说明（`crm-commerce-integration`）
+
+分支来源：客户域后端 `eaf35af` + 前端 `28b58e6` 并入 P29 基线 `0f0541a`。两个 bundle 的同名分支均为 `pm-complete`，分别 `git fetch … pm-complete:refs/heads/order-backend` / `order-frontend` 后再合并；两次 `--no-ff` 合并均无文本冲突（后端只改 `domains/crm`、契约、IAM、部署与网关，前端只改 `web/crm-app`、`docs/screenshots` 与根 `package.json`），语义冲突只有一处：`scripts/smoke-test.py` 的工作台订阅数与应用清单断言（客户域新增两个单元后订阅 24→29、清单 26→31），已按新基线修正。
+
+前后端契约差异与修正（以 `ecosystem/contracts/openapi/crm.yaml` 为准，只改适配层与交互入口，不改后端状态机）：
+
+| # | 差异 | 契约口径（`crm.yaml`） | 修正 |
+| --- | --- | --- | --- |
+| 1 | 订单转入路径 | 无 `/orders/from-quote`、`/orders/from-contract`，统一 `POST /orders` 并带 `quoteId` / `contractId` | `api.js` 两个转入方法改调 `POST /orders`，请求体由适配层收敛为来源单据号与名称/负责人/备注 |
+| 2 | 订单状态枚举 | `DRAFT/CONFIRMED/ALLOCATED/SHIPPED/RECEIVED/CLOSED/CANCELLED` | 视图枚举与 `constants.js`、`permissions.js` 全部改为契约七态；移除 `PENDING_CONFIRM/PARTIALLY_SHIPPED/COMPLETED/RETURNED`（退货是独立子资源，不改变订单状态） |
+| 3 | 缺少「分配」动作 | `POST /orders/{id}/allocate`（`warehouseId` 必填，`lines` 为空即整单分配） | 订单详情新增「分配库存」按钮，默认主仓 `WH-MAIN`，分配后才能发货（后端 409 强校验） |
+| 4 | 签收字段 | `ReceiveRequest{receiverName, remark}` | 原 `{receiver}` 丢弃 → 适配层映射 `receiverName`，收货人落库并回显 |
+| 5 | 退货路径与结构 | `POST /orders/{id}/returns`，`ReturnRequest{shipmentId, reason, lines[{orderLineId, quantity}]}` | 路径由 `/return` 改为 `/returns`；视图只采集总数量，适配层按「已签收 − 已退」顺序摊到行并自动带最近发货单 |
+| 6 | 回款状态与登记 | 无 `/payments` 前端入口；状态 `UNPAID/PARTIALLY_PAID/PAID` | 新增「登记回款」弹窗（`POST /orders/{id}/payments`）；视图 `PARTIAL/OVERDUE` 收敛为 `PARTIALLY_PAID`；`paidAt` 为 date-time，适配层把日期补 `T00:00:00Z`，回款方式对齐 `BANK_TRANSFER/CHECK/ONLINE/CASH/OTHER` |
+| 7 | 发票关联 | `InvoiceRequest{invoiceNo, invoiceDate, amount, status}`，契约无候选发票池与 `/invoices` 列表接口 | 原「按 `invoiceIds` 勾选」无法实现 → 弹窗改为「展示订单已关联发票 + 登记发票号/日期/金额关联」；`orderInvoiceCandidates` 真实模式直接回读订单发票，移除不存在的 `/api/crm/invoices` 回退 |
+| 8 | 订单详情聚合 | 列表行 `lines/shipments/returns/payments/invoices` 为 `null`，仅 `GET /orders/{id}` 返回全量 | 适配层对空值兜底为 `[]`；列表金额/进度使用行汇总字段，详情抽屉拉取单订单后才展示行级分配/发货/收货/退货数量 |
+| 9 | 会员等级 | `MemberLevel` 编码为 `BRONZE/SILVER/GOLD/PLATINUM`（租户等级配置） | 视图 `NORMAL/BASIC` 收敛为 `BRONZE`，`constants.js` 等级字典改为契约四档；新增 `GET /member-levels` 与 `POST /members/{id}/level` 适配 |
+| 10 | 会员建档字段 | `MemberRequest{name, mobile, email, gender, status, birthday, accountId, tags, remark}`，无 `level/region/owner/preferredChannel` | `phone→mobile`；等级只走等级接口，建档不再提交 `level`；区域/负责人/偏好渠道契约无字段，界面保留只读展示 |
+| 11 | 积分调整 | `POST /members/{id}/points` 请求 `{changeType, points, source, businessNo, remark}`，返回 `Member`（不含台账行） | 适配层 `type→changeType`、`refNo→businessNo`、`note→remark`；台账改读 `GET /members/{id}/points/ledger`；等级由累计积分自动推导，联调 +6,000 分触发青铜→黄金 |
+| 12 | 全局积分台账 | 契约无 `/points` 全局接口 | 真实模式下「积分台账」页由适配层按会员（前 100 名）拉取台账聚合、本地筛选分页，并汇总获得/抵扣/调整/过期 |
+| 13 | 优惠券字段与状态 | `CouponRequest{couponCode, name, type(AMOUNT/DISCOUNT), faceValue, discountRate, minAmount, memberId, campaignId…}`；状态 `UNUSED/USED/EXPIRED` | `code→couponCode`；面额按类型写 `faceValue` 或 `discountRate`；`threshold→minAmount`；状态字典与徽章改为未使用/已使用/已过期，移除 `SCHEDULED/DISABLED/GIFT` |
+| 14 | 活动状态机 | 仅 `POST /campaigns/{id}/launch`，状态 `DRAFT/LAUNCHED/COMPLETED/CANCELLED` | `updateCampaignStatus` 在 `LAUNCHED` 时路由 `/launch`；详情状态操作收敛为「启动活动」，移除暂停/结束等契约不存在动作 |
+| 15 | 活动子资源 | 成员 `GET|POST /campaigns/{id}/members`、ROI `GET /campaigns/{id}/roi`、指标 `POST /campaigns/{id}/metrics` 均为独立接口，`Campaign` 主档不含 `members/metrics/roi` | 详情改为「主档 + 成员 + ROI 并行聚合」；新增「加入活动」会员选择与「ROI 指标登记」（曝光/点击/线索/转化/成本/收入），登记后 ROI 按 `(收入−成本)/成本` 刷新 |
+| 16 | 活动目标字段 | `CampaignRequest.goal` 为整数目标值 | 表单「活动目标」由长文本改为数值输入；未填写时详情显示 “—”（不再误显示 0） |
+| 17 | 客群条件 | `Segment.criteria` 为单段文本，非结构化条件对象 | 表单的结构化条件（等级/标签/区域/累计消费/活跃天数）序列化为可读规则串提交；列表以文本标签回显 |
+| 18 | 权限点 | IAM `V23__crm_order_member_permissions.sql` 新增 `crm:order:read/write/confirm/ship`、`crm:member:read/write`、`crm:campaign:read/write` | 前端补 `ORDER_CONFIRM/ORDER_SHIP` 常量，确认、分配/发货/签收/退货、回款、发票按钮按对应权限与订单状态双重判定，缺权限时给出原因提示 |
+| 19 | 冒烟断言 | 客户域新增两个应用入口（订阅 29 / 清单 31） | 更新工作台统计断言与客户域入口校验（订单与履约、会员与营销） |
+
+业务口径与联调结论：
+
+- 订单行级数量闭环：分配写 `allocatedQuantity`、发货写 `shippedQuantity`、签收写 `receivedQuantity`、退货写 `returnedQuantity`，发货数量不得超过分配数量、退货不得超过已签收未退数量（后端 409）。
+- 回款按累计金额推导 `UNPAID/PARTIALLY_PAID/PAID`；开票金额按已关联发票汇总并回写 `invoiceStatus`；退货金额由后端按行金额与退货数量计算。
+- 会员积分变动同时刷新余额、累计积分与等级（等级阈值来自租户等级配置）；营销活动 ROI 与会员转化率均由指标行汇总，不含前端估算。
+- 前端真实模式不读取 mock 数据，mock 仍只用于独立预览与单元测试；两个单元在应用中心均为独立入口（`/apps/crm?tab=order`、`?tab=member`）。
+
+集成验证结果（本机真实运行，2026-12-18）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 20 个模块全部 `BUILD SUCCESS`，361 个用例通过，0 失败 / 0 错误 / 0 跳过（客户域新增订单状态机、分配/发货/签收/退货/回款/发票、会员等级积分、优惠券、活动 ROI、权限与租户隔离用例） |
+| 前端依赖与构建 | `npm install`、`npm run build` | 12 个前端产物全部构建通过（含 `crm-app`） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个测试文件 / 35 个用例通过 |
+| 客户域测试 | `npm test -w @fl/crm-app` | 10 个测试文件 / 50 个用例通过（订单/会员新增 4 个测试文件） |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 285 项断言全部通过 |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 285 项断言全部通过；`fl_crm` 迁移 `V1~V5` + `V100__crm_rls.sql` 成功（非超级用户 `fenglin`，fail-closed；14 个服务连接池叠加需 `max_connections≥500`） |
+| 订单真实联调 | 浏览器 `/apps/crm?tab=order` | 报价 `quote_demo_002` 转入 → `SO-2026-0008`（¥400,000）→ 确认 → 分配（主仓）→ 发货 `SHP-2026-0003`（顺丰速运）→ 签收 → 退货 `RTN-2026-0002`（1 套 / ¥15,000）→ 回款 ¥368,000（状态 `PAID`）→ 发票 `INV-2026-INT-0001`（¥368,000 / 已开票），全部命中 `/api/crm/**` |
+| 会员真实联调 | 浏览器 `/apps/crm?tab=member` | 建档 `MB-2026-0005`（青铜）→ 积分 +6,000 → 等级自动升黄金会员 → 满减券 `INT50` → 活动 `MC-2026-0004` 启动 → 加入会员 → 指标（成本 20,000 / 收入 86,000 / 点击 2,600 / 转化 36）→ ROI 330%、会员转化率 36.0% |
+
+真实模式联调链路（`http://localhost:5173` → 租户管理员 → `/apps/crm`，右上角「真实接口」，无 mock）见 [12.13 P31 客户域订单与履约 / 会员与营销](#1213-p31-客户域订单与履约--会员与营销真实接口-apicrm-无-mock)。
+
+已知限制（未在本分支扩展契约或状态机）：
+
+- 契约无 `quoteNo/contractNo`，订单详情「来源单据」显示 “—”；`expectedDeliveryDate/contactName/contactPhone/shippingAddress` 契约无字段，界面为只读空值。
+- 订单列表接口不返回行与子单据（`lines/shipments/returns/payments/invoices` 为 `null`），列表只按汇总字段展示，行级数据需打开详情。
+- 发票关联以「发票号 + 金额」登记（契约不提供候选发票池与发票查询接口），与财务「税务与发票」模块的发票池尚未打通。
+- 退货只采集总数量与原因，退款金额由后端按行金额计算；不支持部分行自定义金额。
+- 全局积分台账无契约接口，适配层按会员逐页聚合（当前取前 100 名会员，超出需分页或后续提供聚合端点）。
+- 会员详情需并行拉取台账与优惠券；`CampaignMember` 不含会员等级，活动成员「等级」列显示 “—”。
+- 活动列表无 ROI 字段（ROI 只在 `/campaigns/{id}/roi`），列表 ROI 列显示 “—”；活动目标为整数，原文本目标已改为数值。
+- 客户域微应用产物为 ESM（`dist/crm-app.js`），5183 端口只托管模块，需经工作台 `/apps/crm` 访问。
+
 ## 4. 目录结构
 
 
@@ -1028,7 +1094,7 @@ fenglin-cloud-hub/
 │   └── hcm/                         # 人力业务域：组织人事 + 考勤与排班（班次/排班/打卡/请假加班/异常/月结）
 │   └── eam/                         # 资产域：固定资产台账、折旧计提、盘点（FL-EAM-01）
 │   └── scm/                         # 供应链域：供应商准入与绩效、请购/询价/订单/收货退货、库存/盘点/预警（P25）
-│   └── crm/                         # 客户域：客户 360、线索与商机、报价与销售合同（P27）
+│   └── crm/                         # 客户域：客户 360、线索与商机、报价与销售合同、订单与履约、会员与营销（P27/P31）
 │   └── pm/                          # 项目域：立项与计划、执行与工时、成本与收入（P29）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
@@ -1041,7 +1107,7 @@ fenglin-cloud-hub/
 │   ├── fin-app/                     # 财务微应用（总账/应收/应付/预算/税务）
 │   ├── oac-app/                     # 协同办公微应用
 │   └── scm-app/                     # 供应链微应用（供应商/采购/库存，经 /apps/scm?tab= 装载）
-│   └── crm-app/                     # 客户域微应用（客户 360/线索与商机/报价与销售合同，经 /apps/crm?tab= 装载）
+│   └── crm-app/                     # 客户域微应用（客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销，经 /apps/crm?tab= 装载）
 │   └── pm-app/                     # 项目域微应用（立项与计划/执行与工时/成本与收入，经 /apps/pm?tab= 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
@@ -1221,11 +1287,13 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 客户·客户 360 | `fl-crm` / `/apps/crm?tab=account` | `domains/crm`（`CrmAccountService/CrmAccount360Service`） | `web/crm-app`（客户/联系人/标签/时间线/360） | **本次并入，真实接口联调通过（P27）** |
 | 客户·线索与商机 | `fl-crm` / `/apps/crm?tab=lead` | `domains/crm`（`CrmLeadService/CrmOpportunityService`） | `web/crm-app`（线索池/转客户/商机看板） | **本次并入，真实接口联调通过（P27）** |
 | 客户·报价与销售合同 | `fl-crm` / `/apps/crm?tab=quote` | `domains/crm`（`CrmQuoteService/CrmContractService`） | `web/crm-app`（报价版本/折扣审批/合同签署） | **本次并入，真实接口联调通过（P27）** |
+| 客户·订单与履约 | `fl-crm` / `/apps/crm?tab=order` | `domains/crm`（`CrmOrderService`） | `web/crm-app`（订单/分配/发货/签收/退货/回款/发票） | **本次并入，真实接口联调通过（P31）** |
+| 客户·会员与营销 | `fl-crm` / `/apps/crm?tab=member` | `domains/crm`（`CrmMemberService/CrmCampaignService`） | `web/crm-app`（会员/积分/等级/优惠券/客群/活动 ROI） | **本次并入，真实接口联调通过（P31）** |
 | 项目·立项与计划 | `fl-pm` / `/apps/pm` | `domains/pm`（`PmProjectService`） | `web/pm-app`（台账/章程/WBS/甘特/基线） | **本次并入，真实接口联调通过（P29）** |
 | 项目·执行与工时 | `fl-pm` / `/apps/pm?tab=execution` | `domains/pm`（`PmExecutionService/PmTimesheetService`） | `web/pm-app`（任务看板/工时填报与审批/问题风险/变更） | **本次并入，真实接口联调通过（P29）** |
 | 项目·成本与收入 | `fl-pm` / `/apps/pm?tab=finance` | `domains/pm`（`PmFinanceService`） | `web/pm-app`（成本/收入/开票/损益） | **本次并入，真实接口联调通过（P29）** |
 
-P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），客户域三单元走真实 `/api/crm/**`（`VITE_CRM_MOCK=0` / `?crmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 24，应用总数由 16 → 26，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`、`fl-crm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水；客户域线索转客户同事务建档客户与资格商机，报价审批通过后转销售合同并回写 `convertedContractId`，签署后发布 `fl.crm.contract.signed.v1`，客户 360 实时聚合商机/报价/合同/发票与活动时间线。
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），客户域五单元走真实 `/api/crm/**`（`VITE_CRM_MOCK=0` / `?crmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 29，应用总数由 16 → 31，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`、`fl-crm`、`fl-pm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水；客户域线索转客户同事务建档客户与资格商机，报价审批通过后转销售合同并回写 `convertedContractId`，签署后发布 `fl.crm.contract.signed.v1`，客户 360 实时聚合商机/报价/合同/发票与活动时间线；订单确认后按「分配 → 发货 → 签收 → 退货」推进并回写行级数量，回款与开票金额实时汇总；会员积分变动驱动等级升降，活动启动后按成员与指标行计算 ROI。
 
 ### 9.2 架构缺口与待办（按优先级）
 
@@ -1580,3 +1648,49 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全
 7. 开票计划路径 `/billing-plans`、开票 `PUT` 与契约 `/invoice-plans` + `/issue` 不符 → 路径与动作对齐，发票号前端生成。
 8. 前端读权限点 `pm:task:read`/`pm:cost:read`/`pm:revenue:read` 在 IAM 未下发，任务、成本、收入三个模块对所有人隐藏 → 增加别名回落到 `pm:project:read`。
 
+
+### 12.13 P31 客户域订单与履约 / 会员与营销（真实接口 `/api/crm/**`，无 mock）
+
+界面预览（本次联调实拍，工作台嵌入已登录 `tnt_demo`，右上角为「真实接口」模式）：
+
+| 订单详情（报价转入 → 确认 → 分配 → 发货 → 签收 → 退货 → 回款 → 发票） | 履约明细（发货单 / 退货记录 / 关联发票） |
+| --- | --- |
+| ![订单详情](docs/screenshots/crm-real-order-detail.png) | ![履约明细](docs/screenshots/crm-real-order-fulfillment.png) |
+
+| 会员详情（积分 +6,000 → 青铜升黄金，积分台账） | 营销活动 ROI（收入 86,000 / 成本 20,000 / ROI 330%） |
+| --- | --- |
+| ![会员详情](docs/screenshots/crm-real-member-points.png) | ![活动 ROI](docs/screenshots/crm-real-campaign-roi.png) |
+
+真实模式联调（PostgreSQL `postgres` profile，8087/8088 被占用改用 18087/18088；浏览器 `http://localhost:5173` → 租户管理员 → `/apps/crm`）：
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 订单转入 | `/apps/crm?tab=order` → 从报价 / 合同转入 → 选「星海电子智能仓储报价（终版）」→ 生成销售订单 | `POST /api/crm/orders`（带 `quoteId`）返回 `SO-2026-0008`，来源 `QUOTE`、状态 `DRAFT`，行项目与金额按报价带出（¥400,000） |
+| 确认与分配 | 详情「确认订单」→「分配库存」 | `POST .../confirm` → `CONFIRMED`；`POST .../allocate`（`WH-MAIN` 主仓）整单分配，行 `allocatedQuantity` 回写，状态 `ALLOCATED` |
+| 发货与签收 | 「登记发货」承运商 顺丰速运 + 运单号 `SF20261218001` → 「确认签收」 | `POST .../ship` 生成 `SHP-2026-0003`（状态 SHIPPED）；`POST .../receive`（`receiverName`）后订单 `RECEIVED`，发货单 `RECEIVED` |
+| 退货 | 「发起退货」数量 1 + 原因「客户验收范围调整」 | `POST .../returns`（`shipmentId` + 行明细）生成 `RTN-2026-0002`，退货金额 ¥15,000，行 `returnedQuantity` 回写 |
+| 回款 | 「登记回款」金额 368,000 / 日期 2026-12-18 / 银行转账 | `POST .../payments` 200，订单回款状态 `PAID`，已回款 ¥368,000、待回款 ¥0.00 |
+| 发票关联 | 「关联发票」发票号 `INV-2026-INT-0001` / 开票日期 / 金额 368,000 | `POST .../invoices` 200，已开票金额 ¥368,000、状态「已开票」，退货与发票在履约区并列可查 |
+| 会员建档 | `/apps/crm?tab=member` → 新建会员「联调会员·周衡」/ 13900001234 | `POST /api/crm/members` 返回 `MB-2026-0005`，初始等级 `BRONZE`、状态 `ACTIVE`、积分 0 |
+| 积分与等级 | 详情「调整积分」类型 获得 / 数量 6,000 / 单号 `INT-EARN-0001` | `POST .../points` 200，台账 +6,000（余额 6,000），累计积分跨 5,000 阈值 → 等级自动升为「黄金会员」 |
+| 优惠券 | 「优惠券」→ 新建券码 `INT50`、面额 50、门槛 500 | `POST /api/crm/coupons` 200，状态 `UNUSED`，券列表与汇总（未使用/已使用/已过期）同步 |
+| 活动启动 | 「营销活动」→ 新建活动（预算 80,000）→ 详情「启动活动」 | `POST /api/crm/campaigns` 生成 `MC-2026-0004`（`DRAFT`）；`POST .../launch` → `LAUNCHED`，列表状态「进行中」 |
+| 活动成员 | 详情「加入活动」选择「联调会员·周衡」 | `POST .../members` 200，成员状态 `JOINED`，活动覆盖会员 1 人 |
+| 活动 ROI | 「ROI 指标登记」成本 20,000 / 收入 86,000 / 曝光 12,000 / 点击 2,600 / 线索 180 / 转化 36 → 记录指标 | `POST .../metrics` 200；`GET .../roi` 返回成本 ¥20,000、收入 ¥86,000、ROI 330%、会员转化率 36.0%、剩余预算 ¥60,000，看板即时刷新 |
+
+联调中修复的真实缺陷（均为契约/前端适配，不改变后端状态机）：
+
+1. 「从报价/合同转入」调用契约不存在的 `/orders/from-quote`、`/orders/from-contract` → 统一 `POST /orders` 并带 `quoteId`/`contractId`，否则 404。
+2. 订单状态枚举与后端不一致（`PENDING_CONFIRM/PARTIALLY_SHIPPED/COMPLETED/RETURNED`）→ 全部对齐 `DRAFT/CONFIRMED/ALLOCATED/SHIPPED/RECEIVED/CLOSED/CANCELLED`，并按新状态机重排按钮可见性。
+3. 缺少「分配」环节，直接发货必然 409（仅 `ALLOCATED` 可发货）→ 补 `POST /allocate` 入口与状态判定。
+4. 签收请求体 `{receiver}` 被后端忽略 → 改 `receiverName`，收货人真实落库。
+5. 退货路径 `/return` 与请求体（数量/金额）不匹配 → 改 `/returns` + 行明细（按已签收未退数量摊分）+ 最近发货单。
+6. 无「登记回款」入口且状态 `PARTIAL/OVERDUE` 与契约不符 → 新增回款弹窗（`paidAt` 补时区、方式枚举对齐），状态改 `PARTIALLY_PAID`。
+7. 发票关联按 `invoiceIds` 提交、并回退到不存在的 `/api/crm/invoices` → 改为登记发票（号/日期/金额）并展示已关联发票，移除无效回退。
+8. 会员等级 `NORMAL/BASIC` 与租户等级 `BRONZE/SILVER/GOLD/PLATINUM` 不符 → 字典与映射统一，等级随累计积分自动变化并保留 `/level` 显式调整。
+9. 会员建档提交 `level/region/owner/preferredChannel` 被静默丢弃 → 建档只提交契约字段（`mobile` 等），其余保留只读展示。
+10. 积分/优惠券/活动请求字段（`type/refNo/note`、`code/value/threshold`、`status`）与契约（`changeType/businessNo/remark`、`couponCode/faceValue|discountRate/minAmount`、`/launch`）不符 → 适配层逐一映射；活动状态操作收敛为「启动活动」。
+11. 优惠券状态 `ACTIVE/SCHEDULED/DISABLED` 与契约 `UNUSED/USED/EXPIRED` 不符 → 字典、徽章与汇总同步。
+12. 活动详情只取主档，成员/ROI 为空；无加入成员与指标登记入口 → 「主档 + 成员 + ROI」并行聚合，补「加入活动」「记录指标」两个真实动作。
+13. 客群条件为结构化对象，契约为单段文本 → 序列化为可读规则串提交并按文本回显。
+14. `crm:order:confirm`、`crm:order:ship` 权限点未进前端常量，确认/发货按钮以 `crm:order:write` 判定 → 常量与动作判定补齐，缺权限时给出明确原因。

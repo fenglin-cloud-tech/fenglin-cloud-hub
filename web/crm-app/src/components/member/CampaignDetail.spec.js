@@ -7,7 +7,7 @@ const campaign = {
   no: 'CMP-2026-0201',
   name: '双十二会员狂欢',
   type: 'PROMOTION',
-  status: 'RUNNING',
+  status: 'LAUNCHED',
   channel: 'WECHAT',
   owner: '林清',
   segmentId: 'seg_9101',
@@ -74,11 +74,9 @@ describe('CampaignDetail 营销活动与 ROI', () => {
     expect(screen.getByText('高价值复购客群')).toBeInTheDocument()
   })
 
-  it('运行中活动可暂停与结束，不可重复开始', () => {
+  it('进行中活动不可重复启动', () => {
     render(CampaignDetail, { props: { campaign, loading: false, error: '', actions } })
-    expect(screen.getByRole('button', { name: '开始活动' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '暂停活动' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '结束活动' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '启动活动' })).toBeDisabled()
   })
 
   it('无营销维护权限时隐藏状态操作并说明原因', () => {
@@ -90,13 +88,15 @@ describe('CampaignDetail 营销活动与 ROI', () => {
         actions: { campaign: { visible: false, allowed: false, reason: '缺少营销维护权限 crm:campaign:write' } }
       }
     })
-    expect(screen.queryByRole('button', { name: '暂停活动' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '启动活动' })).toBeNull()
     expect(screen.getByText(/crm:campaign:write/)).toBeInTheDocument()
   })
 
-  it('点击暂停活动发出状态变更事件', async () => {
-    const { emitted } = render(CampaignDetail, { props: { campaign, loading: false, error: '', actions } })
-    await fireEvent.click(screen.getByRole('button', { name: '暂停活动' }))
-    expect(emitted()['status-change'][0][0]).toBe('PAUSED')
+  it('草稿活动点击启动发出状态变更事件', async () => {
+    const { emitted } = render(CampaignDetail, {
+      props: { campaign: { ...campaign, status: 'DRAFT' }, loading: false, error: '', actions }
+    })
+    await fireEvent.click(screen.getByRole('button', { name: '启动活动' }))
+    expect(emitted()['status-change'][0][0]).toBe('LAUNCHED')
   })
 })

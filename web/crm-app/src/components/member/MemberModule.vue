@@ -188,7 +188,21 @@ async function openMember(item) {
   memberDetail.error = ''
   memberDetail.member = item
   try {
-    memberDetail.member = await client.value.member(item.id)
+    const detail = await client.value.member(item.id)
+    if (client.value.mock) {
+      memberDetail.member = detail
+    } else {
+      // 契约将积分台账、会员优惠券拆为独立子资源，详情并行聚合
+      const [ledger, couponPage] = await Promise.all([
+        client.value.memberPointsLedger(item.id).catch(() => []),
+        client.value.coupons({ memberId: item.id, page: 1, size: 50 }).catch(() => null)
+      ])
+      memberDetail.member = {
+        ...detail,
+        pointsLedger: ledger,
+        coupons: couponPage?.items || []
+      }
+    }
   } catch (error) {
     memberDetail.error = error.message
   } finally {
@@ -286,11 +300,51 @@ async function openCampaign(item) {
   campaignDetail.error = ''
   campaignDetail.campaign = item
   try {
-    campaignDetail.campaign = await client.value.campaign(item.id)
+    const detail = await client.value.campaign(item.id)
+    if (client.value.mock) {
+      campaignDetail.campaign = detail
+    } else {
+      // 契约将活动成员、ROI 拆为独立子资源，详情并行聚合
+      const [members, roi] = await Promise.all([
+        client.value.campaignMembers(item.id).catch(() => []),
+        client.value.campaignRoi(item.id).catch(() => null)
+      ])
+      campaignDetail.campaign = { ...detail, members, metrics: roi || detail.metrics }
+    }
   } catch (error) {
     campaignDetail.error = error.message
   } finally {
     campaignDetail.loading = false
+  }
+  if (!memberOptions.value.length) {
+    loadMemberOptions()
+  }
+}
+
+async function refreshCampaign() {
+  if (campaignDetail.campaign) {
+    await openCampaign(campaignDetail.campaign)
+  }
+  await loadCampaigns()
+}
+
+async function addCampaignMember(memberId) {
+  try {
+    await client.value.addCampaignMember(campaignDetail.campaign.id, { memberId })
+    showToast('会员已加入活动')
+    await refreshCampaign()
+  } catch (error) {
+    showToast(`加入活动失败：${error.message}`)
+  }
+}
+
+async function recordCampaignMetric(body) {
+  try {
+    await client.value.recordCampaignMetric(campaignDetail.campaign.id, body)
+    showToast('活动指标已登记，ROI 已刷新')
+    await refreshCampaign()
+  } catch (error) {
+    showToast(`指标登记失败：${error.message}`)
   }
 }
 
@@ -321,7 +375,7 @@ async function submitCampaign(body) {
 async function changeCampaignStatus(status) {
   try {
     campaignDetail.campaign = await client.value.updateCampaignStatus(campaignDetail.campaign.id, status)
-    const label = { RUNNING: '已开始', PAUSED: '已暂停', FINISHED: '已结束' }[status] || '已更新'
+    const label = { LAUNCHED: '已启动', COMPLETED: '已完成', CANCELLED: '已取消' }[status] || '已更新'
     showToast(`营销活动${label}`)
     await loadCampaigns()
   } catch (error) {
@@ -585,8 +639,11 @@ onMounted(() => ensureLoaded(props.sub))
         :loading="campaignDetail.loading"
         :error="campaignDetail.error"
         :actions="marketingActions"
+        :member-options="memberOptions"
         @retry="campaignDetail.campaign && openCampaign(campaignDetail.campaign)"
         @status-change="changeCampaignStatus"
+        @add-member="addCampaignMember"
+        @record-metric="recordCampaignMetric"
       />
     </DrawerShell>
 

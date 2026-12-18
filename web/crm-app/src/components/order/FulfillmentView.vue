@@ -13,12 +13,12 @@ const props = defineProps({
 
 const emit = defineEmits(['retry', 'view'])
 
-const inTransit = computed(() => props.items.filter(item => ['SHIPPED', 'PARTIALLY_SHIPPED'].includes(item.status)))
+const inTransit = computed(() => props.items.filter(item => item.status === 'SHIPPED'))
 const returns = computed(() => props.items
   .flatMap(item => (item.returns || []).map(record => ({ ...record, order: item })))
   .sort((a, b) => String(b.at).localeCompare(String(a.at))))
 const receivables = computed(() => props.items
-  .filter(item => ['UNPAID', 'PARTIAL', 'OVERDUE'].includes(item.paymentStatus))
+  .filter(item => ['UNPAID', 'PARTIALLY_PAID'].includes(item.paymentStatus))
   .sort((a, b) => String(b.outstandingAmount).localeCompare(String(a.outstandingAmount))))
 </script>
 

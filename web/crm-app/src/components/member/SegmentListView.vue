@@ -131,6 +131,7 @@ function levelText(value) {
           </div>
           <p class="crm-muted" style="margin: 0 0 8px; font-size: 11.5px;">{{ item.description }}</p>
           <div class="crm-tags">
+            <span v-if="item.criteria?.text" class="crm-tag">{{ item.criteria.text }}</span>
             <span v-for="level in item.criteria?.levels || []" :key="level" class="crm-tag">{{ levelText(level) }}</span>
             <span v-for="tag in item.criteria?.tags || []" :key="tag" class="crm-tag">{{ tag }}</span>
             <span v-for="region in item.criteria?.regions || []" :key="region" class="crm-tag">{{ region }}</span>

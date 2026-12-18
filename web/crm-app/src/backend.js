@@ -750,29 +750,24 @@ export function toContractRequest(body = {}) {
 }
 
 // ---------------------------------------------------------------- 订单与履约
+// 订单状态与 openapi/crm.yaml 完全一致：DRAFT → CONFIRMED → ALLOCATED → SHIPPED → RECEIVED → CLOSED
 const ORDER_STATUS_TO_VIEW = {
   DRAFT: 'DRAFT',
-  PENDING: 'PENDING_CONFIRM',
-  PENDING_CONFIRM: 'PENDING_CONFIRM',
   CONFIRMED: 'CONFIRMED',
-  PARTIALLY_SHIPPED: 'PARTIALLY_SHIPPED',
-  PARTIAL_SHIPPED: 'PARTIALLY_SHIPPED',
+  ALLOCATED: 'ALLOCATED',
   SHIPPED: 'SHIPPED',
   RECEIVED: 'RECEIVED',
-  COMPLETED: 'COMPLETED',
-  RETURNED: 'RETURNED',
+  CLOSED: 'CLOSED',
   CANCELLED: 'CANCELLED'
 }
 
 const ORDER_STATUS_TO_API = {
   DRAFT: 'DRAFT',
-  PENDING_CONFIRM: 'PENDING',
   CONFIRMED: 'CONFIRMED',
-  PARTIALLY_SHIPPED: 'PARTIALLY_SHIPPED',
+  ALLOCATED: 'ALLOCATED',
   SHIPPED: 'SHIPPED',
   RECEIVED: 'RECEIVED',
-  COMPLETED: 'COMPLETED',
-  RETURNED: 'RETURNED',
+  CLOSED: 'CLOSED',
   CANCELLED: 'CANCELLED'
 }
 
@@ -807,10 +802,12 @@ function toShipment(item = {}) {
     carrier: pick(item, ['carrier', 'logisticsCompany', 'logistics_company'], ''),
     trackingNo: pick(item, ['trackingNo', 'tracking_no', 'waybillNo', 'waybill_no'], ''),
     quantity: num(pick(item, ['quantity'], 1)),
-    receiver: pick(item, ['receiver', 'consignee'], ''),
+    receiver: pick(item, ['receiver', 'receiverName', 'receiver_name', 'consignee'], ''),
     shippedAt: pick(item, ['shippedAt', 'shipped_at'], ''),
-    signedAt: pick(item, ['signedAt', 'signed_at'], ''),
-    status: pick(item, ['status'], 'IN_TRANSIT'),
+    signedAt: pick(item, ['signedAt', 'receivedAt', 'received_at'], ''),
+    // 契约发货单状态：SHIPPED（在途）/ RECEIVED（已签收）
+    status: { SHIPPED: 'IN_TRANSIT', RECEIVED: 'SIGNED' }[pick(item, ['status'], 'SHIPPED')]
+      || pick(item, ['status'], 'IN_TRANSIT'),
     note: pick(item, ['note', 'remark'], '')
   }
 }
@@ -829,15 +826,28 @@ function toReturn(item = {}) {
 }
 
 export function toOrder(payload = {}) {
-  const lines = asArray(pick(payload, ['lines', 'items', 'orderLines', 'order_lines'], [])).map((item, index) => ({
-    id: String(pick(item, ['id', 'lineId', 'line_id'], `line_${index}`)),
-    itemName: pick(item, ['itemName', 'item_name', 'productName', 'product_name', 'name'], ''),
-    spec: pick(item, ['spec', 'specification'], ''),
-    unit: pick(item, ['unit'], '项'),
-    quantity: num(pick(item, ['quantity', 'qty'], 1)),
-    unitPrice: num(pick(item, ['unitPrice', 'unit_price', 'price'], 0)),
-    discountRate: num(pick(item, ['discountRate', 'discount_rate', 'discount'], 0))
-  }))
+  const lines = asArray(pick(payload, ['lines', 'items', 'orderLines', 'order_lines'], [])).map((item, index) => {
+    const listPrice = num(pick(item, ['listPrice', 'list_price'], 0))
+    const unitPrice = num(pick(item, ['unitPrice', 'unit_price', 'price'], 0))
+    const discountRate = num(pick(item, ['discountRate', 'discount_rate', 'discount'], 0))
+    return {
+      id: String(pick(item, ['id', 'lineId', 'line_id'], `line_${index}`)),
+      itemName: pick(item, ['itemName', 'item_name', 'productName', 'product_name', 'name'], ''),
+      spec: pick(item, ['spec', 'specification'], ''),
+      unit: pick(item, ['unit'], '项'),
+      quantity: num(pick(item, ['quantity', 'qty'], 1)),
+      unitPrice,
+      // 契约以 listPrice 与 unitPrice 表达行折扣，视图沿用折扣率
+      discountRate: discountRate || (listPrice > 0 ? Math.round((1 - unitPrice / listPrice) * 10000) / 10000 : 0),
+      amount: num(pick(item, ['amount'], 0)),
+      allocatedQuantity: num(pick(item, ['allocatedQuantity', 'allocated_quantity'], 0)),
+      shippedQuantity: num(pick(item, ['shippedQuantity', 'shipped_quantity'], 0)),
+      receivedQuantity: num(pick(item, ['receivedQuantity', 'received_quantity'], 0)),
+      returnedQuantity: num(pick(item, ['returnedQuantity', 'returned_quantity'], 0)),
+      warehouseId: pick(item, ['warehouseId', 'warehouse_id'], ''),
+      remark: pick(item, ['remark', 'note'], '')
+    }
+  })
   const amountValue = num(pick(payload, ['amount', 'totalAmount', 'total_amount', 'orderAmount', 'order_amount'], 0))
   const paidAmount = num(pick(payload, ['paidAmount', 'paid_amount', 'receivedAmount', 'received_amount'], 0))
   const shipments = asArray(pick(payload, ['shipments', 'shippingRecords', 'shipping_records'], [])).map(toShipment)
@@ -851,15 +861,21 @@ export function toOrder(payload = {}) {
     name: pick(payload, ['name', 'title', 'orderName', 'order_name'], ''),
     accountId: String(pick(payload, ['accountId', 'account_id', 'customerId', 'customer_id'], '')),
     accountName: pick(payload, ['accountName', 'account_name', 'customerName', 'customer_name'], ''),
-    source: pick(payload, ['source', 'orderSource', 'order_source'], 'MANUAL'),
+    source: pick(payload, ['source', 'sourceType', 'source_type', 'orderSource', 'order_source'], 'MANUAL'),
+    sourceLabel: pick(payload, ['sourceLabel', 'source_label'], ''),
     quoteId: String(pick(payload, ['quoteId', 'quote_id'], '')),
     contractId: String(pick(payload, ['contractId', 'contract_id'], '')),
     status: mapEnum(ORDER_STATUS_TO_VIEW, pick(payload, ['status'], 'DRAFT'), 'DRAFT'),
+    statusLabel: pick(payload, ['statusLabel', 'status_label'], ''),
     paymentStatus: pick(payload, ['paymentStatus', 'payment_status'], 'UNPAID'),
+    paymentStatusLabel: pick(payload, ['paymentStatusLabel', 'payment_status_label'], ''),
     owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
-    taxRate: num(pick(payload, ['taxRate', 'tax_rate'], 0.06)),
+    taxRate: num(pick(payload, ['taxRate', 'tax_rate'], 0)),
     amount: amountValue,
     paidAmount,
+    invoicedAmount: num(pick(payload, ['invoicedAmount', 'invoiced_amount'],
+      invoices.reduce((total, item) => total + item.amount, 0))),
+    invoiceStatus: pick(payload, ['invoiceStatus', 'invoice_status'], ''),
     outstandingAmount: num(pick(payload, ['outstandingAmount', 'outstanding_amount'],
       Math.max(0, amountValue - paidAmount))),
     orderDate: pick(payload, ['orderDate', 'order_date'], ''),
@@ -869,6 +885,11 @@ export function toOrder(payload = {}) {
     contactPhone: pick(payload, ['contactPhone', 'contact_phone', 'receiverPhone', 'receiver_phone'], ''),
     shippingAddress: pick(payload, ['shippingAddress', 'shipping_address', 'deliveryAddress',
       'delivery_address', 'address'], ''),
+    confirmedAt: pick(payload, ['confirmedAt', 'confirmed_at'], ''),
+    allocatedAt: pick(payload, ['allocatedAt', 'allocated_at'], ''),
+    shippedAt: pick(payload, ['shippedAt', 'shipped_at'], ''),
+    receivedAt: pick(payload, ['receivedAt', 'received_at'], ''),
+    closedAt: pick(payload, ['closedAt', 'closed_at'], ''),
     lines,
     lineCount: lines.length,
     shipments: sortedShipments,
@@ -877,10 +898,16 @@ export function toOrder(payload = {}) {
     returns: sortedReturns,
     returnCount: returns.length,
     latestReturn: sortedReturns[0] || null,
+    payments: asArray(pick(payload, ['payments'], [])).map(item => ({
+      id: String(pick(item, ['id'], '')),
+      no: pick(item, ['paymentNo', 'payment_no'], ''),
+      amount: num(pick(item, ['amount'], 0)),
+      paidAt: pick(item, ['paidAt', 'paid_at'], ''),
+      method: pick(item, ['method'], ''),
+      remark: pick(item, ['remark'], '')
+    })),
     invoices,
     invoiceCount: num(pick(payload, ['invoiceCount', 'invoice_count'], invoices.length)),
-    invoicedAmount: num(pick(payload, ['invoicedAmount', 'invoiced_amount'],
-      invoices.reduce((total, item) => total + item.amount, 0))),
     remark: pick(payload, ['remark', 'note'], ''),
     createdAt: pick(payload, ['createdAt', 'created_at'], ''),
     updatedAt: pick(payload, ['updatedAt', 'updated_at'], ''),
@@ -893,65 +920,72 @@ export function toOrder(payload = {}) {
 export function toOrderPage(payload = {}) {
   const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   const rows = items.map(toOrder)
+  const counts = pick(payload, ['statusCounts', 'status_counts'], {}) || {}
   const computed = {
     total: rows.length,
-    pendingConfirm: rows.filter(item => ['DRAFT', 'PENDING_CONFIRM'].includes(item.status)).length,
+    draft: rows.filter(item => item.status === 'DRAFT').length,
     confirmed: rows.filter(item => item.status === 'CONFIRMED').length,
-    shipping: rows.filter(item => ['PARTIALLY_SHIPPED', 'SHIPPED'].includes(item.status)).length,
+    allocated: rows.filter(item => item.status === 'ALLOCATED').length,
+    shipping: rows.filter(item => item.status === 'SHIPPED').length,
     received: rows.filter(item => item.status === 'RECEIVED').length,
-    completed: rows.filter(item => item.status === 'COMPLETED').length,
-    returned: rows.filter(item => item.status === 'RETURNED').length,
-    open: rows.filter(item => !['COMPLETED', 'RETURNED', 'CANCELLED'].includes(item.status)).length,
+    closed: rows.filter(item => item.status === 'CLOSED').length,
+    cancelled: rows.filter(item => item.status === 'CANCELLED').length,
+    open: rows.filter(item => !['CLOSED', 'CANCELLED'].includes(item.status)).length,
     totalAmount: rows.reduce((total, item) => total + item.amount, 0),
     paidAmount: rows.reduce((total, item) => total + item.paidAmount, 0),
-    outstandingAmount: rows.reduce((total, item) => total + item.outstandingAmount, 0),
-    overdue: rows.filter(item => item.paymentStatus === 'OVERDUE').length
+    invoicedAmount: rows.reduce((total, item) => total + item.invoicedAmount, 0),
+    outstandingAmount: rows.reduce((total, item) => total + item.outstandingAmount, 0)
   }
   return {
     items: rows,
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
     page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
     size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
-    summary: payload.summary ? {
+    summary: {
       ...computed,
-      ...Object.fromEntries(Object.entries(payload.summary).map(([key, value]) => [
-        key,
-        key.startsWith('total') || key.endsWith('Amount') ? num(value) : num(value)
-      ]))
-    } : computed
+      // 待确认沿用「草稿」，完成沿用「已关闭」；退货按退货记录数统计，逾期口径依赖应收到期日（订单不落库）
+      pendingConfirm: num(pick(counts, ['DRAFT'], computed.draft)),
+      completed: computed.closed,
+      returned: rows.filter(item => item.returnCount > 0).length,
+      overdue: 0
+    }
   }
 }
 
 export function toOrderRequest(body = {}) {
-  return {
-    accountId: body.accountId,
-    name: body.name,
-    taxRate: body.taxRate,
-    expectedDeliveryDate: body.expectedDeliveryDate,
-    contactName: body.contactName,
-    contactPhone: body.contactPhone,
-    shippingAddress: body.shippingAddress,
-    ownerName: body.owner,
-    remark: body.remark,
-    lines: asArray(body.lines).map((line, index) => ({
+  const lines = asArray(body.lines).map((line, index) => {
+    const unitPrice = num(line.unitPrice)
+    const discountRate = num(line.discountRate)
+    return {
       productCode: line.productCode || `SKU-${String(index + 1).padStart(3, '0')}`,
-      itemName: line.itemName,
+      productName: line.itemName || line.productName,
       spec: line.spec,
       unit: line.unit || '项',
       quantity: num(line.quantity),
-      unitPrice: num(line.unitPrice),
-      discountRate: num(line.discountRate)
-    }))
+      listPrice: discountRate > 0 ? Math.round(unitPrice / (1 - discountRate) * 100) / 100 : unitPrice,
+      unitPrice,
+      remark: line.remark
+    }
+  })
+  return {
+    name: body.name,
+    accountId: body.accountId,
+    quoteId: body.quoteId || undefined,
+    contractId: body.contractId || undefined,
+    orderDate: body.orderDate,
+    discountAmount: body.discountAmount ? num(body.discountAmount) : undefined,
+    ownerName: body.owner || body.ownerName,
+    remark: body.remark,
+    lines
   }
 }
 
+// 报价/合同转入复用 POST /orders：契约以 quoteId / contractId 区分来源，行项目由后端按来源单据带出
 export function toOrderFromQuoteRequest(body = {}) {
   return {
     quoteId: body.quoteId,
-    expectedDeliveryDate: body.expectedDeliveryDate,
-    contactName: body.contactName,
-    contactPhone: body.contactPhone,
-    shippingAddress: body.shippingAddress,
+    name: body.name || undefined,
+    ownerName: body.owner || undefined,
     remark: body.remark
   }
 }
@@ -959,38 +993,92 @@ export function toOrderFromQuoteRequest(body = {}) {
 export function toOrderFromContractRequest(body = {}) {
   return {
     contractId: body.contractId,
-    expectedDeliveryDate: body.expectedDeliveryDate,
-    contactName: body.contactName,
-    contactPhone: body.contactPhone,
-    shippingAddress: body.shippingAddress,
+    name: body.name || undefined,
+    ownerName: body.owner || undefined,
     remark: body.remark
+  }
+}
+
+export function toAllocationRequest(body = {}) {
+  return {
+    warehouseId: body.warehouseId,
+    warehouseName: body.warehouseName || body.warehouseId,
+    lines: asArray(body.lines).map(line => ({
+      orderLineId: line.orderLineId || line.id,
+      quantity: num(line.quantity)
+    }))
   }
 }
 
 export function toShipmentRequest(body = {}) {
   return {
+    warehouseId: body.warehouseId || undefined,
+    warehouseName: body.warehouseName || undefined,
     carrier: body.carrier,
     trackingNo: body.trackingNo,
-    quantity: num(body.quantity || 1),
-    receiver: body.receiver,
-    shippedAt: body.shippedAt,
-    note: body.note
+    remark: body.note || body.remark,
+    lines: asArray(body.lines).map(line => ({
+      orderLineId: line.orderLineId || line.id,
+      quantity: num(line.quantity)
+    }))
   }
 }
 
-export function toReturnRequest(body = {}) {
+export function toReceiveRequest(body = {}) {
   return {
+    receiverName: body.receiverName || body.receiver || undefined,
+    remark: body.remark
+  }
+}
+
+// 契约退货以「发货单 + 行明细」表达；视图只采集总数量，按已签收未退数量顺序摊到行
+export function toReturnRequest(body = {}) {
+  const order = body.order || {}
+  let remaining = num(body.quantity)
+  const lines = []
+  asArray(order.lines).forEach(line => {
+    const available = num(line.receivedQuantity) - num(line.returnedQuantity)
+    if (available <= 0 || remaining <= 0) {
+      return
+    }
+    const quantity = Math.min(available, remaining)
+    remaining -= quantity
+    lines.push({ orderLineId: line.id, quantity })
+  })
+  return {
+    shipmentId: body.shipmentId || order.latestShipment?.id || undefined,
     reason: body.reason,
-    quantity: num(body.quantity || 1),
+    lines
+  }
+}
+
+export function toPaymentRequest(body = {}) {
+  const paidAt = body.paidAt ? String(body.paidAt) : ''
+  return {
+    paymentNo: body.paymentNo || body.no || undefined,
     amount: num(body.amount),
-    note: body.note
+    // 契约 paidAt 为 date-time，后端按 ISO-8601 Instant 解析：日期补零时点
+    paidAt: /^\d{4}-\d{2}-\d{2}$/.test(paidAt) ? `${paidAt}T00:00:00Z` : (paidAt || undefined),
+    method: body.method || undefined,
+    remark: body.remark || undefined
+  }
+}
+
+export function toInvoiceRequest(body = {}) {
+  return {
+    invoiceNo: body.invoiceNo || body.no,
+    invoiceDate: body.invoiceDate || undefined,
+    amount: num(body.amount),
+    status: body.status || 'ISSUED',
+    remark: body.remark || undefined
   }
 }
 
 // ---------------------------------------------------------------- 会员与营销
-const MEMBER_LEVEL_TO_VIEW = { BASIC: 'NORMAL', NORMAL: 'NORMAL', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
-const MEMBER_LEVEL_TO_API = { NORMAL: 'BASIC', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
-const MEMBER_STATUS_TO_VIEW = { ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE', DORMANT: 'INACTIVE', FROZEN: 'FROZEN' }
+// 等级编码来自租户等级配置（BRONZE/SILVER/GOLD/PLATINUM），与契约 Member.levelCode 一致
+const MEMBER_LEVEL_TO_VIEW = { BRONZE: 'BRONZE', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
+const MEMBER_LEVEL_TO_API = { BRONZE: 'BRONZE', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
+const MEMBER_STATUS_TO_VIEW = { ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE' }
 
 export function toMember(payload = {}) {
   const points = num(pick(payload, ['points', 'pointsBalance', 'points_balance'], 0))
@@ -1001,10 +1089,14 @@ export function toMember(payload = {}) {
     name: pick(payload, ['name', 'memberName', 'member_name'], ''),
     phone: pick(payload, ['phone', 'mobile'], ''),
     email: pick(payload, ['email'], ''),
-    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'memberLevel', 'member_level'], 'NORMAL'), 'NORMAL'),
+    gender: pick(payload, ['gender'], ''),
+    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'levelCode', 'level_code'], 'BRONZE'), 'BRONZE'),
+    levelName: pick(payload, ['levelName', 'level_name'], ''),
+    discountRate: num(pick(payload, ['discountRate', 'discount_rate'], 1)),
     status: mapEnum(MEMBER_STATUS_TO_VIEW, pick(payload, ['status'], 'ACTIVE'), 'ACTIVE'),
     points,
     pointsBalance: points,
+    totalPoints: num(pick(payload, ['totalPoints', 'total_points'], points)),
     totalSpend: num(pick(payload, ['totalSpend', 'total_spend', 'consumptionAmount', 'consumption_amount'], 0)),
     orderCount: num(pick(payload, ['orderCount', 'order_count'], 0)),
     joinDate: pick(payload, ['joinDate', 'join_date', 'createdAt', 'created_at'], ''),
@@ -1012,6 +1104,7 @@ export function toMember(payload = {}) {
     region: pick(payload, ['region'], ''),
     owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
     accountId: String(pick(payload, ['accountId', 'account_id'], '')),
+    accountName: pick(payload, ['accountName', 'account_name'], ''),
     tags: Array.isArray(payload.tags)
       ? payload.tags.map(item => (typeof item === 'string' ? item : item?.name)).filter(Boolean)
       : [],
@@ -1029,17 +1122,18 @@ export function toMember(payload = {}) {
   }
 }
 
-function toPointsEntry(payload = {}) {
+export function toPointsEntry(payload = {}) {
   return {
     id: String(pick(payload, ['id', 'ledgerId', 'ledger_id'], '')),
     memberId: String(pick(payload, ['memberId', 'member_id'], '')),
     memberName: pick(payload, ['memberName', 'member_name'], ''),
     type: pick(payload, ['type', 'changeType', 'change_type'], 'EARN'),
     points: num(pick(payload, ['points', 'changePoints', 'change_points', 'amount'], 0)),
-    balance: num(pick(payload, ['balance', 'pointsBalance', 'points_balance'], 0)),
+    balance: num(pick(payload, ['balance', 'balanceAfter', 'balance_after', 'pointsBalance', 'points_balance'], 0)),
     source: pick(payload, ['source', 'reason'], ''),
-    refNo: pick(payload, ['refNo', 'ref_no', 'referenceNo', 'reference_no'], ''),
-    at: pick(payload, ['at', 'createdAt', 'created_at'], ''),
+    refNo: pick(payload, ['refNo', 'ref_no', 'businessNo', 'business_no', 'referenceNo', 'reference_no'], ''),
+    operator: pick(payload, ['operator'], ''),
+    at: pick(payload, ['at', 'occurredAt', 'occurred_at', 'createdAt', 'created_at'], ''),
     note: pick(payload, ['note', 'remark'], '')
   }
 }
@@ -1051,7 +1145,6 @@ export function toMemberPage(payload = {}) {
     total: rows.length,
     active: rows.filter(item => item.status === 'ACTIVE').length,
     inactive: rows.filter(item => item.status === 'INACTIVE').length,
-    frozen: rows.filter(item => item.status === 'FROZEN').length,
     highLevel: rows.filter(item => ['GOLD', 'PLATINUM'].includes(item.level)).length,
     points: rows.reduce((total, item) => total + item.points, 0),
     totalSpend: rows.reduce((total, item) => total + item.totalSpend, 0),
@@ -1089,48 +1182,64 @@ export function toPointsPage(payload = {}) {
 export function toMemberRequest(body = {}) {
   return {
     name: body.name,
-    phone: body.phone,
-    email: body.email,
-    level: body.level ? mapEnum(MEMBER_LEVEL_TO_API, body.level) : undefined,
+    mobile: body.phone || body.mobile,
+    email: body.email || undefined,
+    gender: body.gender || undefined,
     status: body.status,
-    birthday: body.birthday,
-    region: body.region,
-    ownerName: body.owner,
-    preferredChannel: body.preferredChannel,
-    tags: body.tags,
+    birthday: body.birthday || undefined,
+    accountId: body.accountId || undefined,
+    tags: asArray(body.tags),
     remark: body.remark
+  }
+}
+
+// 等级调整走独立接口 POST /members/{id}/level
+export function toLevelRequest(body = {}) {
+  return {
+    levelCode: body.levelCode || body.level,
+    reason: body.reason
   }
 }
 
 export function toPointsRequest(body = {}) {
   return {
-    type: body.type,
+    changeType: body.type || body.changeType || 'ADJUST',
     points: num(body.points),
     source: body.source,
-    refNo: body.refNo,
-    note: body.note
+    businessNo: body.refNo || body.businessNo || undefined,
+    remark: body.note || body.remark || undefined
   }
 }
 
 export function toCoupon(payload = {}) {
-  const issued = num(pick(payload, ['issued', 'issuedCount', 'issued_count'], 0))
-  const used = num(pick(payload, ['used', 'usedCount', 'used_count'], 0))
+  const type = pick(payload, ['type', 'couponType', 'coupon_type'], 'AMOUNT')
+  const status = pick(payload, ['status'], 'UNUSED')
+  const issued = num(pick(payload, ['issued', 'issuedCount', 'issued_count'], 1))
+  const used = num(pick(payload, ['used', 'usedCount', 'used_count'], status === 'USED' ? 1 : 0))
   return {
     id: String(pick(payload, ['id', 'couponId', 'coupon_id'], '')),
     code: pick(payload, ['code', 'couponCode', 'coupon_code'], ''),
     name: pick(payload, ['name', 'couponName', 'coupon_name'], ''),
-    type: pick(payload, ['type', 'couponType', 'coupon_type'], 'AMOUNT'),
-    value: num(pick(payload, ['value', 'discountValue', 'discount_value'], 0)),
+    type,
+    // 折扣券取 discountRate，满减券取 faceValue，视图统一为「面值 / 折扣」
+    value: num(pick(payload, ['value', 'discountValue', 'discount_value'],
+      type === 'DISCOUNT'
+        ? pick(payload, ['discountRate', 'discount_rate'], 0)
+        : pick(payload, ['faceValue', 'face_value'], 0))),
     threshold: num(pick(payload, ['threshold', 'minAmount', 'min_amount'], 0)),
-    status: pick(payload, ['status'], 'ACTIVE'),
+    status,
+    statusLabel: pick(payload, ['statusLabel', 'status_label'], ''),
     issued,
     used,
     remaining: Math.max(0, issued - used),
     usedRate: issued > 0 ? used / issued : 0,
+    memberId: String(pick(payload, ['memberId', 'member_id'], '')),
     validFrom: pick(payload, ['validFrom', 'valid_from', 'startDate', 'start_date'], ''),
     validTo: pick(payload, ['validTo', 'valid_to', 'endDate', 'end_date'], ''),
     memberLevel: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['memberLevel', 'member_level'], ''), ''),
     campaignId: String(pick(payload, ['campaignId', 'campaign_id'], '')),
+    issuedAt: pick(payload, ['issuedAt', 'issued_at'], ''),
+    usedAt: pick(payload, ['usedAt', 'used_at'], ''),
     createdAt: pick(payload, ['createdAt', 'created_at'], '')
   }
 }
@@ -1140,54 +1249,54 @@ export function toCouponPage(payload = {}) {
   const rows = items.map(toCoupon)
   const computed = {
     total: rows.length,
-    active: rows.filter(item => item.status === 'ACTIVE').length,
-    scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
-    issued: rows.reduce((total, item) => total + item.issued, 0),
+    unused: rows.filter(item => item.status === 'UNUSED').length,
     used: rows.reduce((total, item) => total + item.used, 0),
-    expiring: 0
+    issued: rows.reduce((total, item) => total + item.issued, 0),
+    expiring: rows.filter(item => item.status === 'EXPIRED').length
   }
   return {
     items: rows,
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
     page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
     size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
-    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+    summary: { ...computed, active: computed.unused, scheduled: 0 }
   }
 }
 
 export function toCouponRequest(body = {}) {
+  const type = body.type || 'AMOUNT'
   return {
-    code: body.code,
+    couponCode: body.code || body.couponCode,
     name: body.name,
-    type: body.type,
-    value: num(body.value),
-    threshold: num(body.threshold),
-    validFrom: body.validFrom,
-    validTo: body.validTo,
-    memberLevel: body.memberLevel ? mapEnum(MEMBER_LEVEL_TO_API, body.memberLevel) : '',
-    campaignId: body.campaignId,
-    status: body.status
+    type,
+    faceValue: type === 'AMOUNT' ? num(body.value) : undefined,
+    discountRate: type === 'DISCOUNT' ? num(body.value) : undefined,
+    minAmount: num(body.threshold),
+    memberId: body.memberId || undefined,
+    campaignId: body.campaignId || undefined,
+    validFrom: body.validFrom || undefined,
+    validTo: body.validTo || undefined,
+    remark: body.remark
   }
 }
 
 const CAMPAIGN_STATUS_TO_VIEW = {
   DRAFT: 'DRAFT',
-  SCHEDULED: 'SCHEDULED',
-  RUNNING: 'RUNNING',
-  PAUSED: 'PAUSED',
-  FINISHED: 'FINISHED',
-  COMPLETED: 'FINISHED'
+  LAUNCHED: 'LAUNCHED',
+  COMPLETED: 'COMPLETED',
+  CANCELLED: 'CANCELLED'
 }
 
-function toCampaignMember(payload = {}) {
+export function toCampaignMember(payload = {}) {
   return {
     id: String(pick(payload, ['id', 'campaignMemberId', 'campaign_member_id'], '')),
     campaignId: String(pick(payload, ['campaignId', 'campaign_id'], '')),
     memberId: String(pick(payload, ['memberId', 'member_id'], '')),
     memberName: pick(payload, ['memberName', 'member_name', 'name'], ''),
     memberNo: pick(payload, ['memberNo', 'member_no'], ''),
-    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'memberLevel', 'member_level'], 'NORMAL'), 'NORMAL'),
-    status: pick(payload, ['status'], 'TARGETED'),
+    // 契约 CampaignMember 不含会员等级，缺省留空避免误显示
+    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'levelCode', 'level_code'], ''), ''),
+    status: pick(payload, ['status'], 'JOINED'),
     channel: pick(payload, ['channel'], 'WECHAT'),
     joinedAt: pick(payload, ['joinedAt', 'joined_at'], ''),
     convertedAt: pick(payload, ['convertedAt', 'converted_at'], ''),
@@ -1202,12 +1311,14 @@ export function toCampaign(payload = {}) {
   const revenue = num(pick(payload, ['revenue', 'convertedRevenue', 'converted_revenue'], 0))
   const memberCount = num(pick(payload, ['memberCount', 'member_count'], 0))
   const orderCount = num(pick(payload, ['orderCount', 'order_count'], 0))
+  const goal = pick(payload, ['goal', 'objective'], '')
   return {
     id: String(pick(payload, ['id', 'campaignId', 'campaign_id'], '')),
     no: pick(payload, ['no', 'code', 'campaignNo', 'campaign_no'], ''),
     name: pick(payload, ['name', 'campaignName', 'campaign_name'], ''),
     type: pick(payload, ['type', 'campaignType', 'campaign_type'], 'PROMOTION'),
     status: mapEnum(CAMPAIGN_STATUS_TO_VIEW, pick(payload, ['status'], 'DRAFT'), 'DRAFT'),
+    statusLabel: pick(payload, ['statusLabel', 'status_label'], ''),
     channel: pick(payload, ['channel'], 'WECHAT'),
     segmentId: String(pick(payload, ['segmentId', 'segment_id'], '')),
     segmentName: pick(payload, ['segmentName', 'segment_name'], ''),
@@ -1227,24 +1338,16 @@ export function toCampaign(payload = {}) {
       budget > 0 ? cost / budget : 0)),
     startDate: pick(payload, ['startDate', 'start_date'], ''),
     endDate: pick(payload, ['endDate', 'end_date'], ''),
-    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
-    goal: pick(payload, ['goal', 'objective', 'description'], ''),
+    owner: pick(payload, ['owner', 'launchedBy', 'launched_by', 'ownerName', 'owner_name'], ''),
+    // 契约 goal 为整数目标值，未填写（null/0）时回退描述文本，避免显示 0
+    goal: goal === '' || Number(goal) === 0 ? pick(payload, ['description'], '') : String(goal),
+    description: pick(payload, ['description'], ''),
+    launchedAt: pick(payload, ['launchedAt', 'launched_at'], ''),
     createdAt: pick(payload, ['createdAt', 'created_at'], ''),
     updatedAt: pick(payload, ['updatedAt', 'updated_at'], ''),
     members: asArray(payload.members).map(toCampaignMember),
     segment: payload.segment ? toSegment(payload.segment) : null,
-    metrics: payload.metrics ? {
-      budget: num(payload.metrics.budget),
-      cost: num(payload.metrics.cost),
-      revenue: num(payload.metrics.revenue),
-      roi: num(payload.metrics.roi),
-      conversionRate: num(payload.metrics.conversionRate),
-      orderCount: num(payload.metrics.orderCount),
-      leadCount: num(payload.metrics.leadCount),
-      memberCount: num(payload.metrics.memberCount),
-      convertedCount: num(payload.metrics.convertedCount),
-      remainingBudget: num(payload.metrics.remainingBudget)
-    } : null
+    metrics: payload.metrics ? toCampaignRoi(payload.metrics) : null
   }
 }
 
@@ -1255,9 +1358,9 @@ export function toCampaignPage(payload = {}) {
   const revenue = rows.reduce((total, item) => total + item.revenue, 0)
   const computed = {
     total: rows.length,
-    running: rows.filter(item => item.status === 'RUNNING').length,
-    scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
-    finished: rows.filter(item => item.status === 'FINISHED').length,
+    running: rows.filter(item => item.status === 'LAUNCHED').length,
+    draft: rows.filter(item => item.status === 'DRAFT').length,
+    finished: rows.filter(item => item.status === 'COMPLETED').length,
     budget: rows.reduce((total, item) => total + item.budget, 0),
     cost,
     revenue,
@@ -1270,7 +1373,43 @@ export function toCampaignPage(payload = {}) {
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
     page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
     size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
-    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+    summary: { ...computed, scheduled: computed.draft }
+  }
+}
+
+// 活动 ROI：GET /campaigns/{id}/roi 直接给出成本、收入、ROI 与转化漏斗
+export function toCampaignRoi(payload = {}) {
+  const budget = num(pick(payload, ['budget'], 0))
+  const cost = num(pick(payload, ['cost'], 0))
+  const revenue = num(pick(payload, ['revenue'], 0))
+  const memberCount = num(pick(payload, ['memberCount', 'member_count'], 0))
+  const conversions = num(pick(payload, ['conversions'], 0))
+  return {
+    budget,
+    cost,
+    revenue,
+    roi: num(pick(payload, ['roi'], cost > 0 ? (revenue - cost) / cost : 0)),
+    orderCount: num(pick(payload, ['orderCount', 'order_count'], conversions)),
+    leadCount: num(pick(payload, ['leads'], 0)),
+    memberCount,
+    convertedCount: conversions,
+    impressions: num(pick(payload, ['impressions'], 0)),
+    clicks: num(pick(payload, ['clicks'], 0)),
+    leads: num(pick(payload, ['leads'], 0)),
+    conversions,
+    conversionRate: num(pick(payload, ['conversionRate', 'conversion_rate'],
+      memberCount > 0 ? conversions / memberCount : 0)),
+    remainingBudget: Math.max(0, budget - cost),
+    metrics: asArray(payload.metrics).map(item => ({
+      id: String(pick(item, ['id'], '')),
+      metricDate: pick(item, ['metricDate', 'metric_date'], ''),
+      impressions: num(pick(item, ['impressions'], 0)),
+      clicks: num(pick(item, ['clicks'], 0)),
+      leads: num(pick(item, ['leads'], 0)),
+      conversions: num(pick(item, ['conversions'], 0)),
+      cost: num(pick(item, ['cost'], 0)),
+      revenue: num(pick(item, ['revenue'], 0))
+    }))
   }
 }
 
@@ -1279,18 +1418,37 @@ export function toCampaignRequest(body = {}) {
     name: body.name,
     type: body.type,
     channel: body.channel,
-    segmentId: body.segmentId,
+    segmentId: body.segmentId || undefined,
     budget: num(body.budget),
-    startDate: body.startDate,
-    endDate: body.endDate,
-    ownerName: body.owner,
-    goal: body.goal,
-    memberCount: body.memberCount
+    startDate: body.startDate || undefined,
+    endDate: body.endDate || undefined,
+    goal: body.goal === '' || body.goal === undefined ? undefined : num(body.goal),
+    description: body.description || undefined
+  }
+}
+
+export function toCampaignMemberRequest(body = {}) {
+  return {
+    memberId: body.memberId,
+    remark: body.remark || undefined
+  }
+}
+
+export function toMetricRequest(body = {}) {
+  return {
+    metricDate: body.metricDate || undefined,
+    impressions: num(body.impressions),
+    clicks: num(body.clicks),
+    leads: num(body.leads),
+    conversions: num(body.conversions),
+    cost: num(body.cost),
+    revenue: num(body.revenue)
   }
 }
 
 export function toSegment(payload = {}) {
-  const criteria = payload.criteria || payload.rule || {}
+  const raw = payload.criteria ?? payload.rule
+  const criteria = raw && typeof raw === 'object' ? raw : { text: raw || '' }
   return {
     id: String(pick(payload, ['id', 'segmentId', 'segment_id'], '')),
     no: pick(payload, ['no', 'code', 'segmentNo', 'segment_no'], ''),
@@ -1300,6 +1458,7 @@ export function toSegment(payload = {}) {
     status: pick(payload, ['status'], 'ACTIVE'),
     memberCount: num(pick(payload, ['memberCount', 'member_count'], 0)),
     criteria: {
+      text: criteria.text || '',
       levels: asArray(pick(criteria, ['levels', 'memberLevels', 'member_levels'], []))
         .map(item => mapEnum(MEMBER_LEVEL_TO_VIEW, item, item)),
       tags: asArray(pick(criteria, ['tags'], [])),
@@ -1313,16 +1472,19 @@ export function toSegment(payload = {}) {
 }
 
 export function toSegmentPage(payload = {}) {
-  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const items = Array.isArray(payload)
+    ? payload
+    : asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   const rows = items.map(toSegment)
+  const summarySource = Array.isArray(payload) ? null : payload.summary
   return {
     items: rows,
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
-    summary: payload.summary ? {
-      total: num(payload.summary.total),
-      active: num(payload.summary.active),
-      memberCount: num(pick(payload.summary, ['memberCount', 'member_count'], 0)),
-      avgSize: num(pick(payload.summary, ['avgSize', 'avg_size'], 0))
+    summary: summarySource ? {
+      total: num(summarySource.total),
+      active: num(summarySource.active),
+      memberCount: num(pick(summarySource, ['memberCount', 'member_count'], 0)),
+      avgSize: num(pick(summarySource, ['avgSize', 'avg_size'], 0))
     } : {
       total: rows.length,
       active: rows.filter(item => item.status === 'ACTIVE').length,
@@ -1334,18 +1496,29 @@ export function toSegmentPage(payload = {}) {
   }
 }
 
+// 契约 Segment.criteria 为文本；表单结构化条件序列化为可读规则串
 export function toSegmentRequest(body = {}) {
+  const criteria = body.criteria || {}
+  const parts = []
+  if (asArray(criteria.levels).length) {
+    parts.push(`等级:${asArray(criteria.levels).join('|')}`)
+  }
+  if (asArray(criteria.tags).length) {
+    parts.push(`标签:${asArray(criteria.tags).join('|')}`)
+  }
+  if (asArray(criteria.regions).length) {
+    parts.push(`区域:${asArray(criteria.regions).join('|')}`)
+  }
+  if (num(criteria.minSpend) > 0) {
+    parts.push(`累计消费≥${num(criteria.minSpend)}`)
+  }
+  if (num(criteria.lastActiveDays) > 0) {
+    parts.push(`近${num(criteria.lastActiveDays)}天活跃`)
+  }
   return {
     name: body.name,
-    description: body.description,
-    ownerName: body.owner,
-    status: body.status,
-    criteria: {
-      levels: asArray(body.criteria?.levels).map(item => mapEnum(MEMBER_LEVEL_TO_API, item, item)),
-      tags: asArray(body.criteria?.tags),
-      regions: asArray(body.criteria?.regions),
-      minSpend: num(body.criteria?.minSpend),
-      lastActiveDays: num(body.criteria?.lastActiveDays)
-    }
+    criteria: parts.join('；') || criteria.text || undefined,
+    memberCount: num(body.memberCount),
+    status: body.status || 'ACTIVE'
   }
 }

@@ -21,6 +21,8 @@ export const CRM_PERMISSIONS = {
   CONTRACT_SIGN: 'crm:contract:write',
   ORDER_READ: 'crm:order:read',
   ORDER_WRITE: 'crm:order:write',
+  ORDER_CONFIRM: 'crm:order:confirm',
+  ORDER_SHIP: 'crm:order:ship',
   MEMBER_READ: 'crm:member:read',
   MEMBER_WRITE: 'crm:member:write',
   CAMPAIGN_READ: 'crm:campaign:read',
@@ -238,7 +240,8 @@ export const CONTRACT_STATUSES = [
 export const INVOICE_STATUSES = [
   { value: 'ISSUED', label: '已开票', tone: 'info' },
   { value: 'PAID', label: '已收款', tone: 'ok' },
-  { value: 'OVERDUE', label: '逾期未收', tone: 'danger' }
+  { value: 'OVERDUE', label: '逾期未收', tone: 'danger' },
+  { value: 'VOID', label: '已作废', tone: 'gray' }
 ]
 
 export const PAYMENT_TERMS = [
@@ -251,23 +254,21 @@ export const PAYMENT_TERMS = [
 
 export const TAX_RATES = [0.13, 0.09, 0.06, 0.03]
 
+// 订单状态与 openapi/crm.yaml Order.status 枚举一一对应
 export const ORDER_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
-  { value: 'PENDING_CONFIRM', label: '待确认', tone: 'warn' },
-  { value: 'CONFIRMED', label: '已确认', tone: 'info' },
-  { value: 'PARTIALLY_SHIPPED', label: '部分发货', tone: 'copper' },
+  { value: 'CONFIRMED', label: '已确认', tone: 'warn' },
+  { value: 'ALLOCATED', label: '已分配', tone: 'copper' },
   { value: 'SHIPPED', label: '已发货', tone: 'info' },
   { value: 'RECEIVED', label: '已签收', tone: 'ok' },
-  { value: 'COMPLETED', label: '已完成', tone: 'ok' },
-  { value: 'RETURNED', label: '已退货', tone: 'danger' },
+  { value: 'CLOSED', label: '已关闭', tone: 'ok' },
   { value: 'CANCELLED', label: '已取消', tone: 'gray' }
 ]
 
 export const ORDER_PAYMENT_STATUSES = [
   { value: 'UNPAID', label: '未回款', tone: 'danger' },
-  { value: 'PARTIAL', label: '部分回款', tone: 'warn' },
-  { value: 'PAID', label: '已回款', tone: 'ok' },
-  { value: 'OVERDUE', label: '逾期未回款', tone: 'danger' }
+  { value: 'PARTIALLY_PAID', label: '部分回款', tone: 'warn' },
+  { value: 'PAID', label: '已回款', tone: 'ok' }
 ]
 
 export const ORDER_SOURCES = [
@@ -287,17 +288,17 @@ export const RETURN_STATUSES = [
   { value: 'COMPLETED', label: '已完成', tone: 'ok' }
 ]
 
+// 会员等级与租户等级配置（BRONZE/SILVER/GOLD/PLATINUM）一致
 export const MEMBER_LEVELS = [
-  { value: 'NORMAL', label: '普通会员', tone: 'gray' },
-  { value: 'SILVER', label: '银卡会员', tone: 'info' },
-  { value: 'GOLD', label: '金卡会员', tone: 'copper' },
+  { value: 'BRONZE', label: '青铜会员', tone: 'gray' },
+  { value: 'SILVER', label: '白银会员', tone: 'info' },
+  { value: 'GOLD', label: '黄金会员', tone: 'copper' },
   { value: 'PLATINUM', label: '铂金会员', tone: 'ok' }
 ]
 
 export const MEMBER_STATUSES = [
   { value: 'ACTIVE', label: '活跃', tone: 'ok' },
-  { value: 'INACTIVE', label: '沉默', tone: 'gray' },
-  { value: 'FROZEN', label: '已冻结', tone: 'danger' }
+  { value: 'INACTIVE', label: '沉默', tone: 'gray' }
 ]
 
 export const POINT_TYPES = [
@@ -308,31 +309,28 @@ export const POINT_TYPES = [
 ]
 
 export const COUPON_TYPES = [
-  { value: 'DISCOUNT', label: '折扣券', tone: 'copper' },
   { value: 'AMOUNT', label: '满减券', tone: 'info' },
-  { value: 'GIFT', label: '赠品券', tone: 'ok' }
+  { value: 'DISCOUNT', label: '折扣券', tone: 'copper' }
 ]
 
 export const COUPON_STATUSES = [
-  { value: 'ACTIVE', label: '生效中', tone: 'ok' },
-  { value: 'SCHEDULED', label: '待生效', tone: 'info' },
-  { value: 'EXPIRED', label: '已过期', tone: 'gray' },
-  { value: 'DISABLED', label: '已停用', tone: 'danger' }
+  { value: 'UNUSED', label: '未使用', tone: 'ok' },
+  { value: 'USED', label: '已使用', tone: 'gray' },
+  { value: 'EXPIRED', label: '已过期', tone: 'gray' }
 ]
 
 export const CAMPAIGN_TYPES = [
-  { value: 'ACQUISITION', label: '拉新获客' },
-  { value: 'RETENTION', label: '复购留存' },
   { value: 'PROMOTION', label: '促销转化' },
-  { value: 'LAUNCH', label: '新品推广' }
+  { value: 'NEW_PRODUCT', label: '新品推广' },
+  { value: 'LEAD_GEN', label: '拉新获客' },
+  { value: 'RETENTION', label: '复购留存' }
 ]
 
 export const CAMPAIGN_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
-  { value: 'SCHEDULED', label: '待开始', tone: 'info' },
-  { value: 'RUNNING', label: '进行中', tone: 'ok' },
-  { value: 'PAUSED', label: '已暂停', tone: 'warn' },
-  { value: 'FINISHED', label: '已结束', tone: 'gray' }
+  { value: 'LAUNCHED', label: '进行中', tone: 'ok' },
+  { value: 'COMPLETED', label: '已结束', tone: 'gray' },
+  { value: 'CANCELLED', label: '已取消', tone: 'danger' }
 ]
 
 export const CAMPAIGN_CHANNELS = [
@@ -344,15 +342,14 @@ export const CAMPAIGN_CHANNELS = [
 ]
 
 export const CAMPAIGN_MEMBER_STATUSES = [
-  { value: 'TARGETED', label: '已圈选', tone: 'info' },
-  { value: 'REACHED', label: '已触达', tone: 'warn' },
-  { value: 'CONVERTED', label: '已转化', tone: 'ok' },
-  { value: 'EXCLUDED', label: '已排除', tone: 'gray' }
+  { value: 'INVITED', label: '已邀请', tone: 'info' },
+  { value: 'JOINED', label: '已加入', tone: 'warn' },
+  { value: 'CONVERTED', label: '已转化', tone: 'ok' }
 ]
 
 export const SEGMENT_STATUSES = [
   { value: 'ACTIVE', label: '启用中', tone: 'ok' },
-  { value: 'DRAFT', label: '草稿', tone: 'gray' }
+  { value: 'INACTIVE', label: '已停用', tone: 'gray' }
 ]
 
 export function metaOf(list, value) {

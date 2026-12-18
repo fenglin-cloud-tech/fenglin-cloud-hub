@@ -51,7 +51,7 @@ function reset() {
       <div class="crm-stat">
         <span class="crm-stat-label">高等级会员</span>
         <strong class="crm-stat-value">{{ summary.highLevel }}</strong>
-        <div class="crm-stat-foot"><span>金卡 / 铂金</span><span class="crm-muted">重点维护</span></div>
+        <div class="crm-stat-foot"><span>黄金 / 铂金</span><span class="crm-muted">重点维护</span></div>
       </div>
       <div class="crm-stat is-accent">
         <span class="crm-stat-label">会员累计消费</span>
@@ -64,9 +64,9 @@ function reset() {
         <div class="crm-stat-foot"><span>可兑换权益</span><span class="crm-muted">实时</span></div>
       </div>
       <div class="crm-stat">
-        <span class="crm-stat-label">沉默 / 冻结</span>
-        <strong class="crm-stat-value">{{ summary.inactive + summary.frozen }}</strong>
-        <div class="crm-stat-foot"><span>沉默 {{ summary.inactive }}</span><span class="crm-danger-text">冻结 {{ summary.frozen }}</span></div>
+        <span class="crm-stat-label">沉默会员</span>
+        <strong class="crm-stat-value">{{ summary.inactive }}</strong>
+        <div class="crm-stat-foot"><span>活跃 {{ summary.active }}</span><span class="crm-muted">契约仅 ACTIVE / INACTIVE</span></div>
       </div>
     </div>
 

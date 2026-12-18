@@ -11,7 +11,7 @@ const props = defineProps({
   actions: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['retry', 'confirm', 'ship', 'receive', 'return', 'invoice'])
+const emit = defineEmits(['retry', 'confirm', 'allocate', 'ship', 'receive', 'return', 'payment', 'invoice'])
 
 const totals = computed(() => {
   const lines = props.order?.lines || []
@@ -100,6 +100,16 @@ const sourceLabel = computed(() => {
               确认订单
             </button>
             <button
+              v-if="actions.allocate?.visible"
+              class="crm-btn copper small"
+              type="button"
+              :disabled="!actions.allocate.allowed"
+              :title="actions.allocate.reason"
+              @click="emit('allocate')"
+            >
+              分配库存
+            </button>
+            <button
               v-if="actions.ship?.visible"
               class="crm-btn copper small"
               type="button"
@@ -130,9 +140,21 @@ const sourceLabel = computed(() => {
               发起退货
             </button>
             <button
+              v-if="actions.payment?.visible"
+              class="crm-btn small"
+              type="button"
+              :disabled="!actions.payment.allowed"
+              :title="actions.payment.reason"
+              @click="emit('payment')"
+            >
+              登记回款
+            </button>
+            <button
               v-if="actions.invoice?.visible"
               class="crm-btn small"
               type="button"
+              :disabled="!actions.invoice.allowed"
+              :title="actions.invoice.reason"
               @click="emit('invoice')"
             >
               关联发票
