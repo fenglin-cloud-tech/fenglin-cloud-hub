@@ -51,7 +51,8 @@ const editorForm = reactive({
   title: '',
   summary: '',
   content: '',
-  visibility: 'DEPARTMENT',
+  // 契约要求部门可见时必须携带 departmentId，协同办公微应用未注入部门上下文，默认全员可见
+  visibility: 'PUBLIC',
   tags: ''
 })
 
@@ -121,7 +122,8 @@ function openCreate() {
     title: '',
     summary: '',
     content: '',
-    visibility: 'DEPARTMENT',
+    // 同新建文章：未注入部门上下文时默认全员可见
+    visibility: 'PUBLIC',
     tags: ''
   })
   formError.value = ''
@@ -423,7 +425,7 @@ function submitComment() {
             <div v-if="selected.status === 'PENDING' && !canReview" class="oac-retention-banner is-warn">
               <div>
                 <strong>文章待审核</strong>
-                <span class="oac-muted">需具备 oac:knowledge:review 权限的审核人处理后方可发布。</span>
+                <span class="oac-muted">需具备 oac:knowledge:publish 权限的审核人处理后方可发布。</span>
               </div>
               <StatusBadge label="待审核" tone="warn" />
             </div>

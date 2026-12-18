@@ -180,6 +180,6 @@ describe('档案管理', () => {
     await fireEvent.click(screen.getByRole('tab', { name: '借阅台账' }))
     expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument()
-    expect(screen.getByText(/缺少 oac:archive:approve/)).toBeInTheDocument()
+    expect(screen.getByText(/缺少 oac:archive:borrow/)).toBeInTheDocument()
   })
 })

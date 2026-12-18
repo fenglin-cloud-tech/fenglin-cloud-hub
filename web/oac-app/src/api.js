@@ -35,10 +35,10 @@
 //   PUT    /api/oac/tasks/{taskId}               状态流转按 TASK_ACTIONS 换算为 status
 //   POST   /api/oac/tasks/{taskId}/comments
 //
-// 档案管理与知识库：oac.yaml 由后端扩展，契约未就绪期间按 REST 约定实现，
+// 档案管理与知识库：真实模式严格对齐 ecosystem/contracts/openapi/oac.yaml 已发布的档案与知识接口，
 // 路径、查询参数与出参适配集中在 src/adapters/archive.js 与 src/adapters/knowledge.js。
-//   /api/oac/archive/**.  档案分类、案卷与卷内文件、保管期限到期提醒、借阅审批归还、版本与访问日志
-//   /api/oac/knowledge/**. 知识空间与分类、文章与版本、评论、附件元数据、发布与审核
+//   /api/oac/archive-**. 档案分类、案卷与卷内文件、保管期限到期状态、借阅审批归还、版本与访问日志
+//   /api/oac/knowledge-**. 知识空间与分类、文章与版本、评论、附件元数据、发布与审核
 import { mockTransport } from './mock/transport'
 import { TASK_ACTIONS } from './constants'
 import { createArchiveApi } from './adapters/archive'
@@ -391,8 +391,8 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     return mapMeeting(detail, minutes)
   }
 
-  const archiveApi = createArchiveApi({ request, withQuery })
-  const knowledgeApi = createKnowledgeApi({ request, withQuery })
+  const archiveApi = createArchiveApi({ request, withQuery, mock: Boolean(mockLayer) })
+  const knowledgeApi = createKnowledgeApi({ request, withQuery, mock: Boolean(mockLayer) })
 
   return {
     mock: Boolean(mockLayer),

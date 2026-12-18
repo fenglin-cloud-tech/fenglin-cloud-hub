@@ -42,7 +42,8 @@ const props = defineProps({
 
 const emit = defineEmits([
   'search', 'select', 'retry', 'reload-borrows',
-  'apply-borrow', 'review-borrow', 'return-borrow', 'register-version'
+  'apply-borrow', 'review-borrow', 'return-borrow', 'register-version',
+  'archive-record'
 ])
 
 const keywordInput = ref(props.filters.keyword || '')
@@ -341,7 +342,7 @@ function openVersion() {
           <span class="oac-muted">
             {{ mode === 'volumes' ? `${currentCategory?.name || '全部档案'} · ${total} 卷` : `${borrows.length} 条借阅记录` }}
           </span>
-          <span v-if="!canApprove" class="oac-readonly-chip" title="缺少 oac:archive:approve 权限">
+          <span v-if="!canApprove" class="oac-readonly-chip" title="缺少 oac:archive:borrow 权限">
             借阅审批只读
           </span>
         </div>
@@ -437,6 +438,15 @@ function openVersion() {
                 <div class="oac-detail-actions">
                   <button class="oac-btn small primary" type="button" :disabled="actionLoading" @click="openBorrow">
                     发起借阅
+                  </button>
+                  <button
+                    v-if="canWrite && selected.status === 'DRAFT'"
+                    class="oac-btn small primary"
+                    type="button"
+                    :disabled="actionLoading"
+                    @click="emit('archive-record', selected.id)"
+                  >
+                    归档入库
                   </button>
                   <button
                     v-if="canWrite"
@@ -647,7 +657,7 @@ function openVersion() {
                       驳回
                     </button>
                   </template>
-                  <span v-else class="oac-muted oac-borrow-hint">缺少 oac:archive:approve，不可审批</span>
+                  <span v-else class="oac-muted oac-borrow-hint">缺少 oac:archive:borrow，不可审批</span>
                 </template>
                 <template v-else-if="borrow.status === 'APPROVED'">
                   <button

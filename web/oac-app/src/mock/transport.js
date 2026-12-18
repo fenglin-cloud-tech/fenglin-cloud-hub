@@ -568,6 +568,17 @@ export function createMockTransport(initialState = createOacState()) {
     return withRetention(item)
   }
 
+  function archiveVolume(id) {
+    const item = findArchiveVolume(id)
+    if (item.status === 'DESTROYED') {
+      fail('已销毁案卷不可归档', 409)
+    }
+    item.status = 'CLOSED'
+    item.updatedAt = nowIso()
+    recordArchiveAccess(item, '归档入库', `案卷 ${item.code} 已归档`)
+    return withRetention(item)
+  }
+
   function addArchiveVersion(id, body) {
     const item = findArchiveVolume(id)
     if (!body?.note) {
@@ -1050,6 +1061,9 @@ export function createMockTransport(initialState = createOacState()) {
     const archiveVolumeMatch = path.match(/^\/api\/oac\/archive\/volumes\/([^/]+)$/)
     if (archiveVolumeMatch && upper === 'GET') {
       return clone(archiveVolumeDetail(archiveVolumeMatch[1]))
+    }
+    if (archiveVolumeMatch && upper === 'PATCH') {
+      return archiveVolume(archiveVolumeMatch[1])
     }
     const archiveVersionMatch = path.match(/^\/api\/oac\/archive\/volumes\/([^/]+)\/versions$/)
     if (archiveVersionMatch) {

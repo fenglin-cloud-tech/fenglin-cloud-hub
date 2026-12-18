@@ -103,7 +103,7 @@
 | 指标与数据资产（P33 / FL-BI-03） | 独立入口 `/apps/bi?tab=metric`：指标目录（关键词/主题域/状态）、指标详情（业务定义、统计口径、计算逻辑、负责人、质量分、来源表与分析维度、口径版本台账、指标血缘图）、登记新版本（公式或口径变化时版本号递增并发布 `fl.bi.metric.changed.v1`）、数据资产台账（类型/业务域/规模/敏感级别）、质量规则（`NOT_NULL/UNIQUE/RANGE/REGEX/FRESHNESS`）执行校验与校验记录、业务术语表 |
 | 数据域服务与契约（P33） | `domains/bi` 独立服务（8097）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__bi_rls.sql` 租户 RLS）；契约 `bi.yaml` 覆盖 30 个路径、40+ schema 与 4 个事件 schema；分析数据集为跨域只读快照（订单收入、人力成本、库存成本），数据域不回写来源域 |
 | 数据域权限点（P33） | `bi:dashboard:read/write/publish`、`bi:report:read/write`、`bi:metric:read/write`、`bi:asset:read`（IAM `V24__bi_permissions.sql`：平台管理员/租户管理员/财务经理全量，财务会计可维护报表，其余角色按职责授予只读） |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）、`fl-bi`（三单元入口 `fl-bi`/`fl-bi-analysis`/`fl-bi-metric`）与 P17 两个入口同为中心已订阅项（订阅 31 / 总数 33），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）、`fl-bi`（三单元入口 `fl-bi`/`fl-bi-analysis`/`fl-bi-metric`）与 P17 两个入口同为中心已订阅项（含 P34 档案管理、知识库后订阅 33 / 总数 35），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -1767,3 +1767,136 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全
 12. 活动详情只取主档，成员/ROI 为空；无加入成员与指标登记入口 → 「主档 + 成员 + ROI」并行聚合，补「加入活动」「记录指标」两个真实动作。
 13. 客群条件为结构化对象，契约为单段文本 → 序列化为可读规则串提交并按文本回显。
 14. `crm:order:confirm`、`crm:order:ship` 权限点未进前端常量，确认/发货按钮以 `crm:order:write` 判定 → 常量与动作判定补齐，缺权限时给出明确原因。
+
+## 13. P1 交付总览（2026-12-18）
+
+P1 阶段以 `p1-complete` 分支收口，基线 `7f91345`（P33 数据域三单元），合并「档案与知识」后端 `ca692ec`、前端 `c4ec479`。标签 `p1-complete-2026-12-18` 即本总览对应的交付点，后端 `mvn -B test` 418 个用例、前端 `@fl/workbench` 39 个 + `@fl/oac-app` 51 个用例、冒烟 305 项在 H2 与 PostgreSQL 两种 profile 下均全绿。
+
+### 13.1 单元完成矩阵（P0 8 + P1 21）
+
+P0 八单元（平台底座 + 统一工作台 + 报销 + 人力 + 财务 + 资产 + 合同 + 薪酬 + 协同）：
+
+| # | 单元 | 应用 / 入口 | 状态 | 真实接口与契约 |
+| --- | --- | --- | --- | --- |
+| P0-1 | 费用报销 | `fl-exp` `/apps/expense` | 完成 | `/api/expense/**`，`expense.yaml` |
+| P0-2 | 组织人事 | `fl-hcm` `/apps/hcm` | 完成 | `/api/hcm/**`，`hcm.yaml` |
+| P0-3 | 考勤与排班 | `fl-hcm-att` `/apps/hcm?tab=attendance` | 完成 | `/api/hcm/**`，`hcm.yaml` |
+| P0-4 | 财务会计（总账） | `fl-fin` `/apps/fin` | 完成 | `/api/fin/**`，`fin.yaml` |
+| P0-5 | 固定资产 | `fl-asset` `/apps/eam` | 完成 | `/api/eam/**`，`eam.yaml` |
+| P0-6 | 合同全生命周期 | `fl-ctr` `/apps/grc` | 完成 | `/api/grc/**`，`grc.yaml` |
+| P0-7 | 薪酬与个税 | `fl-pay` `/apps/pay` | 完成 | `/api/pay/**`，`pay.yaml` |
+| P0-8 | 协同办公 | `fl-oa` `/apps/oac` | 完成 | `/api/oac/**`，`oac.yaml` |
+
+P1 二十一单元（`档案管理与知识库` 同属「档案与知识」单元、占 2 个应用入口，故 21 单元对应 22 个 P1 应用入口；另有 `fl-scm`/`fl-crm`/`fl-pm` 三个域聚合入口不计入单元数）：
+
+| # | 单元 | 应用 / 入口 | 状态 | 真实接口与契约 |
+| --- | --- | --- | --- | --- |
+| P1-1 | 招聘与人才 | `fl-hcm-recruit` `/apps/hcm?tab=recruit` | 完成 | `/api/hcm/**`，`hcm.yaml` |
+| P1-2 | 绩效与目标 | `fl-hcm-perf` `/apps/hcm?tab=performance` | 完成 | `/api/hcm/**`，`hcm.yaml` |
+| P1-3 | 应收与收入 | `fl-fin-ar` `/apps/fin?tab=ar` | 完成 | `/api/fin/**`，`fin.yaml` |
+| P1-4 | 应付与结算 | `fl-fin-ap` `/apps/fin?tab=ap` | 完成 | `/api/fin/**`，`fin.yaml` |
+| P1-5 | 全面预算 | `fl-fin-budget` `/apps/fin?tab=budget` | 完成 | `/api/fin/**`，`fin.yaml` |
+| P1-6 | 税务与发票 | `fl-fin-tax` `/apps/fin?tab=tax` | 完成 | `/api/fin/**`，`fin.yaml` |
+| P1-7 | 供应商管理 | `fl-scm-supplier` `/apps/scm?tab=supplier` | 完成 | `/api/scm/**`，`scm.yaml` |
+| P1-8 | 采购管理 | `fl-scm-purchase` `/apps/scm?tab=purchase` | 完成 | `/api/scm/**`，`scm.yaml` |
+| P1-9 | 库存与仓储 | `fl-scm-inventory` `/apps/scm?tab=inventory` | 完成 | `/api/scm/**`，`scm.yaml` |
+| P1-10 | 客户 360 | `fl-crm-account` `/apps/crm?tab=account` | 完成 | `/api/crm/**`，`crm.yaml` |
+| P1-11 | 线索与商机 | `fl-crm-lead` `/apps/crm?tab=lead` | 完成 | `/api/crm/**`，`crm.yaml` |
+| P1-12 | 报价与销售合同 | `fl-crm-quote` `/apps/crm?tab=quote` | 完成 | `/api/crm/**`，`crm.yaml` |
+| P1-13 | 订单与履约 | `fl-crm-order` `/apps/crm?tab=order` | 完成 | `/api/crm/**`，`crm.yaml` |
+| P1-14 | 会员与营销 | `fl-crm-member` `/apps/crm?tab=member` | 完成 | `/api/crm/**`，`crm.yaml` |
+| P1-15 | 立项与计划 | `fl-pm-list` `/apps/pm?tab=project` | 完成 | `/api/pm/**`，`pm.yaml` |
+| P1-16 | 执行与工时 | `fl-pm-execution` `/apps/pm?tab=execution` | 完成 | `/api/pm/**`，`pm.yaml` |
+| P1-17 | 成本与收入 | `fl-pm-finance` `/apps/pm?tab=finance` | 完成 | `/api/pm/**`，`pm.yaml` |
+| P1-18 | 经营分析驾驶舱 | `fl-bi` `/apps/bi?tab=dashboard` | 完成 | `/api/bi/**`，`bi.yaml` |
+| P1-19 | 自助分析与报表 | `fl-bi-analysis` `/apps/bi?tab=analysis` | 完成 | `/api/bi/**`，`bi.yaml` |
+| P1-20 | 指标与数据资产 | `fl-bi-metric` `/apps/bi?tab=metric` | 完成 | `/api/bi/**`，`bi.yaml` |
+| P1-21 | 档案与知识 | `fl-oac-archive` `/apps/oac?tab=archive`、`fl-oac-knowledge` `/apps/oac?tab=knowledge` | 完成 | `/api/oac/**`，`oac.yaml` 档案/知识部分 |
+
+应用中心口径：35 个应用条目，已订阅 33（P0 8 + P1 22 个入口 + 3 个域聚合入口）；`丰麟云营销`、`丰麟云质量` 为未开通占位。
+
+### 13.2 服务与端口清单
+
+| 服务 | 模块 | 端口 | 说明 |
+| --- | --- | --- | --- |
+| 用户端网关 | `fl-gateway` | 8080 | 统一入口，按租户与权限点路由 |
+| 管理端网关 | `fl-gateway-admin` | 8090 | 管理端独立入口 |
+| 工作台聚合 | `fl-biz-workbench` | 8086 | 待办、消息、应用中心、首页 |
+| 组织人事 | `fl-biz-hcm` | 8087（本机 18087） | 组织、考勤、招聘、绩效 |
+| 财务会计 | `fl-biz-fin` | 8088（本机 18088） | 总账、应收、应付、预算、税务 |
+| 固定资产 | `fl-biz-eam` | 8089 | 资产卡片、盘点、维保 |
+| 合同全生命周期 | `fl-biz-grc` | 8091 | 起草到归档状态机 |
+| 薪酬与个税 | `fl-biz-pay` | 8092 | 算薪批次、工资条、个税 |
+| 协同办公 | `fl-biz-oac` | 8093 | 公告/文档/会议/日程/任务/档案/知识 |
+| 供应链 | `fl-biz-scm` | 8094 | 供应商、采购、库存 |
+| 客户域 | `fl-biz-crm` | 8095 | 客户、线索、报价、订单、会员 |
+| 项目域 | `fl-biz-pm` | 8096 | 立项、执行工时、成本收入 |
+| 数据域 | `fl-biz-bi` | 8097 | 驾驶舱、自助分析、指标资产 |
+
+中间件服务：IAM 8081、租户 8082、授权 8083、审计 8084、费用 8085。本机 8087/8088 被桌面预览代理占用，须以 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088` 启动，冒烟时同步 `FL_HCM_HEALTH_URL`、`FL_FIN_HEALTH_URL`。
+
+### 13.3 十二个微应用入口
+
+| # | 微应用 | 入口 | 静态服务端口 |
+| --- | --- | --- | --- |
+| 1 | 统一工作台 | `http://localhost:5173` | 5173 |
+| 2 | 费用报销 | `/apps/expense` | 5175 |
+| 3 | 组织人事 | `/apps/hcm`（`?tab=attendance|recruit|performance`） | 5176 |
+| 4 | 财务会计 | `/apps/fin`（`?tab=ar|ap|budget|tax`） | 5177 |
+| 5 | 固定资产 | `/apps/eam` | 5178 |
+| 6 | 合同全生命周期 | `/apps/grc` | 5179 |
+| 7 | 薪酬与个税 | `/apps/pay` | 5180 |
+| 8 | 协同办公 | `/apps/oac`（`?tab=archive|knowledge`） | 5181 |
+| 9 | 供应链 | `/apps/scm`（`?tab=supplier|purchase|inventory`） | 5182 |
+| 10 | 客户域 | `/apps/crm`（`?tab=account|lead|quote|order|member`） | 5183 |
+| 11 | 项目域 | `/apps/pm`（`?tab=project|execution|finance`） | 5184 |
+| 12 | 数据域 | `/apps/bi`（`?tab=dashboard|analysis|metric`） | 5185 |
+
+管理端为独立前端与独立网关：`http://localhost:5174` + `fl-admin`，仅平台管理员可登录，不计入 12 个用户端微应用。
+
+### 13.4 测试与冒烟计数
+
+后端 `mvn -B test`（JDK 21 / Maven 3.9.9）：21 个模块全部 SUCCESS，合计 418 个用例、0 失败。
+
+| 模块 | 用例 | 模块 | 用例 |
+| --- | --- | --- | --- |
+| fl-common | 3 | fl-biz-expense | 16 |
+| fl-rls | 5 | fl-biz-workbench | 36 |
+| fl-eventbus | 9 | fl-biz-hcm | 57 |
+| fl-gateway | 2 | fl-biz-fin | 54 |
+| fl-mid-iam | 19 | fl-biz-eam | 18 |
+| fl-mid-tenant | 1 | fl-biz-grc | 15 |
+| fl-mid-audit | 2 | fl-biz-pay | 11 |
+| fl-mid-authz | 0（权限由 IAM 迁移与冒烟覆盖） | fl-biz-oac | 52 |
+| — | — | fl-biz-scm | 14 |
+| — | — | fl-biz-crm | 49 |
+| — | — | fl-biz-pm | 24 |
+| — | — | fl-biz-bi | 31 |
+
+前端：`npm install` + `npm run build`（13 个前端产物）通过；`npm test -w @fl/workbench` 5 个测试文件 39 用例通过；`npm test -w @fl/oac-app` 9 个测试文件 51 用例通过。
+
+冒烟：`python3 scripts/smoke-test.py` 在 H2（默认 profile）与 `SPRING_PROFILES_ACTIVE=postgres`（PostgreSQL 16，`deploy/postgres/init.sql` 建 15 个库）下各执行 305 项断言，0 失败；覆盖登录/切租户、权限、11 个业务域主链、OpenAPI 校验、事件 Outbox 与档案/知识新增全链。
+
+### 13.5 已知缺口（按优先级，20 条）
+
+| 优先级 | 缺口 | 影响与后续 |
+| --- | --- | --- |
+| P0 | 档案与知识前端适配层原按占位路径（`/api/oac/archive/**`、`/api/oac/knowledge/**`）实现，与本轮发布的 `oac.yaml` 不一致 | 已改为真实契约路径与字段（分离 `mock` 分支），真实模式全链已验证 |
+| P0 | 冒烟脚本 `subscribedAppCount` 仍断言 31（P34 新增两个应用后应为 33） | 已修正为 33，H2/PG 冒烟恢复全绿 |
+| P0 | PostgreSQL 默认 `max_connections=100`，15 个服务 × Hikari 10 会连接耗尽 | 本环境以 `-c max_connections=500` 启动；README 待固化到部署参数 |
+| P0 | 本机 8087/8088 被占用，直接按默认端口启动 HCM/FIN 失败 | 已用 `FL_HCM_PORT`/`FL_FIN_PORT` 覆盖；需写入环境约定 |
+| P1 | 真实模式无「新建档案」入口，档案只能在库内归档/借阅 | 联调用 API 预置草稿；后续补新建与卷内文件著录 |
+| P1 | 档案「登记新版本」契约无独立接口，仅 `PUT /archives/{id}`，题名/说明未变不升版 | 按钮保留但升版依赖内容变更，需后端补版本接口 |
+| P1 | 借阅「方式/卷内文件」无契约字段，非查阅方式仅写入用途文本留痕 | 需后端在借阅单补 `borrowType`/`fileId` |
+| P1 | 知识「部门可见」必须有 `departmentId`，微应用未注入部门上下文 | 编辑器默认全员可见；选部门可见会 400，待工作台注入部门 |
+| P1 | 档案列表 `fileCount` 由 DOCUMENT 档案（最多 100 条）聚合，页数/容量无契约字段 | 超过 100 条会少算，页数/容量恒为 0 |
+| P1 | 档案分类卷数由案卷列表（size=100）客户端聚合 | 超过 100 卷失真，需服务端返回 `volumeCount` |
+| P1 | 到期提醒筛选在客户端按当前页过滤，非服务端条件 | 分页 total 为当前页口径 |
+| P1 | 知识空间分类逐空间请求（N+1），分类 `articleCount` 契约未提供 | 分类计数显示 0，需批量分类接口 |
+| P1 | 知识列表 `sort` 参数契约未提供，界面排序选择在真实模式不生效 | 统一按更新时间倒序 |
+| P1 | 档案销毁/鉴定/移交只有后端接口，无前端入口 | 管理端补齐流程 |
+| P1 | 知识附件仅元数据，无上传/下载链路 | 依赖文档库上传能力复用 |
+| P2 | 管理端未覆盖档案分类/保管期限/知识空间配置 | 配置需直接改库或调接口 |
+| P2 | 协同工具栏在 ≤1024px 宽度页签与筛选重叠，已补 `flex-wrap` | 12 个微应用未做统一窄屏回归 |
+| P2 | 冒烟脚本依赖单次干净库，重复执行因数据累积失败（费用域计数断言） | 需在脚本内清理或每次重启服务 |
+| P2 | P1 未覆盖 Redis 全局限流、服务间 mTLS、OpenTelemetry、`@DataScope` 行列权限、计费配额、私有化安装器 | 沿用第 9 节 ADR 缺口，进 P2 规划 |

@@ -567,7 +567,7 @@ async function applyArchiveBorrow(payload) {
     const created = await client.value.createArchiveBorrow(payload)
     await loadArchiveBorrows(archive.borrowFilter)
     await selectArchive(archive.selected?.id)
-    archive.actionNotice = `借阅申请 ${created.code} 已提交，等待档案管理员审批`
+    archive.actionNotice = `借阅申请 ${created.code || created.volumeTitle} 已提交，等待档案管理员审批`
     showToast(archive.actionNotice)
   } catch (error) {
     archive.actionError = errorText(error, '借阅申请提交失败')
@@ -584,8 +584,8 @@ async function reviewArchiveBorrow({ id, approved, comment }) {
     await loadArchiveBorrows(archive.borrowFilter)
     await selectArchive(archive.selected?.id)
     archive.actionNotice = updated.status === 'APPROVED'
-      ? `借阅申请 ${updated.code} 已通过，应于 ${updated.dueAt} 前归还`
-      : `借阅申请 ${updated.code} 已驳回`
+      ? `借阅申请 ${updated.code || updated.volumeTitle} 已通过，应于 ${updated.dueAt} 前归还`
+      : `借阅申请 ${updated.code || updated.volumeTitle} 已驳回`
     showToast(archive.actionNotice)
   } catch (error) {
     archive.actionError = errorText(error, '借阅审批失败')
@@ -601,7 +601,7 @@ async function returnArchiveBorrow(id) {
     const updated = await client.value.returnArchiveBorrow(id)
     await loadArchiveBorrows(archive.borrowFilter)
     await selectArchive(archive.selected?.id)
-    archive.actionNotice = `借阅记录 ${updated.code} 已登记归还，访问日志已留痕`
+    archive.actionNotice = `借阅记录 ${updated.code || updated.volumeTitle} 已登记归还，访问日志已留痕`
     showToast(archive.actionNotice)
   } catch (error) {
     archive.actionError = errorText(error, '归还登记失败')
@@ -621,6 +621,21 @@ async function registerArchiveVersion({ id, note }) {
     showToast(archive.actionNotice)
   } catch (error) {
     archive.actionError = errorText(error, '案卷版本登记失败')
+  } finally {
+    archive.actionLoading = false
+  }
+}
+
+async function archiveArchiveRecord(id) {
+  archive.actionLoading = true
+  clearActionState(archive)
+  try {
+    const updated = await client.value.archiveRecord(id)
+    await loadArchive(id)
+    archive.actionNotice = `档案 ${updated.code || updated.id} 已归档，保管期至 ${updated.retentionEndAt || '按保管年限'}`
+    showToast(archive.actionNotice)
+  } catch (error) {
+    archive.actionError = errorText(error, '档案归档失败')
   } finally {
     archive.actionLoading = false
   }
@@ -1352,6 +1367,7 @@ onBeforeUnmount(() => {
           @review-borrow="reviewArchiveBorrow"
           @return-borrow="returnArchiveBorrow"
           @register-version="registerArchiveVersion"
+          @archive-record="archiveArchiveRecord"
         />
 
         <KnowledgeView

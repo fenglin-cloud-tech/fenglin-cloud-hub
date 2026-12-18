@@ -137,7 +137,7 @@ describe('知识库', () => {
     renderView({ selected: pending, items: [pending], canReview: false })
 
     expect(screen.queryByRole('button', { name: '审核通过' })).not.toBeInTheDocument()
-    expect(screen.getByText(/需具备 oac:knowledge:review 权限/)).toBeInTheDocument()
+    expect(screen.getByText(/需具备 oac:knowledge:publish 权限/)).toBeInTheDocument()
   })
 
   it('新建文章校验标题与正文并提交可见性', async () => {

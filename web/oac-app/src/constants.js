@@ -9,10 +9,12 @@ export const OAC_PERMISSIONS = {
   TASK_WRITE: 'oac:task:write',
   ARCHIVE_READ: 'oac:archive:read',
   ARCHIVE_WRITE: 'oac:archive:write',
-  ARCHIVE_APPROVE: 'oac:archive:approve',
+  // 与契约一致：借阅申请、审批、归还共用 oac:archive:borrow
+  ARCHIVE_APPROVE: 'oac:archive:borrow',
   KNOWLEDGE_READ: 'oac:knowledge:read',
   KNOWLEDGE_WRITE: 'oac:knowledge:write',
-  KNOWLEDGE_REVIEW: 'oac:knowledge:review'
+  // 与契约一致：知识发布/驳回共用 oac:knowledge:publish
+  KNOWLEDGE_REVIEW: 'oac:knowledge:publish'
 }
 
 export const ALL_OAC_PERMISSIONS = Object.values(OAC_PERMISSIONS)
@@ -255,6 +257,8 @@ export const TODO_TYPES = {
 export const ARCHIVE_SECURITY_LEVELS = [
   { value: 'PUBLIC', label: '公开', tone: 'ok', mark: '公' },
   { value: 'INTERNAL', label: '内部', tone: 'info', mark: '内' },
+  // 契约密级枚举为 CONFIDENTIAL；SECRET 仅用于演示数据兼容
+  { value: 'CONFIDENTIAL', label: '机密', tone: 'danger', mark: '密' },
   { value: 'SECRET', label: '机密', tone: 'danger', mark: '密' }
 ]
 
@@ -289,7 +293,10 @@ export const RETENTION_STATUS_MAP = RETENTION_STATUSES.reduce((result, item) => 
   return result
 }, {})
 
+// 契约档案状态：DRAFT / ARCHIVED / DESTROYED；ACTIVE 等为演示数据兼容口径
 export const ARCHIVE_VOLUME_STATUSES = [
+  { value: 'DRAFT', label: '待归档', tone: 'warn' },
+  { value: 'ARCHIVED', label: '已归档', tone: 'ok' },
   { value: 'ACTIVE', label: '在库', tone: 'ok' },
   { value: 'CLOSED', label: '已立卷', tone: 'info' },
   { value: 'TRANSFERRED', label: '已移交', tone: 'gray' },
@@ -332,9 +339,11 @@ export const BORROW_ACTION_STATUSES = [
 ]
 
 // ---------------------------------------------------------------- 知识库
+// 契约知识状态为 IN_REVIEW；界面沿用 PENDING 作为待审核口径
 export const KNOWLEDGE_STATUSES = [
   { value: 'DRAFT', label: '草稿', tone: 'gray' },
   { value: 'PENDING', label: '待审核', tone: 'warn' },
+  { value: 'IN_REVIEW', label: '待审核', tone: 'warn' },
   { value: 'PUBLISHED', label: '已发布', tone: 'ok' },
   { value: 'REJECTED', label: '已驳回', tone: 'danger' },
   { value: 'ARCHIVED', label: '已归档', tone: 'info' }
