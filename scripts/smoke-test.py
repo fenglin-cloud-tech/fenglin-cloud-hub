@@ -21,6 +21,7 @@ OAC_HEALTH = os.environ.get('FL_OAC_HEALTH_URL', 'http://localhost:8093')
 SCM_HEALTH = os.environ.get('FL_SCM_HEALTH_URL', 'http://localhost:8094')
 PM_HEALTH = os.environ.get('FL_PM_HEALTH_URL', 'http://localhost:8096')
 BI_HEALTH = os.environ.get('FL_BI_HEALTH_URL', 'http://localhost:8097')
+MOM_HEALTH = os.environ.get('FL_MOM_HEALTH_URL', 'http://localhost:8098')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -91,6 +92,7 @@ def main():
     health_urls.append(SCM_HEALTH)
     health_urls.append(PM_HEALTH)
     health_urls.append(BI_HEALTH)
+    health_urls.append(MOM_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -137,7 +139,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 33
+          and summary.get('subscribedAppCount') == 35
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -179,10 +181,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 33 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 33
+    check('应用清单 35 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 35
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 35,
+          and len(apps.get('items', [])) == 37,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -1667,6 +1669,115 @@ def main():
     check('跨租户项目隔离', status == 200 and project_id not in project_ids,
           f'status={status} ids={sorted(project_ids)}')
 
+    print('== 制造域：BOM → 工艺 → MPS → MRP → 排程 → 工单下达 ==')
+    mom_login = switch_tenant(login('tenantadmin', 'Tenant@12345'), 'tnt_demo')
+    mom_token = mom_login['token']
+    check('租户管理员具备制造六个权限点',
+          {'mom:bom:read', 'mom:bom:write', 'mom:bom:release',
+           'mom:plan:read', 'mom:plan:write', 'mom:plan:run'} <= set(mom_login['permissions']),
+          str(sorted(p for p in mom_login['permissions'] if p.startswith('mom'))))
+
+    status, payload = call('GET', f'{USER}/api/mom/boms?status=RELEASED', mom_token)
+    released_boms = payload.get('data', [])
+    check('已发布 BOM 可用', status == 200 and len(released_boms) >= 2,
+          f'status={status} boms={len(released_boms)}')
+
+    status, payload = call('GET', f'{USER}/api/mom/boms/bom_demo_fg_v1/tree?maxLevel=3',
+                           mom_token)
+    tree = payload.get('data', {})
+    first_level = (tree.get('children') or [{}])[0]
+    check('多级 BOM 展开到第二层', status == 200 and first_level.get('children'),
+          f'status={status} tree={tree}')
+
+    status, payload = call('GET', f'{USER}/api/mom/routings?status=RELEASED', mom_token)
+    check('已发布工艺路线可用', status == 200 and payload.get('data'),
+          f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/mom/routings', mom_token, {
+        'materialId': 'mat_demo_sf',
+        'plantId': 'plant_demo_001',
+        'effectiveFrom': '2026-01-01',
+        'description': '冒烟工艺路线',
+        'operations': [
+            {'seqNo': 10, 'operationCode': 'OP10', 'name': '贴片',
+             'workCenterId': 'wc_demo_cut', 'setupMinutes': 20, 'runMinutesPerUnit': 0.9,
+             'queueMinutes': 0,
+             'parameters': [{'key': 'SOLDER_TEMP', 'value': '250', 'unit': '℃'}]},
+            {'seqNo': 20, 'operationCode': 'OP20', 'name': '组装',
+             'workCenterId': 'wc_demo_assy', 'setupMinutes': 10, 'runMinutesPerUnit': 2.6,
+             'queueMinutes': 0}
+        ]
+    })
+    routing_id = payload.get('data', {}).get('id')
+    check('新建工艺路线含工序参数', status == 200
+          and len(payload['data'].get('operations', [])) == 2
+          and payload['data']['operations'][0]['parameters'][0]['key'] == 'SOLDER_TEMP',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/mom/routings/{routing_id}/release',
+                           mom_token)
+    check('工艺路线发布', status == 200 and payload['data']['status'] == 'RELEASED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/mps', mom_token, {
+        'name': f'冒烟主生产计划{suffix}',
+        'plantId': 'plant_demo_001',
+        'period': '2026-12',
+        'remark': '冒烟测试',
+        'lines': [{'materialId': 'mat_demo_fg', 'demandDate': '2026-12-28',
+                   'quantity': 30, 'priority': 1}]
+    })
+    mps_id = payload.get('data', {}).get('id')
+    check('主生产计划新建为草稿', status == 200 and payload['data']['status'] == 'DRAFT',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/mom/mps/{mps_id}/release', mom_token)
+    check('主生产计划发布', status == 200 and payload['data']['status'] == 'RELEASED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/mrp/runs', mom_token, {'mpsId': mps_id})
+    run = payload.get('data', {})
+    run_id = (run.get('run') or {}).get('id')
+    check('MRP 逐层展开生成需求与计划订单', status == 200
+          and run.get('demands') and run.get('plannedOrders')
+          and any(item.get('level', 0) >= 2 for item in run.get('demands', [])),
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/capacity/loads', mom_token,
+                           {'runId': run_id})
+    loads = payload.get('data', [])
+    check('产能负荷不超可用工时', status == 200 and loads
+          and all(float(item['requiredMinutes']) <= float(item['availableMinutes'])
+                  and float(item['loadRate']) <= 100 for item in loads),
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/mom/schedules', mom_token,
+                           {'runId': run_id, 'priorityRule': 'DUE_DATE',
+                            'startDate': '2026-12-21', 'horizonDays': 30})
+    schedule = payload.get('data', {})
+    check('APS 排程输出工序级计划', status == 200 and schedule.get('operationCount', 0) > 0
+          and schedule.get('scheduleNo'), f'status={status} body={payload}')
+
+    make_order = next((item for item in run.get('plannedOrders', [])
+                       if item.get('orderType') == 'MAKE'), None)
+    check('MRP 生成自制计划订单', make_order is not None, str(run.get('plannedOrders')))
+    status, payload = call('POST', f'{USER}/api/mom/production-orders', mom_token,
+                           {'plannedOrderId': make_order['id'], 'remark': '冒烟工单'})
+    work_order = payload.get('data', {})
+    work_order_id = work_order.get('id')
+    check('计划订单转工单并展开组件', status == 200
+          and work_order['status'] == 'DRAFT' and len(work_order.get('lines', [])) >= 2,
+          f'status={status} body={payload}')
+    status, payload = call('POST',
+                           f'{USER}/api/mom/production-orders/{work_order_id}/release',
+                           mom_token)
+    check('工单下达为已下达', status == 200 and payload['data']['status'] == 'RELEASED'
+          and payload['data']['statusLabel'] == '已下达', f'status={status} body={payload}')
+
+    mom_second = switch_tenant(login('tenantadmin2', 'User@12345'), 'tnt_second')
+    status, payload = call('GET', f'{USER}/api/mom/boms', mom_second['token'])
+    second_bom_ids = {item['id'] for item in payload.get('data', [])}
+    check('跨租户 BOM 隔离', status == 200 and 'bom_demo_fg_v1' not in second_bom_ids,
+          f'status={status} ids={sorted(second_bom_ids)}')
+
     print('== P0 应用中心八单元 ==')
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = {item['appId']: item for item in payload.get('data', {}).get('items', [])}
@@ -1699,6 +1810,20 @@ def main():
         'fl-bi-metric': ('指标与数据资产', '/apps/bi?tab=metric')
     }
     for app_id, (label, path) in bi_units.items():
+        app = apps.get(app_id, {})
+        status, payload = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
+                               tenant_token)
+        check(f'{label} 可启动', app.get('availability') == 'READY'
+              and app.get('entryPath') == path and status == 200
+              and payload.get('data', {}).get('entryPath') == path,
+              f'app={app} launch_status={status}')
+
+    print('== 制造域两单元 ==')
+    mom_units = {
+        'fl-mom-bom': ('工艺与 BOM', '/apps/mom?tab=bom'),
+        'fl-mom-planning': ('生产计划与排程', '/apps/mom?tab=planning')
+    }
+    for app_id, (label, path) in mom_units.items():
         app = apps.get(app_id, {})
         status, payload = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
                                tenant_token)

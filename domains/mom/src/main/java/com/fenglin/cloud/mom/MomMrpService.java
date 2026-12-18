@@ -1,0 +1,358 @@
+package com.fenglin.cloud.mom;
+
+import com.fenglin.cloud.common.api.ApiException;
+import com.fenglin.cloud.common.audit.AuditClient;
+import com.fenglin.cloud.common.audit.AuditEvent;
+import com.fenglin.cloud.common.tenant.TenantContext;
+import com.fenglin.cloud.mom.MomDtos.MrpDemand;
+import com.fenglin.cloud.mom.MomDtos.MrpRun;
+import com.fenglin.cloud.mom.MomDtos.MrpRunDetail;
+import com.fenglin.cloud.mom.MomDtos.MrpRunRequest;
+import com.fenglin.cloud.mom.MomDtos.PlannedOrder;
+import com.fenglin.cloud.mom.MomRepository.BomLineRow;
+import com.fenglin.cloud.mom.MomRepository.BomRow;
+import com.fenglin.cloud.mom.MomRepository.InventoryRow;
+import com.fenglin.cloud.mom.MomRepository.MaterialRow;
+import com.fenglin.cloud.mom.MomRepository.MpsLineRow;
+import com.fenglin.cloud.mom.MomRepository.MpsRow;
+import com.fenglin.cloud.mom.MomRepository.MrpDemandRow;
+import com.fenglin.cloud.mom.MomRepository.MrpRunRow;
+import com.fenglin.cloud.mom.MomRepository.PlannedOrderRow;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * MOM-01 MRP：按 BOM 逐层展开毛需求，扣减库存与在途得到净需求，生成计划订单。
+ *
+ * <p>展开遵循低层码（low-level code）：同一物料在多条 BOM 路径中出现时，以其最深层级为准，
+ * 保证所有上层需求汇总后只净算一次。自制件继续按生效 BOM 展开，外购件生成采购类计划订单。</p>
+ */
+@Service
+public class MomMrpService {
+
+    private static final int MAX_LEVEL = 10;
+
+    private final JdbcTemplate jdbc;
+    private final MomSequence sequence;
+    private final MomMasterDataService masterData;
+    private final MomBomService bomService;
+    private final MomPlanningService planningService;
+    private final AuditClient auditClient;
+
+    public MomMrpService(JdbcTemplate jdbc, MomSequence sequence, MomMasterDataService masterData,
+                         MomBomService bomService, MomPlanningService planningService,
+                         AuditClient auditClient) {
+        this.jdbc = jdbc;
+        this.sequence = sequence;
+        this.masterData = masterData;
+        this.bomService = bomService;
+        this.planningService = planningService;
+        this.auditClient = auditClient;
+    }
+
+    public List<MrpRun> runs(String mpsId) {
+        String tenantId = MomSupport.requireTenant();
+        StringBuilder sql = new StringBuilder("SELECT * FROM mom_mrp_run WHERE tenant_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(tenantId);
+        if (mpsId != null && !mpsId.isBlank()) {
+            sql.append(" AND mps_id = ?");
+            args.add(mpsId.trim());
+        }
+        sql.append(" ORDER BY run_at DESC");
+        return jdbc.query(sql.toString(), MomRepository.MRP_RUN_MAPPER, args.toArray()).stream()
+                .map(MomMrpService::toRun)
+                .toList();
+    }
+
+    public MrpRunDetail runDetail(String runId) {
+        String tenantId = MomSupport.requireTenant();
+        MrpRunRow run = requireRun(tenantId, runId);
+        return new MrpRunDetail(toRun(run), demands(tenantId, runId), plannedOrders(tenantId, runId));
+    }
+
+    MrpRunRow requireRun(String tenantId, String runId) {
+        List<MrpRunRow> rows = jdbc.query("SELECT * FROM mom_mrp_run WHERE tenant_id = ? AND id = ?",
+                MomRepository.MRP_RUN_MAPPER, tenantId, runId);
+        if (rows.isEmpty()) {
+            throw ApiException.notFound("MRP 运行记录不存在：" + runId);
+        }
+        return rows.get(0);
+    }
+
+    List<MrpDemandRow> demandRows(String tenantId, String runId) {
+        return jdbc.query("SELECT * FROM mom_mrp_demand WHERE tenant_id = ? AND run_id = ?"
+                + " ORDER BY level, material_code", MomRepository.MRP_DEMAND_MAPPER, tenantId, runId);
+    }
+
+    List<PlannedOrderRow> plannedOrderRows(String tenantId, String runId) {
+        return jdbc.query("SELECT * FROM mom_planned_order WHERE tenant_id = ? AND run_id = ?"
+                + " ORDER BY due_date, material_code", MomRepository.PLANNED_ORDER_MAPPER, tenantId,
+                runId);
+    }
+
+    private List<MrpDemand> demands(String tenantId, String runId) {
+        return demandRows(tenantId, runId).stream()
+                .map(row -> new MrpDemand(row.id(), row.level(), row.materialId(), row.materialCode(),
+                        row.materialName(), row.unit(), row.grossRequirement(), row.onHandQty(),
+                        row.inTransitQty(), row.safetyStock(), row.netRequirement(),
+                        row.plannedOrderQty(), MomSupport.dateText(row.plannedStartDate()),
+                        MomSupport.dateText(row.plannedReleaseDate()), row.sourceType(),
+                        row.parentMaterialCode(), row.bomId()))
+                .toList();
+    }
+
+    private List<PlannedOrder> plannedOrders(String tenantId, String runId) {
+        return plannedOrderRows(tenantId, runId).stream()
+                .map(row -> new PlannedOrder(row.id(), row.runId(), row.orderNo(), row.materialId(),
+                        row.materialCode(), row.materialName(), row.unit(), row.orderType(),
+                        row.quantity(), MomSupport.dateText(row.startDate()),
+                        MomSupport.dateText(row.dueDate()), row.status(),
+                        MomSupport.statusLabel(row.status()), row.sourceType(), row.sourceRef()))
+                .toList();
+    }
+
+    /**
+     * 执行一次 MRP：MPS 独立需求 → BOM 逐层展开 → 净需求 → 计划订单。
+     */
+    @Transactional
+    public MrpRunDetail run(MrpRunRequest request) {
+        String tenantId = MomSupport.requireTenant();
+        MpsRow mps = planningService.requireMps(tenantId,
+                MomSupport.requireText(request.mpsId(), "主生产计划"));
+        if (!"RELEASED".equals(mps.status())) {
+            throw MomSupport.conflict("只有已发布的主生产计划可以运行 MRP，当前状态：" + mps.status());
+        }
+        List<MpsLineRow> mpsLines = planningService.linesOf(tenantId, mps.id());
+        if (mpsLines.isEmpty()) {
+            throw ApiException.badRequest("主生产计划没有独立需求，无法运行 MRP");
+        }
+
+        Map<String, BomRow> bomByMaterial = releasedBoms(tenantId);
+        Map<String, List<BomLineRow>> bomLines = new HashMap<>();
+        Map<String, Integer> lowLevelCodes = lowLevelCodes(tenantId, mpsLines, bomByMaterial,
+                bomLines);
+
+        Map<String, Demand> pending = new LinkedHashMap<>();
+        for (MpsLineRow line : mpsLines) {
+            if ("CANCELLED".equals(line.status())) {
+                continue;
+            }
+            pending.computeIfAbsent(line.materialId(), key -> new Demand(line.materialId(),
+                            line.materialCode(), line.materialName(), line.unit()))
+                    .add(line.quantity(), line.demandDate(), "MPS", null);
+        }
+
+        String runId = MomSupport.id("mrp");
+        String runNo = sequence.next(tenantId, "MRP");
+        Timestamp now = MomSupport.now();
+        int demandCount = 0;
+        int plannedOrderCount = 0;
+        int maxLevel = lowLevelCodes.values().stream().max(Comparator.naturalOrder()).orElse(0);
+
+        Map<String, BigDecimal> onHandBalance = new HashMap<>();
+        Map<String, BigDecimal> inTransitBalance = new HashMap<>();
+        for (InventoryRow row : masterData.inventoryRows(tenantId, mps.plantId())) {
+            onHandBalance.merge(row.materialId(), row.onHandQty(), BigDecimal::add);
+            inTransitBalance.merge(row.materialId(), row.inTransitQty(), BigDecimal::add);
+        }
+
+        List<String> processed = new ArrayList<>();
+        for (int level = 0; level <= Math.min(MAX_LEVEL, maxLevel); level++) {
+            for (String materialId : new ArrayList<>(pending.keySet())) {
+                int materialLevel = lowLevelCodes.getOrDefault(materialId, level);
+                if (materialLevel != level) {
+                    continue;
+                }
+                Demand demand = pending.get(materialId);
+                processed.add(materialId);
+                MaterialRow material = masterData.requireMaterial(tenantId, materialId);
+                BigDecimal gross = MomSupport.qty(demand.gross);
+                BigDecimal onHand = MomSupport.qty(onHandBalance.getOrDefault(materialId,
+                        BigDecimal.ZERO));
+                BigDecimal inTransit = MomSupport.qty(inTransitBalance.getOrDefault(materialId,
+                        BigDecimal.ZERO));
+                BigDecimal safety = MomSupport.qty(material.safetyStock());
+                BigDecimal net = gross.add(safety).subtract(onHand).subtract(inTransit);
+                if (net.signum() < 0) {
+                    net = BigDecimal.ZERO;
+                }
+                net = MomSupport.qty(net);
+                LocalDate dueDate = demand.dueDate == null ? LocalDate.now() : demand.dueDate;
+                LocalDate startDate = dueDate.minusDays(material.leadDays());
+                String sourceType = level == 0 ? "MPS" : "BOM";
+                jdbc.update("""
+                        INSERT INTO mom_mrp_demand (id, tenant_id, run_id, level, material_id,
+                            material_code, material_name, unit, gross_requirement, on_hand_qty,
+                            in_transit_qty, safety_stock, net_requirement, planned_order_qty,
+                            planned_start_date, planned_release_date, source_type,
+                            parent_material_code, bom_id, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, MomSupport.id("mrpd"), tenantId, runId, level, material.id(),
+                        material.code(), material.name(), material.unit(), gross, onHand, inTransit,
+                        safety, net, net, Date.valueOf(startDate), Date.valueOf(startDate),
+                        sourceType, demand.parentCodes.isEmpty() ? null
+                                : demand.parentCodes.iterator().next(),
+                        null, now);
+                demandCount++;
+
+                if (net.signum() <= 0) {
+                    continue;
+                }
+                // 库存与在途先被本次净需求消耗，避免同物料多轮重复抵扣
+                BigDecimal used = onHand.add(inTransit).min(gross.add(safety));
+                BigDecimal remainingOnHand = onHand.subtract(used.min(onHand));
+                onHandBalance.put(materialId, remainingOnHand.max(BigDecimal.ZERO));
+                inTransitBalance.put(materialId,
+                        inTransit.subtract(used.subtract(onHand).max(BigDecimal.ZERO))
+                                .max(BigDecimal.ZERO));
+
+                BomRow bom = bomByMaterial.get(materialId);
+                boolean make = "MAKE".equals(material.materialType()) && bom != null;
+                String orderType = make ? "MAKE" : "BUY";
+                String plannedOrderId = MomSupport.id("plo");
+                jdbc.update("""
+                        INSERT INTO mom_planned_order (id, tenant_id, run_id, order_no, material_id,
+                            material_code, material_name, unit, order_type, quantity, start_date,
+                            due_date, status, source_type, source_ref, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLANNED', ?, ?, ?)
+                        """, plannedOrderId, tenantId, runId, sequence.next(tenantId, "PLO"),
+                        material.id(), material.code(), material.name(), material.unit(), orderType,
+                        net, Date.valueOf(startDate), Date.valueOf(dueDate), sourceType,
+                        mps.id(), now);
+                plannedOrderCount++;
+
+                if (!make) {
+                    continue;
+                }
+                List<BomLineRow> lines = bomLines.computeIfAbsent(bom.id(),
+                        key -> bomService.linesOf(tenantId, key));
+                for (BomLineRow line : lines) {
+                    if (line.substituteRank() > 0) {
+                        continue;
+                    }
+                    BigDecimal childQty = MomBomService.explodeQuantity(net, bom.baseQty(),
+                            line.quantity(), line.lossRate());
+                    pending.computeIfAbsent(line.componentMaterialId(),
+                                    key -> new Demand(line.componentMaterialId(),
+                                            line.componentCode(), line.componentName(), line.unit()))
+                            .add(childQty, dueDate, "BOM", material.code());
+                }
+            }
+            processed.forEach(pending::remove);
+            processed.clear();
+        }
+        if (!pending.isEmpty()) {
+            throw ApiException.unprocessable("MRP 展开存在未能定层的物料（可能 BOM 存在循环）："
+                    + pending.keySet());
+        }
+
+        jdbc.update("""
+                INSERT INTO mom_mrp_run (id, tenant_id, run_no, mps_id, plant_id, status, run_at,
+                    run_by, demand_count, planned_order_count, remark)
+                VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)
+                """, runId, tenantId, runNo, mps.id(), mps.plantId(), now, MomSupport.operatorId(),
+                demandCount, plannedOrderCount, MomSupport.trimToNull(request.remark()));
+        audit(tenantId, "MOM_MRP_RUN", runId, "运行 MRP " + runNo + "，计划订单 " + plannedOrderCount);
+        return runDetail(runId);
+    }
+
+    private Map<String, BomRow> releasedBoms(String tenantId) {
+        List<BomRow> rows = jdbc.query("SELECT * FROM mom_bom WHERE tenant_id = ?"
+                + " AND status = 'RELEASED' ORDER BY version", MomRepository.BOM_MAPPER, tenantId);
+        Map<String, BomRow> map = new HashMap<>();
+        rows.forEach(row -> map.put(row.materialId(), row));
+        return map;
+    }
+
+    /**
+     * 低层码：物料在多条 BOM 路径中出现时取最深层级。
+     */
+    private Map<String, Integer> lowLevelCodes(String tenantId, List<MpsLineRow> mpsLines,
+                                               Map<String, BomRow> bomByMaterial,
+                                               Map<String, List<BomLineRow>> bomLines) {
+        Map<String, Integer> levels = new HashMap<>();
+        for (MpsLineRow line : mpsLines) {
+            walk(tenantId, line.materialId(), 0, bomByMaterial, bomLines, levels,
+                    new HashSet<>());
+        }
+        return levels;
+    }
+
+    private void walk(String tenantId, String materialId, int depth,
+                      Map<String, BomRow> bomByMaterial, Map<String, List<BomLineRow>> bomLines,
+                      Map<String, Integer> levels, Set<String> path) {
+        levels.merge(materialId, depth, Math::max);
+        BomRow bom = bomByMaterial.get(materialId);
+        if (bom == null || depth >= MAX_LEVEL || path.contains(materialId)) {
+            return;
+        }
+        path.add(materialId);
+        List<BomLineRow> lines = bomLines.computeIfAbsent(bom.id(),
+                key -> bomService.linesOf(tenantId, key));
+        for (BomLineRow line : lines) {
+            if (line.substituteRank() > 0) {
+                continue;
+            }
+            walk(tenantId, line.componentMaterialId(), depth + 1, bomByMaterial, bomLines, levels,
+                    path);
+        }
+        path.remove(materialId);
+    }
+
+    private void audit(String tenantId, String action, String objectId, String detail) {
+        auditClient.record(new AuditEvent(null, tenantId, TenantContext.userId(),
+                TenantContext.userName(), TenantContext.clientId(), action, "mom_mrp", objectId,
+                "SUCCESS", detail, null, null, Instant.now()));
+    }
+
+    static MrpRun toRun(MrpRunRow row) {
+        return new MrpRun(row.id(), row.runNo(), row.mpsId(), row.plantId(), row.status(),
+                MomSupport.iso(row.runAt()), row.runBy(), row.demandCount(), row.plannedOrderCount(),
+                row.remark());
+    }
+
+    /** 单个物料的汇总需求（展开过程中的中间态）。 */
+    private static final class Demand {
+        private final String materialId;
+        private final String materialCode;
+        private final String materialName;
+        private final String unit;
+        private BigDecimal gross = BigDecimal.ZERO;
+        private LocalDate dueDate;
+        private final Set<String> parentCodes = new LinkedHashSet<>();
+
+        private Demand(String materialId, String materialCode, String materialName, String unit) {
+            this.materialId = materialId;
+            this.materialCode = materialCode;
+            this.materialName = materialName;
+            this.unit = unit;
+        }
+
+        private void add(BigDecimal quantity, LocalDate date, String sourceType, String parentCode) {
+            gross = gross.add(quantity == null ? BigDecimal.ZERO : quantity);
+            if (date != null && (dueDate == null || date.isAfter(dueDate))) {
+                dueDate = date;
+            }
+            if (parentCode != null) {
+                parentCodes.add(parentCode);
+            }
+        }
+    }
+}
