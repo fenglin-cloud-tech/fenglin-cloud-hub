@@ -11,6 +11,7 @@ import InventoryView from './components/InventoryView.vue'
 import InventoryPlanDialog from './components/InventoryPlanDialog.vue'
 import InventoryTaskDialog from './components/InventoryTaskDialog.vue'
 import MasterDataView from './components/MasterDataView.vue'
+import FacilityView from './components/facility/FacilityView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   EAM_PERMISSIONS,
@@ -59,6 +60,11 @@ const PAGE_META = {
     kicker: 'INVENTORY',
     title: '资产盘点',
     desc: '按范围下发盘点计划，录入实盘结果，处理盘盈、盘亏与位置不符差异。'
+  },
+  facility: {
+    kicker: 'FACILITY & SPACE',
+    title: '设施与空间',
+    desc: '楼宇楼层房间与工位占用、工位分配、会议室预约与冲突提示、门禁通行、访客放行、能耗分摊与物业工单。'
   },
   master: {
     kicker: 'MASTER DATA',
@@ -184,6 +190,8 @@ const planDialogOpen = ref(false)
 const taskDialog = reactive({ open: false, mode: 'check', task: null })
 
 const toast = ref('')
+// 设施与空间子应用自持数据加载，通过计数触发重新拉取
+const facilityTick = ref(0)
 let toastTimer = null
 
 const currentPage = computed(() => PAGE_META[activeTab.value] || PAGE_META.overview)
@@ -415,6 +423,8 @@ function refreshCurrent() {
     loadInventories(inventory.selectedId)
   } else if (activeTab.value === 'master') {
     loadMaster()
+  } else if (activeTab.value === 'facility') {
+    facilityTick.value += 1
   }
 }
 
@@ -883,6 +893,16 @@ onBeforeUnmount(() => {
           @close="closeInventory"
           @retry="loadInventories(inventory.selectedId)"
           @retry-plan="loadPlan(inventory.selectedId)"
+        />
+
+        <FacilityView
+          v-else-if="activeTab === 'facility'"
+          :client="client"
+          :can="can"
+          :permissions="effectivePermissions"
+          :refresh-token="facilityTick"
+          :user-name="userName"
+          @notify="showToast"
         />
 
         <MasterDataView

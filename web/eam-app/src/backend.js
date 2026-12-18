@@ -524,3 +524,402 @@ export function toLocationRequest(body = {}) {
     address: body.address || null
   }
 }
+
+/* ---------- 设施与空间 ---------- */
+
+function listPayload(payload) {
+  const page = pageOf(payload)
+  return page.items || page.records || (Array.isArray(payload) ? payload : [])
+}
+
+export function toFacilityOverview(raw) {
+  if (!raw) {
+    return null
+  }
+  const seats = raw.seats || {}
+  const meeting = raw.meeting || raw.meetingRooms || {}
+  const access = raw.access || {}
+  const visitors = raw.visitors || {}
+  const energy = raw.energy || {}
+  const workOrders = raw.workOrders || {}
+  return {
+    updatedAt: text(pickFirst(raw.updatedAt, raw.generatedAt)),
+    buildings: num(raw.buildings ?? raw.buildingCount),
+    floors: num(raw.floors ?? raw.floorCount),
+    rooms: num(raw.rooms ?? raw.roomCount),
+    seats: {
+      total: num(pickFirst(seats.total, seats.count)),
+      occupied: num(pickFirst(seats.occupied, seats.occupiedCount)),
+      vacant: num(pickFirst(seats.vacant, seats.vacantCount)),
+      reserved: num(seats.reserved),
+      maintenance: num(seats.maintenance),
+      occupancyRate: num(pickFirst(seats.occupancyRate, seats.rate))
+    },
+    meeting: {
+      roomCount: num(pickFirst(meeting.roomCount, meeting.total)),
+      todayBookingCount: num(pickFirst(meeting.todayBookingCount, meeting.bookingCount)),
+      conflictCount: num(pickFirst(meeting.conflictCount, meeting.conflicts))
+    },
+    access: {
+      permissionCount: num(pickFirst(access.permissionCount, access.activeCount)),
+      todayRecordCount: num(pickFirst(access.todayRecordCount, access.recordCount)),
+      deniedCount: num(pickFirst(access.deniedCount, access.denied))
+    },
+    visitors: {
+      total: num(visitors.total),
+      pending: num(visitors.pending),
+      approved: num(visitors.approved),
+      onSite: num(pickFirst(visitors.onSite, visitors.checkedIn)),
+      finished: num(pickFirst(visitors.finished, visitors.checkedOut))
+    },
+    energy: {
+      period: text(energy.period),
+      meterCount: num(pickFirst(energy.meterCount, energy.meters)),
+      pendingMeterCount: num(energy.pendingMeterCount),
+      usage: num(energy.usage),
+      amount: num(pickFirst(energy.amount, energy.totalAmount))
+    },
+    workOrders: {
+      total: num(workOrders.total),
+      pending: num(workOrders.pending),
+      active: num(pickFirst(workOrders.active, workOrders.open)),
+      completed: num(workOrders.completed),
+      overdue: num(workOrders.overdue)
+    }
+  }
+}
+
+export function toSpaceRoom(raw) {
+  const seatTotal = num(pickFirst(raw.seatTotal, raw.capacity, raw.seats, raw.seatCount))
+  const seatOccupied = num(pickFirst(raw.seatOccupied, raw.occupied, raw.occupiedCount))
+  const seatVacant = num(pickFirst(raw.seatVacant, raw.vacant, Math.max(0, seatTotal - seatOccupied)))
+  return {
+    id: text(raw.id || raw.roomId),
+    code: text(pickFirst(raw.code, raw.roomNo)),
+    name: text(raw.name || raw.roomName),
+    type: raw.type || raw.roomType || 'OFFICE',
+    area: num(raw.area),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    floorId: text(raw.floorId),
+    floorName: text(pickFirst(raw.floorName, raw.floor)),
+    seatTotal,
+    seatOccupied,
+    seatVacant,
+    seatReserved: num(raw.seatReserved),
+    seatMaintenance: num(raw.seatMaintenance)
+  }
+}
+
+export function toFacilityBuildings(payload) {
+  return listPayload(payload).map(building => ({
+    id: text(building.id || building.buildingId),
+    code: text(building.code),
+    name: text(building.name || building.buildingName),
+    city: text(building.city),
+    address: text(building.address),
+    area: num(building.area),
+    floors: (building.floors || building.children || []).map(floor => ({
+      id: text(floor.id || floor.floorId),
+      name: text(pickFirst(floor.name, floor.floorName)),
+      level: num(floor.level),
+      area: num(floor.area),
+      rooms: (floor.rooms || floor.children || []).map(toSpaceRoom)
+    }))
+  }))
+}
+
+export function toSeat(raw) {
+  return {
+    id: text(raw.id || raw.seatId),
+    code: text(pickFirst(raw.code, raw.seatNo)),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    floorId: text(raw.floorId),
+    floorName: text(pickFirst(raw.floorName, raw.floor)),
+    roomId: text(raw.roomId),
+    roomName: text(raw.roomName),
+    roomType: raw.roomType || 'OFFICE',
+    zone: text(raw.zone),
+    status: raw.status || 'VACANT',
+    assignee: text(pickFirst(raw.assignee, raw.occupant, raw.userName)),
+    employeeNo: text(pickFirst(raw.employeeNo, raw.occupantNo)),
+    department: text(raw.department || raw.departmentName),
+    assignedAt: text(pickFirst(raw.assignedAt, raw.assignedDate)),
+    remark: text(raw.remark)
+  }
+}
+
+export function toSeatPage(payload) {
+  const page = pageOf(payload)
+  const items = (page.items || page.records || []).map(toSeat)
+  return {
+    items,
+    total: num(page.total) || items.length,
+    summary: page.summary
+      ? {
+          total: num(page.summary.total),
+          occupied: num(page.summary.occupied),
+          vacant: num(page.summary.vacant)
+        }
+      : null
+  }
+}
+
+export function toMeetingRoom(raw) {
+  return {
+    id: text(raw.id || raw.roomId),
+    code: text(raw.code),
+    name: text(raw.name || raw.roomName),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    floorName: text(pickFirst(raw.floorName, raw.floor)),
+    capacity: num(pickFirst(raw.capacity, raw.seatTotal)),
+    equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
+    status: raw.status || 'AVAILABLE'
+  }
+}
+
+export function toMeetingRooms(payload) {
+  return listPayload(payload).map(toMeetingRoom)
+}
+
+export function toBooking(raw) {
+  return {
+    id: text(raw.id || raw.bookingId),
+    roomId: text(raw.roomId),
+    roomName: text(raw.roomName),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    floorName: text(pickFirst(raw.floorName, raw.floor)),
+    date: text(pickFirst(raw.date, raw.bookingDate)),
+    startTime: text(pickFirst(raw.startTime, raw.start, raw.beginTime)),
+    endTime: text(pickFirst(raw.endTime, raw.end, raw.finishTime)),
+    title: text(raw.title || raw.subject),
+    organizer: text(pickFirst(raw.organizer, raw.organizerName, raw.creator)),
+    department: text(raw.department || raw.departmentName),
+    attendees: num(raw.attendees) || 1,
+    status: raw.status || 'CONFIRMED',
+    remark: text(raw.remark),
+    createdAt: text(raw.createdAt)
+  }
+}
+
+export function toBookingPage(payload) {
+  const page = pageOf(payload)
+  const items = (page.items || page.records || []).map(toBooking)
+  return {
+    items,
+    total: num(page.total) || items.length,
+    date: text(page.date)
+  }
+}
+
+export function toAccessPermission(raw) {
+  return {
+    id: text(raw.id),
+    subject: text(pickFirst(raw.subject, raw.personName, raw.name)),
+    subjectType: raw.subjectType || 'EMPLOYEE',
+    department: text(raw.department || raw.departmentName),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    scope: text(raw.scope || raw.areaScope),
+    doorGroups: text(pickFirst(raw.doorGroups, raw.doors, raw.doorGroup)),
+    validFrom: text(raw.validFrom),
+    validTo: text(raw.validTo),
+    credential: text(raw.credential || raw.credentialType),
+    status: raw.status || 'ACTIVE',
+    updatedAt: text(raw.updatedAt)
+  }
+}
+
+export function toAccessPermissions(payload) {
+  return listPayload(payload).map(toAccessPermission)
+}
+
+export function toAccessRecord(raw) {
+  return {
+    id: text(raw.id),
+    at: text(pickFirst(raw.at, raw.occurredAt, raw.time)),
+    person: text(pickFirst(raw.person, raw.personName)),
+    subjectType: raw.subjectType || 'EMPLOYEE',
+    buildingName: text(raw.buildingName),
+    door: text(pickFirst(raw.door, raw.doorName, raw.deviceName)),
+    direction: raw.direction || 'IN',
+    result: raw.result || (raw.passed === false ? 'DENIED' : 'PASS'),
+    credential: text(raw.credential || raw.credentialType),
+    reason: text(raw.reason || raw.denyReason)
+  }
+}
+
+export function toAccessRecords(payload) {
+  return listPayload(payload).map(toAccessRecord)
+}
+
+export function toVisitor(raw) {
+  return {
+    id: text(raw.id),
+    name: text(pickFirst(raw.name, raw.visitorName)),
+    company: text(raw.company || raw.visitorCompany),
+    phone: text(raw.phone),
+    host: text(pickFirst(raw.host, raw.hostName, raw.receptionist)),
+    hostDept: text(pickFirst(raw.hostDept, raw.hostDepartment)),
+    purpose: text(raw.purpose || raw.visitPurpose),
+    visitDate: text(pickFirst(raw.visitDate, raw.date)),
+    visitTime: text(pickFirst(raw.visitTime, raw.time, raw.startTime)),
+    gate: text(raw.gate),
+    badgeNo: text(pickFirst(raw.badgeNo, raw.badge)),
+    companions: num(raw.companions),
+    status: raw.status || 'PENDING',
+    registeredBy: text(raw.registeredBy),
+    registeredAt: text(raw.registeredAt),
+    approvedBy: text(raw.approvedBy),
+    approvedAt: text(raw.approvedAt),
+    checkInAt: text(pickFirst(raw.checkInAt, raw.checkedInAt)),
+    checkOutAt: text(pickFirst(raw.checkOutAt, raw.checkedOutAt)),
+    remark: text(raw.remark)
+  }
+}
+
+export function toVisitors(payload) {
+  return listPayload(payload).map(toVisitor)
+}
+
+export function toEnergyMeter(raw) {
+  return {
+    id: text(raw.id),
+    meterNo: text(pickFirst(raw.meterNo, raw.code)),
+    type: raw.type || 'ELECTRICITY',
+    name: text(raw.name || raw.meterName),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    scope: text(raw.scope),
+    unit: text(raw.unit),
+    multiplier: num(raw.multiplier) || 1,
+    previousReading: num(pickFirst(raw.previousReading, raw.lastReadingBefore)),
+    lastReading: num(pickFirst(raw.lastReading, raw.reading)),
+    lastReadAt: text(pickFirst(raw.lastReadAt, raw.readAt)),
+    periodUsage: num(pickFirst(raw.periodUsage, raw.usage)),
+    price: num(raw.price),
+    status: raw.status || 'NORMAL'
+  }
+}
+
+export function toEnergyMeters(payload) {
+  return listPayload(payload).map(toEnergyMeter)
+}
+
+export function toEnergyAllocation(raw) {
+  return {
+    id: text(raw.id),
+    period: text(raw.period || raw.periodNo),
+    department: text(raw.department || raw.departmentName),
+    scope: text(raw.scope),
+    usage: num(raw.usage),
+    ratio: num(raw.ratio),
+    amount: num(pickFirst(raw.amount, raw.cost)),
+    method: text(raw.method || raw.allocationMethod),
+    status: raw.status || 'POSTED'
+  }
+}
+
+export function toEnergyAllocations(payload) {
+  const page = pageOf(payload)
+  const items = (page.items || page.records || []).map(toEnergyAllocation)
+  return {
+    period: text(page.period),
+    items,
+    totalAmount: num(pickFirst(page.totalAmount, page.amount, items.reduce((sum, item) => sum + item.amount, 0))),
+    totalUsage: num(pickFirst(page.totalUsage, page.usage, items.reduce((sum, item) => sum + item.usage, 0)))
+  }
+}
+
+export function toWorkOrder(raw) {
+  return {
+    id: text(raw.id),
+    no: text(pickFirst(raw.no, raw.orderNo, raw.code)),
+    type: raw.type || 'REPAIR',
+    title: text(raw.title),
+    buildingId: text(raw.buildingId),
+    buildingName: text(raw.buildingName),
+    location: text(raw.location),
+    priority: raw.priority || 'MEDIUM',
+    status: raw.status || 'PENDING',
+    reporter: text(pickFirst(raw.reporter, raw.reporterName)),
+    reporterDept: text(pickFirst(raw.reporterDept, raw.reporterDepartment)),
+    assignee: text(pickFirst(raw.assignee, raw.assigneeName, raw.handler)),
+    createdAt: text(raw.createdAt),
+    acceptedAt: text(raw.acceptedAt),
+    completedAt: text(raw.completedAt),
+    slaHours: num(raw.slaHours),
+    description: text(raw.description || raw.content),
+    result: text(raw.result),
+    overdue: Boolean(raw.overdue)
+  }
+}
+
+export function toWorkOrders(payload) {
+  return listPayload(payload).map(toWorkOrder)
+}
+
+export function toSeatAssignRequest(body = {}) {
+  return {
+    assignee: text(body.assignee || body.userName).trim(),
+    employeeNo: body.employeeNo || null,
+    department: body.department || null,
+    assignedAt: body.assignedAt || null,
+    remark: body.remark || null
+  }
+}
+
+export function toBookingRequest(body = {}) {
+  return {
+    roomId: body.roomId || null,
+    date: body.date || null,
+    startTime: body.startTime || null,
+    endTime: body.endTime || null,
+    title: text(body.title).trim(),
+    organizer: body.organizer || null,
+    department: body.department || null,
+    attendees: Number(body.attendees) || 1,
+    remark: body.remark || null
+  }
+}
+
+export function toVisitorRequest(body = {}) {
+  return {
+    name: text(body.name).trim(),
+    company: text(body.company).trim(),
+    phone: body.phone || null,
+    host: text(body.host).trim(),
+    hostDept: body.hostDept || null,
+    purpose: body.purpose || null,
+    visitDate: body.visitDate || null,
+    visitTime: body.visitTime || null,
+    gate: body.gate || null,
+    companions: Number(body.companions) || 0,
+    remark: body.remark || null
+  }
+}
+
+export function toMeterReadingRequest(body = {}) {
+  return {
+    meterId: body.meterId || null,
+    reading: Number(body.reading) || 0,
+    readAt: body.readAt || null,
+    operator: body.operator || null
+  }
+}
+
+export function toWorkOrderRequest(body = {}) {
+  return {
+    type: body.type || 'REPAIR',
+    title: text(body.title).trim(),
+    buildingId: body.buildingId || null,
+    location: text(body.location).trim(),
+    priority: body.priority || 'MEDIUM',
+    reporter: body.reporter || null,
+    reporterDept: body.reporterDept || null,
+    description: body.description || null
+  }
+}

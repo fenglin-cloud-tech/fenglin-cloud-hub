@@ -144,6 +144,21 @@ const APP_MANIFEST_OVERRIDES = {
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
+  'fl-asset-facility': {
+    name: '丰麟云资产·设施与空间',
+    description: '楼宇楼层房间与工位占用、工位分配、会议室预约与冲突提示、门禁通行、访客预约放行、能耗抄表分摊与物业工单',
+    entryPath: '/apps/eam?tab=facility',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
+  // 后端 wb_app 清单口径为 fl-eam-facility，与前端 mock 的 fl-asset-facility 指向同一入口
+  'fl-eam-facility': {
+    name: '丰麟云资产·设施与空间',
+    description: '楼宇楼层房间与工位占用、工位分配、会议室预约与冲突提示、门禁通行、访客预约放行、能耗抄表分摊与物业工单',
+    entryPath: '/apps/eam?tab=facility',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
   // 合同域占位由前端接管为可启动的合同全生命周期微应用
   'fl-ctr': {
     name: '丰麟云合同·合同全生命周期',
@@ -258,6 +273,19 @@ export const HCM_ATTENDANCE_APP_ID = 'fl-hcm-att'
 export const HCM_RECRUIT_APP_ID = 'fl-hcm-recruit'
 export const HCM_PERF_APP_ID = 'fl-hcm-perf'
 export const HCM_TRAINING_APP_ID = 'fl-hcm-training'
+
+// 设施与空间复用资产微应用，按页签深链（appId 与资产域 wb_app 清单口径一致）
+export const ASSET_FACILITY_APP_ID = 'fl-asset-facility'
+
+const ASSET_FACILITY_ENTRY = {
+  appId: ASSET_FACILITY_APP_ID,
+  name: '丰麟云资产·设施与空间',
+  brand: '丰麟云资产',
+  domain: 'AST',
+  description: '楼宇楼层房间与工位占用、工位分配、会议室预约与冲突提示、门禁通行、访客预约放行、能耗抄表分摊与物业工单',
+  initial: '设',
+  entryPath: '/apps/eam?tab=facility'
+}
 
 const HCM_ATTENDANCE_ENTRY = {
   appId: HCM_ATTENDANCE_APP_ID,
@@ -659,7 +687,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、法务与诉讼、内控与审计、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-scm-purchase', 'fl-scm-inventory', 'fl-scm-logistics', 'fl-scm-replenishment', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  if (['fl-asset', 'fl-asset-facility', 'fl-eam-facility', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-scm-purchase', 'fl-scm-inventory', 'fl-scm-logistics', 'fl-scm-replenishment', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -699,6 +727,11 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(GRC_AUDIT_APP_ID)) {
         result.push({ ...app, ...GRC_AUDIT_ENTRY, lastUsedAt: '' })
+      }
+    }
+    if (app?.appId === 'fl-asset' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(ASSET_FACILITY_APP_ID) && !existing.has('fl-eam-facility')) {
+        result.push({ ...app, ...ASSET_FACILITY_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-fin' && app.subscription === 'SUBSCRIBED') {

@@ -3,8 +3,14 @@ import {
   assetActionState,
   createPermissionSet,
   depreciationRunState,
+  facilityWriteState,
   inventoryWriteState,
-  resolveViewMode
+  resolveViewMode,
+  seatActionState,
+  visitorActionState,
+  visitorApproveState,
+  visitorWriteState,
+  visibleFacilityViews
 } from '../permissions'
 
 const ALL = [
@@ -12,7 +18,12 @@ const ALL = [
   'eam:asset:write',
   'eam:asset:dispose',
   'eam:depreciation:run',
-  'eam:inventory:write'
+  'eam:inventory:write',
+  'eam:facility:read',
+  'eam:facility:write',
+  'eam:visitor:read',
+  'eam:visitor:write',
+  'eam:visitor:approve'
 ]
 
 function canWith(permissions) {
@@ -87,5 +98,66 @@ describe('固定资产权限模型', () => {
     expect(inventoryWriteState({ can: canWith(['eam:read']) }).visible).toBe(false)
     expect(inventoryWriteState({ can: canWith(ALL), planStatus: 'COMPLETED' }).allowed).toBe(false)
     expect(inventoryWriteState({ can: canWith(ALL), planStatus: 'IN_PROGRESS' }).allowed).toBe(true)
+  })
+
+  it('设施写权限控制工位、预约、抄表与工单操作', () => {
+    expect(facilityWriteState({ can: canWith(['eam:read']) }).visible).toBe(false)
+    expect(facilityWriteState({ can: canWith(['eam:read']) }).reason).toContain('eam:facility:write')
+    expect(facilityWriteState({ can: canWith(ALL) }).allowed).toBe(true)
+  })
+
+  it('工位分配与释放按工位状态禁用并给出原因', () => {
+    const vacant = seatActionState({ status: 'VACANT' }, { can: canWith(ALL) })
+    expect(vacant.assign.allowed).toBe(true)
+    expect(vacant.release.allowed).toBe(false)
+    expect(vacant.release.reason).toContain('仅已分配')
+
+    const occupied = seatActionState({ status: 'OCCUPIED' }, { can: canWith(ALL) })
+    expect(occupied.assign.allowed).toBe(false)
+    expect(occupied.assign.reason).toContain('请先释放')
+    expect(occupied.release.allowed).toBe(true)
+
+    const maintenance = seatActionState({ status: 'MAINTENANCE' }, { can: canWith(ALL) })
+    expect(maintenance.assign.allowed).toBe(false)
+    expect(maintenance.assign.reason).toContain('维修停用')
+
+    const reader = seatActionState({ status: 'VACANT' }, { can: canWith(['eam:read']) })
+    expect(reader.assign.visible).toBe(false)
+    expect(reader.release.visible).toBe(false)
+  })
+
+  it('访客登记、审批与放行按权限点和状态派生', () => {
+    expect(visitorWriteState({ can: canWith(['eam:read']) }).visible).toBe(false)
+    expect(visitorApproveState({ can: canWith(['eam:read']) }).visible).toBe(false)
+    expect(visitorApproveState({ can: canWith(ALL) }).allowed).toBe(true)
+
+    const pending = visitorActionState({ status: 'PENDING' }, { can: canWith(ALL) })
+    expect(pending.approve.visible).toBe(true)
+    expect(pending.checkIn.visible).toBe(false)
+
+    const approved = visitorActionState({ status: 'APPROVED' }, { can: canWith(ALL) })
+    expect(approved.checkIn.allowed).toBe(true)
+    expect(approved.approve.visible).toBe(false)
+
+    const readOnly = visitorActionState(
+      { status: 'PENDING' },
+      { can: canWith(['eam:read', 'eam:visitor:read']) }
+    )
+    expect(readOnly.approve.visible).toBe(false)
+    expect(readOnly.cancel.visible).toBe(false)
+    expect(readOnly.approve.reason).toContain('eam:visitor:approve')
+  })
+
+  it('设施页签按 eam:facility:read 与 eam:visitor:read 过滤', () => {
+    const facilityOnly = visibleFacilityViews(['eam:facility:read']).map(item => item.key)
+    expect(facilityOnly).toContain('space')
+    expect(facilityOnly).not.toContain('visitor')
+
+    const withVisitor = visibleFacilityViews([
+      'eam:facility:read',
+      'eam:visitor:read'
+    ]).map(item => item.key)
+    expect(withVisitor).toContain('visitor')
+    expect(visibleFacilityViews(['eam:read'])).toHaveLength(0)
   })
 })

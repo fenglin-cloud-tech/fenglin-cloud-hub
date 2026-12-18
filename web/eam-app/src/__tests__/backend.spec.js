@@ -4,10 +4,17 @@ import {
   toAsset,
   toAssetDetail,
   toAssetPage,
+  toBookingPage,
   toDepreciationPreview,
+  toEnergyAllocations,
+  toFacilityBuildings,
+  toFacilityOverview,
   toInventoryPlan,
   toMeta,
-  toOverview
+  toOverview,
+  toSeatPage,
+  toVisitors,
+  toWorkOrders
 } from '../backend'
 
 describe('真实接口适配层', () => {
@@ -177,5 +184,91 @@ describe('真实接口适配层', () => {
     expect(detail.timeline[0].title).toBe('购置入账')
     expect(detail.timeline[0].at).toBe('2026-01-01')
     expect(detail.timeline[0].detail).toBe('验收入账')
+  })
+
+  it('设施与访客契约字段兼容：capacity / seatNo / bookingDate / checkedInAt', () => {
+    const overview = toFacilityOverview({
+      buildingCount: 3,
+      floorCount: 8,
+      roomCount: 22,
+      seats: { count: 210, occupiedCount: 164, vacantCount: 28, occupancyRate: 0.78 },
+      meetingRooms: { total: 6, bookingCount: 6, conflicts: 1 },
+      visitors: { total: 10, pending: 2, checkedIn: 2, checkedOut: 2 },
+      energy: { period: '2026-12', meters: 6, usage: 165000, totalAmount: 141900 },
+      workOrders: { total: 8, open: 6, overdue: 1 }
+    })
+    expect(overview.buildings).toBe(3)
+    expect(overview.seats.total).toBe(210)
+    expect(overview.seats.occupancyRate).toBe(0.78)
+    expect(overview.meeting.conflictCount).toBe(1)
+    expect(overview.visitors.onSite).toBe(2)
+    expect(overview.energy.amount).toBe(141900)
+    expect(overview.workOrders.active).toBe(6)
+
+    const buildings = toFacilityBuildings({
+      items: [
+        {
+          id: 'b1',
+          name: '上海张江总部大厦',
+          floors: [
+            {
+              id: 'f1',
+              floorName: '12F',
+              rooms: [{ id: 'r1', roomNo: '12F-01', roomName: '研发区', roomType: 'OFFICE', capacity: 16, occupied: 12 }]
+            }
+          ]
+        }
+      ]
+    })
+    expect(buildings[0].floors[0].name).toBe('12F')
+    expect(buildings[0].floors[0].rooms[0].seatTotal).toBe(16)
+    expect(buildings[0].floors[0].rooms[0].seatVacant).toBe(4)
+
+    const seats = toSeatPage({
+      records: [
+        { id: 's1', seatNo: '12F-01-01', occupant: '陈涛', occupantNo: 'FL001', status: 'OCCUPIED' }
+      ]
+    })
+    expect(seats.items[0].code).toBe('12F-01-01')
+    expect(seats.items[0].assignee).toBe('陈涛')
+    expect(seats.items[0].employeeNo).toBe('FL001')
+
+    const bookings = toBookingPage({
+      items: [
+        {
+          id: 'bk1',
+          roomId: 'r1',
+          bookingDate: '2026-12-19',
+          start: '09:00',
+          end: '10:00',
+          subject: '产品评审'
+        }
+      ]
+    })
+    expect(bookings.items[0].date).toBe('2026-12-19')
+    expect(bookings.items[0].startTime).toBe('09:00')
+    expect(bookings.items[0].title).toBe('产品评审')
+
+    const visitors = toVisitors({
+      items: [{ id: 'v1', visitorName: '郭晓', checkedInAt: '2026-12-19 10:00', status: 'CHECKED_IN' }]
+    })
+    expect(visitors[0].name).toBe('郭晓')
+    expect(visitors[0].checkInAt).toBe('2026-12-19 10:00')
+
+    const allocations = toEnergyAllocations({
+      period: '2026-12',
+      records: [{ periodNo: '2026-12', departmentName: '平台研发部', cost: 39732, ratio: 0.28 }]
+    })
+    expect(allocations.period).toBe('2026-12')
+    expect(allocations.items[0].department).toBe('平台研发部')
+    expect(allocations.totalAmount).toBe(39732)
+
+    const orders = toWorkOrders({
+      items: [{ id: 'w1', orderNo: 'WO-1', orderType: 'REPAIR', reporterName: '周敏', handler: '物业班组' }]
+    })
+    expect(orders[0].no).toBe('WO-1')
+    expect(orders[0].type).toBe('REPAIR')
+    expect(orders[0].reporter).toBe('周敏')
+    expect(orders[0].assignee).toBe('物业班组')
   })
 })
