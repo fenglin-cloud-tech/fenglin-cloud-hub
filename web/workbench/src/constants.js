@@ -238,6 +238,14 @@ const APP_MANIFEST_OVERRIDES = {
     subscription: 'SUBSCRIBED',
     availability: 'READY'
   },
+  // 智能域由前端接管为可启动的智能决策微应用：经营预测 / 风险预警 / 智能审单 / 智能问答并列入口
+  'fl-ai': {
+    name: '丰麟云智能·经营预测',
+    description: '销售与现金流预测、客户流失与经营异常预警、智能审单与智能问答',
+    entryPath: '/apps/ai?tab=forecast',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
+  },
   // 制造域占位由前端接管为可启动的制造运营微应用：工艺与 BOM / 生产计划与排程并列入口
   'fl-mom': {
     name: '丰麟云制造·工艺与 BOM',
@@ -310,6 +318,11 @@ export const BI_DASHBOARD_APP_ID = 'fl-bi-dashboard'
 export const BI_ANALYSIS_APP_ID = 'fl-bi-analysis'
 export const BI_METRIC_APP_ID = 'fl-bi-metric'
 
+export const AI_FORECAST_APP_ID = 'fl-ai'
+export const AI_RISK_APP_ID = 'fl-ai-risk'
+export const AI_AUDIT_APP_ID = 'fl-ai-audit'
+export const AI_ASSISTANT_APP_ID = 'fl-ai-assistant'
+
 export const OAC_ARCHIVE_APP_ID = 'fl-oac-archive'
 export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
 
@@ -372,6 +385,46 @@ const BI_METRIC_ENTRY = {
   description: '指标口径、版本与负责人、指标血缘，以及数据资产目录、质量规则与业务术语表',
   initial: '标',
   entryPath: '/apps/bi?tab=metric'
+}
+
+const AI_FORECAST_ENTRY = {
+  appId: AI_FORECAST_APP_ID,
+  name: '丰麟云智能·经营预测',
+  brand: '丰麟云智能',
+  domain: 'AI',
+  description: '销售与现金流预测曲线、实际与预测对比、置信区间、多模型回测与手动重算',
+  initial: '预',
+  entryPath: '/apps/ai?tab=forecast'
+}
+
+const AI_RISK_ENTRY = {
+  appId: AI_RISK_APP_ID,
+  name: '丰麟云智能·风险预警',
+  brand: '丰麟云智能',
+  domain: 'AI',
+  description: '客户流失分层看板与特征贡献、风险名单与跟进，经营异常检测与序列对比',
+  initial: '险',
+  entryPath: '/apps/ai?tab=risk'
+}
+
+const AI_AUDIT_ENTRY = {
+  appId: AI_AUDIT_APP_ID,
+  name: '丰麟云智能·智能审单',
+  brand: '丰麟云智能',
+  domain: 'AI',
+  description: '待审队列、风险分与命中规则明细、建议动作、批量处理与审计留痕',
+  initial: '审',
+  entryPath: '/apps/ai?tab=audit'
+}
+
+const AI_ASSISTANT_ENTRY = {
+  appId: AI_ASSISTANT_APP_ID,
+  name: '丰麟云智能·智能问答',
+  brand: '丰麟云智能',
+  domain: 'AI',
+  description: '对话式经营问答、答案附数据来源与口径引用、连续追问与历史会话',
+  initial: '问',
+  entryPath: '/apps/ai?tab=assistant'
 }
 
 const OAC_ARCHIVE_ENTRY = {
@@ -643,7 +696,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、法务与诉讼、内控与审计、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-scm-purchase', 'fl-scm-inventory', 'fl-scm-logistics', 'fl-scm-replenishment', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-mom'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-grc-legal', 'fl-grc-audit', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-fin-travel', 'fl-fin-treasury', 'fl-fin-consolidation', 'fl-scm', 'fl-scm-purchase', 'fl-scm-inventory', 'fl-scm-logistics', 'fl-scm-replenishment', 'fl-crm', 'fl-prj', 'fl-bi', 'fl-ai', 'fl-mom'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -747,6 +800,17 @@ export function expandAppEntries(apps = []) {
         result.push({ ...app, ...PM_FINANCE_ENTRY, lastUsedAt: '' })
       }
     }
+    if (app?.appId === 'fl-ai' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(AI_RISK_APP_ID)) {
+        result.push({ ...app, ...AI_RISK_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(AI_AUDIT_APP_ID)) {
+        result.push({ ...app, ...AI_AUDIT_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(AI_ASSISTANT_APP_ID)) {
+        result.push({ ...app, ...AI_ASSISTANT_ENTRY, lastUsedAt: '' })
+      }
+    }
   })
   return result
 }
@@ -757,6 +821,19 @@ export function appendBiEntries(apps = [], keyword = '') {
   const existing = new Set(list.map(app => app?.appId))
   const text = String(keyword || '').trim().toLowerCase()
   const entries = [BI_DASHBOARD_ENTRY, BI_ANALYSIS_ENTRY, BI_METRIC_ENTRY]
+    .filter(entry => !text || [entry.name, entry.brand, entry.domain]
+      .some(value => String(value).toLowerCase().includes(text)))
+    .filter(entry => !existing.has(entry.appId))
+    .map(entry => ({ ...entry, subscription: 'SUBSCRIBED', availability: 'READY', lastUsedAt: '' }))
+  return [...list, ...entries]
+}
+
+// 智能域清单由前端接管：后端清单未提供 fl-ai 时，仍然并列展示预测 / 风险 / 审单 / 问答四个入口
+export function appendAiEntries(apps = [], keyword = '') {
+  const list = Array.isArray(apps) ? apps : []
+  const existing = new Set(list.map(app => app?.appId))
+  const text = String(keyword || '').trim().toLowerCase()
+  const entries = [AI_FORECAST_ENTRY, AI_RISK_ENTRY, AI_AUDIT_ENTRY, AI_ASSISTANT_ENTRY]
     .filter(entry => !text || [entry.name, entry.brand, entry.domain]
       .some(value => String(value).toLowerCase().includes(text)))
     .filter(entry => !existing.has(entry.appId))

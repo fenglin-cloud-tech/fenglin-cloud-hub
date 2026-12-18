@@ -8,7 +8,7 @@ import AppShell from '../components/AppShell.vue'
 import StatusState from '../components/StatusState.vue'
 import AppTile from '../components/AppTile.vue'
 import { formatRelative } from '../format'
-import { normalizeAppManifest, expandAppEntries, appendBiEntries, appendOacEntries, appendMomEntries } from '../constants'
+import { normalizeAppManifest, expandAppEntries, appendBiEntries, appendAiEntries, appendOacEntries, appendMomEntries } from '../constants'
 
 const router = useRouter()
 
@@ -48,7 +48,10 @@ async function load() {
     )
     subscribed.value = appendMomEntries(
       appendOacEntries(
-        appendBiEntries(expandAppEntries([...normalizedSubscribed, ...promoted]), keyword.value),
+        appendAiEntries(
+          appendBiEntries(expandAppEntries([...normalizedSubscribed, ...promoted]), keyword.value),
+          keyword.value
+        ),
         keyword.value
       ),
       keyword.value
@@ -167,7 +170,7 @@ onMounted(load)
       <section v-if="subscribed.length" class="app-section">
         <div class="section-head">
           <h2>已订阅应用</h2>
-          <span class="muted">费用报销、组织人事、考勤与排班、招聘与人才、绩效与目标、财务会计、应收与收入、应付与结算、全面预算、税务与发票、固定资产、合同全生命周期、薪酬与个税、协同办公（含档案管理与知识库）、供应链、客户域、项目域、数据域与制造域已可启动，其余应用按产品矩阵逐步上线</span>
+          <span class="muted">费用报销、组织人事、考勤与排班、招聘与人才、绩效与目标、财务会计、应收与收入、应付与结算、全面预算、税务与发票、固定资产、合同全生命周期、薪酬与个税、协同办公（含档案管理与知识库）、供应链、客户域、项目域、数据域、智能域与制造域已可启动，其余应用按产品矩阵逐步上线</span>
         </div>
         <div class="app-grid">
           <AppTile
