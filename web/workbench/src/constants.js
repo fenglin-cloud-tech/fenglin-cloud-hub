@@ -147,6 +147,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/oac',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 供应链域占位由前端接管为可启动的供应链微应用，供应商 / 采购 / 库存仓储并列入口
+  'fl-scm': {
+    name: '丰麟云供应链·供应商管理',
+    description: '供应商档案、准入审核、分类等级、联系人银行、资质附件元数据、冻结黑名单与绩效评估',
+    entryPath: '/apps/scm?tab=supplier',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -189,6 +197,29 @@ export const FIN_AR_APP_ID = 'fl-fin-ar'
 export const FIN_AP_APP_ID = 'fl-fin-ap'
 export const FIN_BUDGET_APP_ID = 'fl-fin-budget'
 export const FIN_TAX_APP_ID = 'fl-fin-tax'
+
+export const SCM_PURCHASE_APP_ID = 'fl-scm-purchase'
+export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
+
+const SCM_PURCHASE_ENTRY = {
+  appId: SCM_PURCHASE_APP_ID,
+  name: '丰麟云供应链·采购管理',
+  brand: '丰麟云供应链',
+  domain: 'SCM',
+  description: '请购单、询价比价、采购订单、审批、收货退货与价格库历史价',
+  initial: '采',
+  entryPath: '/apps/scm?tab=purchase'
+}
+
+const SCM_INVENTORY_ENTRY = {
+  appId: SCM_INVENTORY_APP_ID,
+  name: '丰麟云供应链·库存与仓储',
+  brand: '丰麟云供应链',
+  domain: 'SCM',
+  description: '仓库库位、物料档案、出入库调拨盘点、预留、安全库存预警与移动加权平均成本',
+  initial: '仓',
+  entryPath: '/apps/scm?tab=inventory'
+}
 
 const FIN_AR_ENTRY = {
   appId: FIN_AR_APP_ID,
@@ -238,8 +269,8 @@ export function normalizeAppManifest(app) {
   if (!override) {
     return app
   }
-  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax'].includes(app.appId)) {
+  // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -282,6 +313,14 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(FIN_TAX_APP_ID)) {
         result.push({ ...app, ...FIN_TAX_ENTRY, lastUsedAt: '' })
+      }
+    }
+    if (app?.appId === 'fl-scm' && app.subscription === 'SUBSCRIBED') {
+      if (!existing.has(SCM_PURCHASE_APP_ID)) {
+        result.push({ ...app, ...SCM_PURCHASE_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(SCM_INVENTORY_APP_ID)) {
+        result.push({ ...app, ...SCM_INVENTORY_ENTRY, lastUsedAt: '' })
       }
     }
   })

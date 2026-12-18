@@ -369,14 +369,14 @@ export function createSeed() {
       },
       {
         appId: 'fl-scm',
-        name: '丰麟云供应链',
+        name: '丰麟云供应链·供应商管理',
         brand: '丰麟云供应链',
         domain: 'SCM',
-        description: '采购、库存、物流与供应商协同',
+        description: '供应商档案、准入审核、分类等级、联系人银行、资质附件元数据、冻结黑名单与绩效评估',
         subscription: 'SUBSCRIBED',
-        availability: 'PLANNED',
-        entryPath: null,
-        lastUsedAt: null
+        availability: 'READY',
+        entryPath: '/apps/scm?tab=supplier',
+        lastUsedAt: '2026-12-16T06:20:00Z'
       },
       {
         appId: 'fl-crm',
