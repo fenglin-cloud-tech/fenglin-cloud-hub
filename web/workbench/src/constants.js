@@ -171,6 +171,14 @@ const APP_MANIFEST_OVERRIDES = {
     entryPath: '/apps/pm?tab=project',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
+  },
+  // 数据域由前端接管为可启动的经营分析微应用：驾驶舱 / 自助分析 / 指标资产并列入口
+  'fl-bi': {
+    name: '丰麟云数据·经营分析驾驶舱',
+    description: '经营 KPI 驾驶舱、自助分析与报表、指标口径与数据资产治理',
+    entryPath: '/apps/bi?tab=dashboard',
+    subscription: 'SUBSCRIBED',
+    availability: 'READY'
   }
 }
 
@@ -224,6 +232,40 @@ export const CRM_MEMBER_APP_ID = 'fl-crm-member'
 
 export const PM_EXECUTION_APP_ID = 'fl-pm-execution'
 export const PM_FINANCE_APP_ID = 'fl-pm-finance'
+
+export const BI_DASHBOARD_APP_ID = 'fl-bi-dashboard'
+export const BI_ANALYSIS_APP_ID = 'fl-bi-analysis'
+export const BI_METRIC_APP_ID = 'fl-bi-metric'
+
+const BI_DASHBOARD_ENTRY = {
+  appId: BI_DASHBOARD_APP_ID,
+  name: '经营分析驾驶舱',
+  brand: '丰麟云数据',
+  domain: 'BI',
+  description: '面向经营层的 KPI 驾驶舱，聚合收入、成本、客户与交付指标，支持筛选、刷新与发布',
+  initial: '舱',
+  entryPath: '/apps/bi?tab=dashboard'
+}
+
+const BI_ANALYSIS_ENTRY = {
+  appId: BI_ANALYSIS_APP_ID,
+  name: '自助分析与报表',
+  brand: '丰麟云数据',
+  domain: 'BI',
+  description: '选择数据集自由组合维度、度量、筛选与排序，保存报表、导出 CSV 并订阅定时报表',
+  initial: '析',
+  entryPath: '/apps/bi?tab=analysis'
+}
+
+const BI_METRIC_ENTRY = {
+  appId: BI_METRIC_APP_ID,
+  name: '指标与数据资产',
+  brand: '丰麟云数据',
+  domain: 'BI',
+  description: '指标口径、版本与负责人、指标血缘，以及数据资产目录、质量规则与业务术语表',
+  initial: '标',
+  entryPath: '/apps/bi?tab=metric'
+}
 
 const PM_EXECUTION_ENTRY = {
   appId: PM_EXECUTION_APP_ID,
@@ -354,7 +396,7 @@ export function normalizeAppManifest(app) {
     return app
   }
   // 固定资产、合同全生命周期、薪酬与个税、协同办公、应收应付、全面预算、税务与发票、供应链、客户域为前端接管的可启动入口，不受后端 PLANNED / 未订阅占位限制
-  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj'].includes(app.appId)) {
+  if (['fl-asset', 'fl-ctr', 'fl-pay', 'fl-oa', 'fl-fin-ar', 'fl-fin-ap', 'fl-fin-budget', 'fl-fin-tax', 'fl-scm', 'fl-crm', 'fl-prj', 'fl-bi'].includes(app.appId)) {
     return { ...app, ...override, subscription: 'SUBSCRIBED', availability: 'READY' }
   }
   if (app.subscription !== 'SUBSCRIBED') {
@@ -431,4 +473,17 @@ export function expandAppEntries(apps = []) {
     }
   })
   return result
+}
+
+// 数据域清单由前端接管：后端清单未提供 fl-bi 时，仍然并列展示驾驶舱 / 自助分析 / 指标资产三个入口
+export function appendBiEntries(apps = [], keyword = '') {
+  const list = Array.isArray(apps) ? apps : []
+  const existing = new Set(list.map(app => app?.appId))
+  const text = String(keyword || '').trim().toLowerCase()
+  const entries = [BI_DASHBOARD_ENTRY, BI_ANALYSIS_ENTRY, BI_METRIC_ENTRY]
+    .filter(entry => !text || [entry.name, entry.brand, entry.domain]
+      .some(value => String(value).toLowerCase().includes(text)))
+    .filter(entry => !existing.has(entry.appId))
+    .map(entry => ({ ...entry, subscription: 'SUBSCRIBED', availability: 'READY', lastUsedAt: '' }))
+  return [...list, ...entries]
 }
