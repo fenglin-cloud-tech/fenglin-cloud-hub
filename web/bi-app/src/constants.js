@@ -7,8 +7,6 @@ export const BI_PERMISSIONS = {
   DASHBOARD_PUBLISH: 'bi:dashboard:publish',
   REPORT_READ: 'bi:report:read',
   REPORT_WRITE: 'bi:report:write',
-  REPORT_EXPORT: 'bi:report:export',
-  REPORT_SUBSCRIBE: 'bi:report:subscribe',
   METRIC_READ: 'bi:metric:read',
   METRIC_WRITE: 'bi:metric:write',
   ASSET_READ: 'bi:asset:read'
@@ -34,33 +32,30 @@ export const DASHBOARD_DOMAINS = [
 
 export const METRIC_DOMAINS = [
   { value: 'ALL', label: '全部主题域' },
-  { value: '财务', label: '财务' },
-  { value: '客户', label: '客户' },
-  { value: '供应链', label: '供应链' },
-  { value: '人力', label: '人力' },
-  { value: '项目', label: '项目' }
+  { value: 'FIN', label: '财务' },
+  { value: 'CRM', label: '客户' },
+  { value: 'SCM', label: '供应链' },
+  { value: 'HCM', label: '人力' },
+  { value: 'PM', label: '项目' }
 ]
 
 export const METRIC_STATUSES = [
   { value: 'ALL', label: '全部状态' },
-  { value: 'CERTIFIED', label: '已认证' },
+  { value: 'ACTIVE', label: '在用' },
   { value: 'DRAFT', label: '草稿' },
   { value: 'DEPRECATED', label: '已下线' }
 ]
 
 export const ASSET_TYPES = [
   { value: 'ALL', label: '全部资产类型' },
-  { value: 'TABLE', label: '事实 / 维表' },
-  { value: 'VIEW', label: '视图' },
-  { value: 'API', label: '接口' },
-  { value: 'FILE', label: '文件' }
+  { value: 'TABLE', label: '数据表' },
+  { value: 'FIELD', label: '字段' }
 ]
 
 export const QUALITY_STATUSES = [
-  { value: 'ALL', label: '全部质量状态' },
-  { value: 'PASS', label: '通过' },
-  { value: 'WARN', label: '预警' },
-  { value: 'FAIL', label: '失败' }
+  { value: 'ALL', label: '全部规则状态' },
+  { value: 'ENABLED', label: '已启用' },
+  { value: 'DISABLED', label: '已停用' }
 ]
 
 export const REPORT_FREQUENCIES = [
@@ -70,9 +65,7 @@ export const REPORT_FREQUENCIES = [
 ]
 
 export const REPORT_FORMATS = [
-  { value: 'CSV', label: 'CSV 明细' },
-  { value: 'XLSX', label: 'Excel 工作簿' },
-  { value: 'PDF', label: 'PDF 快照' }
+  { value: 'CSV', label: 'CSV 明细' }
 ]
 
 export const MODULES = [

@@ -15,7 +15,7 @@ defineProps({
 const emit = defineEmits(['back', 'edit', 'retry'])
 
 function statusTone(status) {
-  if (status === 'CERTIFIED') {
+  if (status === 'ACTIVE' || status === 'CERTIFIED') {
     return 'is-ok'
   }
   if (status === 'DEPRECATED') {
@@ -25,7 +25,12 @@ function statusTone(status) {
 }
 
 function statusLabel(status) {
-  return { CERTIFIED: '已认证', DRAFT: '草稿', DEPRECATED: '已下线' }[status] || status
+  return {
+    ACTIVE: '在用',
+    CERTIFIED: '在用',
+    DRAFT: '草稿',
+    DEPRECATED: '已下线'
+  }[status] || status
 }
 </script>
 

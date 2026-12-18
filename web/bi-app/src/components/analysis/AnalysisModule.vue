@@ -54,9 +54,7 @@ const selectedDataset = computed(() =>
 
 const actions = computed(() => reportActionStates({ permissionSet: permissionSet.value }))
 const permissionNotes = computed(() => missingPermissionNotes(permissionSet.value, [
-  BI_PERMISSIONS.REPORT_WRITE,
-  BI_PERMISSIONS.REPORT_EXPORT,
-  BI_PERMISSIONS.REPORT_SUBSCRIBE
+  BI_PERMISSIONS.REPORT_WRITE
 ]))
 
 const exportAction = computed(() => {

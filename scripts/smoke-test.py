@@ -137,7 +137,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 29
+          and summary.get('subscribedAppCount') == 31
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -1624,13 +1624,14 @@ def main():
               and payload.get('data', {}).get('entryPath') == path,
               f'app={app} launch_status={status}')
 
-    status, payload = call('GET', f'{USER}/api/bi/datasets?keyword=订单', tenant_token)
+    status, payload = call('GET', f'{USER}/api/bi/datasets?keyword='
+                           + urllib.parse.quote('订单'), manager_token)
     datasets = payload.get('data', [])
     check('数据域数据集可读', status == 200 and datasets
           and datasets[0].get('code') == 'ds_order_revenue', f'status={status}')
 
     status, payload = call('POST', f'{USER}/api/bi/datasets/ds_order_revenue/query',
-                           tenant_token, {
+                           manager_token, {
                                'dimensions': ['region'],
                                'measures': [{'field': 'revenue_amount',
                                              'aggregation': 'SUM', 'alias': 'revenue_sum'}],

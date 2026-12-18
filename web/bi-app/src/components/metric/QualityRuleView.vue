@@ -8,13 +8,14 @@ const props = defineProps({
   refreshToken: { type: Number, default: 0 }
 })
 
-const { client } = inject('bi')
+const { client, showToast } = inject('bi')
 
 const items = ref([])
 const loading = ref(false)
 const error = ref('')
 const keyword = ref('')
 const status = ref('ALL')
+const checking = ref('')
 
 const summary = computed(() => ({
   pass: items.value.filter(item => item.status === 'PASS').length,
@@ -50,6 +51,24 @@ function reset() {
   keyword.value = ''
   status.value = 'ALL'
   load()
+}
+
+/** 质量校验走真实接口 POST /api/bi/quality-rules/{id}/check */
+async function check(item) {
+  if (item.ruleStatus === 'DISABLED') {
+    showToast('质量规则已停用，不能执行校验')
+    return
+  }
+  checking.value = item.id
+  try {
+    const result = await client.value.checkQualityRule(item.id)
+    showToast(`校验完成：${result.result === 'PASS' ? '通过' : '失败'}，失败行 ${result.failedRows}/${result.totalRows}`)
+    await load()
+  } catch (e) {
+    showToast(e.message || '质量校验失败')
+  } finally {
+    checking.value = ''
+  }
 }
 
 watch(() => props.refreshToken, load)
@@ -154,6 +173,15 @@ onMounted(load)
         <footer>
           <span>数据管家 {{ item.owner }}</span>
           <span class="bi-muted">最近执行 {{ formatDateTime(item.lastRunAt) }}</span>
+          <button
+            class="bi-btn small"
+            type="button"
+            :disabled="checking === item.id || item.ruleStatus === 'DISABLED'"
+            :title="item.ruleStatus === 'DISABLED' ? '规则已停用，不能执行校验' : '在关联分析快照上执行校验'"
+            @click="check(item)"
+          >
+            {{ checking === item.id ? '校验中…' : '执行校验' }}
+          </button>
         </footer>
       </article>
     </div>

@@ -1,5 +1,14 @@
 // 真实接口适配层：/api/bi/** 契约（ecosystem/contracts/openapi/bi.yaml）由后端产出，
-// 契约未就绪时按 REST 约定实现，所有字段映射集中在此文件，页面组件只消费统一的视图模型。
+// 所有字段映射集中在此文件，页面组件只消费统一的视图模型。
+//
+// 契约与视图模型的差异（适配点）：
+// - Dataset 用 sourceDomain/ownerName/fields[role]，视图模型用 domain/owner/dimensions/measures
+// - QuerySpec 的度量为 {field, aggregation}，视图模型用字段编码数组，保存时统一补 SUM
+// - QueryResult 的列为 {field, role, dataType}，视图模型用 {key, type, format}
+// - Report 用 definition(QuerySpec)，视图模型用 query；订阅走 /schedules 且 recipients 为数组
+// - MetricVersion 用 versionNo/changedAt/changedBy/changeNote，视图模型用 version/date/author/change
+// - Metric.lineage 为上游列表，视图模型拆成 lineage.upstream / lineage.downstream
+// - Dashboard 只有 widgets，KPI 数值来自 POST /refresh 的 widgetValue.value
 
 function listOf(payload) {
   if (Array.isArray(payload)) {
@@ -42,144 +51,121 @@ function normalizeFilterOptions(payload, defaults = {}) {
   }
 }
 
-export function toDashboardPage(payload) {
-  const page = pageOf(payload)
-  return {
-    ...page,
-    items: page.items.map(item => ({
-      id: text(item.id),
-      code: text(item.code),
-      name: text(item.name, '未命名驾驶舱'),
-      domain: text(item.domain, '未分类'),
-      description: text(item.description),
-      status: text(item.status, 'DRAFT').toUpperCase(),
-      owner: text(item.owner),
-      ownerDept: text(item.ownerDept),
-      updatedAt: text(item.updatedAt),
-      publishedAt: text(item.publishedAt),
-      refreshAt: text(item.refreshAt || item.updatedAt),
-      cadence: text(item.cadence || item.refreshCadence),
-      kpiCount: numberOr(item.kpiCount, Array.isArray(item.kpis) ? item.kpis.length : 0),
-      chartCount: numberOr(item.chartCount, Array.isArray(item.charts) ? item.charts.length : 3)
+// ------------------------------------------------------------------ 数据集
+
+function roleFields(item = {}) {
+  const fields = Array.isArray(item.fields) ? item.fields : []
+  const dimensions = fields
+    .filter(field => text(field.role, 'DIMENSION').toUpperCase() === 'DIMENSION')
+    .map(field => ({
+      key: text(field.fieldCode),
+      label: text(field.name, field.fieldCode),
+      dataType: text(field.dataType, 'STRING'),
+      unit: text(field.unit)
     }))
-  }
+  const measures = fields
+    .filter(field => text(field.role).toUpperCase() === 'MEASURE')
+    .map(field => ({
+      key: text(field.fieldCode),
+      label: text(field.name, field.fieldCode),
+      dataType: text(field.dataType, 'NUMBER'),
+      unit: text(field.unit),
+      // 契约要求度量显式声明聚合方式；自助分析默认求和
+      aggregation: 'SUM'
+    }))
+  return { dimensions, measures }
 }
 
-function normalizeKpi(item = {}, index = 0) {
+export function toDataset(item = {}) {
+  const { dimensions, measures } = roleFields(item)
   return {
-    key: text(item.key || item.code, `kpi_${index}`),
-    label: text(item.label || item.name, '未命名指标'),
-    value: numberOr(item.value ?? item.actual),
-    format: text(item.format || item.valueType, 'number'),
-    target: numberOr(item.target, 0),
-    delta: numberOr(item.delta ?? item.growthRate),
-    status: text(item.status, 'flat'),
-    hint: text(item.hint || item.description),
-    trend: (item.trend || item.trendValues || []).map(value => numberOr(value))
-  }
-}
-
-function normalizeSeries(item = {}) {
-  return {
-    name: text(item.name, '系列'),
-    color: text(item.color, '#4ee1c1'),
-    values: (item.values || item.data || []).map(value => numberOr(value))
-  }
-}
-
-function normalizeChart(raw, fallback = {}) {
-  const type = text(raw?.type || fallback.type, 'line').toLowerCase()
-  if (type === 'bar' || type === 'column') {
-    return {
-      title: text(raw?.title || fallback.title, '分布'),
-      subtitle: text(raw?.subtitle),
-      items: (raw?.items || raw?.values || fallback.items || []).map(item => ({
-        label: text(item.label || item.name),
-        value: numberOr(item.value)
-      }))
-    }
-  }
-  if (type === 'pie' || type === 'donut') {
-    return {
-      title: text(raw?.title || fallback.title, '结构'),
-      subtitle: text(raw?.subtitle),
-      items: (raw?.items || raw?.values || fallback.items || []).map((item, index) => ({
-        label: text(item.label || item.name),
-        value: numberOr(item.value),
-        color: text(item.color, ['#4ee1c1', '#f5b45c', '#7aa2ff', '#f0709a', '#8b9bb4'][index % 5])
-      }))
-    }
-  }
-  return {
-    title: text(raw?.title || fallback.title, '趋势'),
-    subtitle: text(raw?.subtitle),
-    labels: raw?.labels || fallback.labels || [],
-    series: (raw?.series || fallback.series || []).map(normalizeSeries)
-  }
-}
-
-export function toDashboardDetail(payload) {
-  if (!payload) {
-    return null
-  }
-  const charts = Array.isArray(payload.charts) ? payload.charts : []
-  const trendRaw = charts.find(item => ['line', 'area', 'trend'].includes(text(item.type).toLowerCase()))
-  const barRaw = charts.find(item => ['bar', 'column'].includes(text(item.type).toLowerCase()))
-  const donutRaw = charts.find(item => ['pie', 'donut'].includes(text(item.type).toLowerCase()))
-  const table = payload.table || payload.detailTable || {}
-  return {
-    id: text(payload.id),
-    code: text(payload.code),
-    name: text(payload.name, '未命名驾驶舱'),
-    domain: text(payload.domain, '未分类'),
-    description: text(payload.description),
-    status: text(payload.status, 'DRAFT').toUpperCase(),
-    owner: text(payload.owner),
-    ownerDept: text(payload.ownerDept),
-    updatedAt: text(payload.updatedAt),
-    publishedAt: text(payload.publishedAt),
-    refreshAt: text(payload.refreshAt || payload.updatedAt),
-    cadence: text(payload.cadence || payload.refreshCadence),
-    filterOptions: normalizeFilterOptions(payload),
-    appliedFilters: {
-      period: text(payload.appliedFilters?.period, payload.filterOptions?.periods?.[0] || '2026-12'),
-      org: text(payload.appliedFilters?.org, payload.filterOptions?.orgs?.[0] || '集团'),
-      region: text(payload.appliedFilters?.region, '全部')
-    },
-    kpis: (payload.kpis || []).map(normalizeKpi),
-    trend: normalizeChart(trendRaw, payload.trend || { type: 'line' }),
-    bar: normalizeChart(barRaw, { ...(payload.bar || {}), type: 'bar' }),
-    donut: normalizeChart(donutRaw, { ...(payload.donut || {}), type: 'donut' }),
-    table: {
-      title: text(table.title, '重点明细'),
-      subtitle: text(table.subtitle),
-      columns: (table.columns || []).map(column => ({
-        key: text(column.key),
-        label: text(column.label, column.key),
-        format: text(column.format, 'text')
-      })),
-      rows: table.rows || []
-    },
-    insight: payload.insight || payload.insights || []
+    id: text(item.id),
+    code: text(item.code),
+    name: text(item.name, '未命名数据集'),
+    domain: text(item.sourceDomain),
+    description: text(item.description),
+    owner: text(item.ownerName),
+    updatedAt: text(item.lastSyncedAt || item.updatedAt),
+    rowCount: numberOr(item.rowCount),
+    status: text(item.status, 'ACTIVE').toUpperCase(),
+    dimensions,
+    measures,
+    dimensionCount: dimensions.length,
+    measureCount: measures.length
   }
 }
 
 export function toDatasetList(payload) {
+  const items = listOf(payload).map(toDataset)
   return {
-    items: listOf(payload).map(item => ({
-      id: text(item.id),
-      name: text(item.name, '未命名数据集'),
-      domain: text(item.domain),
-      description: text(item.description),
-      owner: text(item.owner),
-      updatedAt: text(item.updatedAt),
-      rowCount: numberOr(item.rowCount),
-      dimensionCount: numberOr(item.dimensionCount, (item.dimensions || []).length),
-      measureCount: numberOr(item.measureCount, (item.measures || []).length),
-      dimensions: item.dimensions || [],
-      measures: item.measures || []
+    items,
+    total: Number(payload?.total ?? items.length)
+  }
+}
+
+export function toDatasetDetail(payload) {
+  return payload ? toDataset(payload) : null
+}
+
+// ------------------------------------------------------------------ 查询构建
+
+/** 视图模型的排序/度量以字段编码表达，契约要求度量参数带聚合方式与别名。 */
+function measureSpecOf(key) {
+  return { field: text(key), aggregation: 'SUM' }
+}
+
+function measureAliasOf(key) {
+  return `sum_${text(key)}`
+}
+
+function operatorOf(operator) {
+  const value = text(operator, 'EQ').toUpperCase()
+  // 视图模型沿用 CONTAINS 表达模糊匹配，契约枚举为 LIKE
+  return value === 'CONTAINS' ? 'LIKE' : value
+}
+
+function operatorToView(operator) {
+  const value = text(operator, 'EQ').toUpperCase()
+  return value === 'LIKE' ? 'CONTAINS' : value
+}
+
+export function toQuerySpec(query = {}) {
+  const measureKeys = (query.measures || []).map(key => text(key))
+  return {
+    dimensions: (query.dimensions || []).map(key => text(key)),
+    measures: measureKeys.map(measureSpecOf),
+    filters: (query.filters || [])
+      .filter(filter => filter && filter.field && filter.value !== '' && filter.value !== null && filter.value !== undefined)
+      .map(filter => ({
+        field: text(filter.field),
+        operator: operatorOf(filter.operator),
+        values: [text(filter.value)]
+      })),
+    sorts: (query.sorts || [])
+      .filter(sort => sort && sort.field)
+      .map(sort => ({
+        field: measureKeys.includes(text(sort.field)) ? measureAliasOf(sort.field) : text(sort.field),
+        direction: text(sort.direction, 'asc').toUpperCase()
+      })),
+    limit: numberOr(query.limit, 100)
+  }
+}
+
+export function toQueryView(definition = {}) {
+  return {
+    dimensions: (definition.dimensions || []).map(key => text(key)),
+    measures: (definition.measures || []).map(measure =>
+      (typeof measure === 'string' ? measure : text(measure?.field))),
+    filters: (definition.filters || []).map(filter => ({
+      field: text(filter.field),
+      operator: operatorToView(filter.operator),
+      value: text((filter.values || [])[0])
     })),
-    total: Number(payload?.total ?? listOf(payload).length)
+    sorts: (definition.sorts || []).map(sort => ({
+      field: text(sort.field).replace(/^sum_/, ''),
+      direction: text(sort.direction, 'ASC').toLowerCase()
+    })),
+    limit: numberOr(definition.limit, 100)
   }
 }
 
@@ -187,66 +173,104 @@ export function toQueryResult(payload) {
   if (!payload) {
     return null
   }
+  const rows = payload.rows || payload.items || []
   return {
     datasetId: text(payload.datasetId),
-    datasetName: text(payload.datasetName),
-    columns: (payload.columns || []).map(column => ({
-      key: text(column.key || column.field),
-      label: text(column.label || column.title || column.key),
-      type: text(column.type, 'dimension'),
-      format: text(column.format, 'text'),
-      aggregation: text(column.aggregation)
-    })),
-    rows: payload.rows || payload.items || [],
+    datasetName: text(payload.datasetName || payload.datasetCode),
+    columns: (payload.columns || []).map(column => {
+      const role = text(column.role, 'DIMENSION').toUpperCase()
+      return {
+        key: text(column.field || column.key),
+        label: text(column.label || column.title || column.field),
+        type: role === 'MEASURE' ? 'measure' : 'dimension',
+        format: role === 'MEASURE' ? 'number' : 'text',
+        dataType: text(column.dataType),
+        aggregation: text(column.aggregation)
+      }
+    }),
+    rows,
     totals: payload.totals || {},
-    sourceRows: numberOr(payload.sourceRows ?? payload.total, (payload.rows || []).length),
-    groupCount: numberOr(payload.groupCount, (payload.rows || []).length),
+    sourceRows: numberOr(payload.rowCount ?? payload.total, rows.length),
+    groupCount: rows.length,
     elapsedMs: numberOr(payload.elapsedMs, 0)
   }
 }
 
-export function toReportPage(payload) {
-  const page = pageOf(payload)
-  return {
-    ...page,
-    items: page.items.map(toReport)
-  }
-}
+// ------------------------------------------------------------------ 报表与订阅
 
 export function toReport(payload = {}) {
   return {
     id: text(payload.id),
+    code: text(payload.code),
     name: text(payload.name, '未命名报表'),
     description: text(payload.description),
     datasetId: text(payload.datasetId),
-    datasetName: text(payload.datasetName),
-    owner: text(payload.owner),
+    datasetName: text(payload.datasetCode || payload.datasetName),
+    owner: text(payload.ownerName),
+    status: text(payload.status, 'DRAFT').toUpperCase(),
     updatedAt: text(payload.updatedAt),
-    query: payload.query || { dimensions: [], measures: [], filters: [], sorts: [], limit: 100 },
-    subscriptions: (payload.subscriptions || []).map(toSubscription),
-    subscriptionCount: numberOr(payload.subscriptionCount, (payload.subscriptions || []).length)
+    query: toQueryView(payload.definition || payload.query),
+    subscriptions: (payload.subscriptions || []).map(item => toSubscription(item))
   }
 }
 
-export function toSubscription(payload = {}) {
+export function toReportPage(payload, schedules = []) {
+  const page = pageOf(payload)
+  const subscriptionsOf = reportId => (schedules || [])
+    .filter(item => text(item.reportId) === text(reportId))
+    .map(item => toSubscription(item))
+  return {
+    ...page,
+    items: page.items.map(item => {
+      const report = toReport(item)
+      if (!report.subscriptions.length) {
+        report.subscriptions = subscriptionsOf(report.id)
+      }
+      report.subscriptionCount = report.subscriptions.length
+      return report
+    })
+  }
+}
+
+export function toReportRequest(body = {}) {
+  return {
+    name: text(body.name),
+    datasetId: text(body.datasetId),
+    description: text(body.description),
+    definition: toQuerySpec(body.query || {}),
+    status: 'SAVED',
+    ownerName: text(body.owner)
+  }
+}
+
+function splitRecipients(value) {
+  const list = Array.isArray(value) ? value : text(value).split(/[,，;；]/)
+  return list.map(item => text(item).trim()).filter(Boolean)
+}
+
+export function toScheduleRequest(body = {}) {
+  return {
+    name: text(body.name),
+    frequency: text(body.frequency, 'DAILY').toUpperCase(),
+    format: 'CSV',
+    recipients: splitRecipients(body.recipients)
+  }
+}
+
+export function toSubscription(payload = {}, fallback = {}) {
   return {
     id: text(payload.id),
     frequency: text(payload.frequency, 'DAILY').toUpperCase(),
-    time: text(payload.time, '09:00'),
-    recipients: text(payload.recipients),
+    // 契约的订阅以频率+计划时间表达，时间取 fallback（表单值）或 cron
+    time: text(fallback.time || payload.cron, '09:00'),
+    recipients: splitRecipients(payload.recipients ?? fallback.recipients).join('，'),
     format: text(payload.format, 'CSV').toUpperCase(),
     status: text(payload.status, 'ACTIVE').toUpperCase(),
     createdAt: text(payload.createdAt)
   }
 }
 
-export function toMetricPage(payload) {
-  const page = pageOf(payload)
-  return {
-    ...page,
-    items: page.items.map(toMetricSummary)
-  }
-}
+// ------------------------------------------------------------------ 指标与数据资产
 
 export function toMetricSummary(payload = {}) {
   return {
@@ -258,14 +282,23 @@ export function toMetricSummary(payload = {}) {
     type: text(payload.type, 'ATOMIC').toUpperCase(),
     unit: text(payload.unit),
     status: text(payload.status, 'DRAFT').toUpperCase(),
-    owner: text(payload.owner),
+    owner: text(payload.ownerName),
     ownerDept: text(payload.ownerDept),
-    version: text(payload.version),
+    version: payload.version === null || payload.version === undefined ? '' : `v${payload.version}`,
+    versionNo: numberOr(payload.version),
     updatedAt: text(payload.updatedAt),
     freshness: text(payload.freshness),
     qualityScore: numberOr(payload.qualityScore),
-    definition: text(payload.definition),
+    definition: text(payload.description),
     tags: payload.tags || []
+  }
+}
+
+export function toMetricPage(payload) {
+  const page = pageOf(payload)
+  return {
+    ...page,
+    items: page.items.map(toMetricSummary)
   }
 }
 
@@ -273,25 +306,49 @@ export function toMetricDetail(payload) {
   if (!payload) {
     return null
   }
+  const currentVersion = numberOr(payload.version)
   return {
     ...toMetricSummary(payload),
-    steward: text(payload.steward),
+    steward: text(payload.ownerName),
     caliber: text(payload.caliber),
     formula: text(payload.formula),
     dimensions: payload.dimensions || [],
-    sourceTables: payload.sourceTables || [],
+    sourceTables: payload.sourceDatasetId ? [text(payload.sourceDatasetId)] : [],
     versions: (payload.versions || []).map(item => ({
-      version: text(item.version),
-      date: text(item.date),
-      author: text(item.author),
-      change: text(item.change),
-      status: text(item.status, 'HISTORY').toUpperCase()
+      version: `v${text(item.versionNo)}`,
+      date: text(item.changedAt),
+      author: text(item.changedBy),
+      change: text(item.changeNote),
+      status: numberOr(item.versionNo) === currentVersion ? 'CURRENT' : 'HISTORY'
     })),
     lineage: {
-      upstream: payload.lineage?.upstream || [],
-      downstream: payload.lineage?.downstream || []
+      // 契约以「上游列表」表达血缘，下游消费方由驾驶舱/报表侧反查，此处保持为空
+      upstream: (payload.lineage || []).map(item => ({
+        id: text(item.upstreamId),
+        type: text(item.upstreamType, 'DATASET').toUpperCase(),
+        name: text(item.upstreamName),
+        domain: text(item.domain)
+      })),
+      downstream: []
     },
     related: payload.related || []
+  }
+}
+
+export function toMetricRequest(metric = {}, body = {}) {
+  return {
+    name: text(body.name || metric.name),
+    domain: text(body.domain || metric.domain),
+    type: text(metric.type, 'ATOMIC').toUpperCase(),
+    formula: text(body.formula || metric.formula),
+    caliber: text(body.caliber || metric.caliber),
+    unit: text(body.unit || metric.unit),
+    sourceDatasetId: text(metric.sourceTables?.[0]) || null,
+    dimensions: metric.dimensions || [],
+    status: text(metric.status, 'ACTIVE').toUpperCase(),
+    ownerName: text(metric.owner),
+    description: text(metric.definition),
+    changeNote: text(body.changeNote)
   }
 }
 
@@ -301,14 +358,15 @@ export function toAssetPage(payload) {
     ...page,
     items: page.items.map(item => ({
       id: text(item.id),
+      code: text(item.code),
       name: text(item.name),
-      label: text(item.label || item.displayName),
-      type: text(item.type, 'TABLE').toUpperCase(),
+      label: text(item.tableName || item.fieldName || item.code),
+      type: text(item.assetType, 'TABLE').toUpperCase(),
       domain: text(item.domain),
-      owner: text(item.owner),
-      rows: item.rows === null || item.rows === undefined ? null : numberOr(item.rows),
-      size: text(item.size),
-      updatedAt: text(item.updatedAt),
+      owner: text(item.ownerName),
+      rows: item.rowCount === null || item.rowCount === undefined ? null : numberOr(item.rowCount),
+      size: text(item.sourceSystem),
+      updatedAt: text(item.updatedAt || item.lastSyncedAt),
       sensitivity: text(item.sensitivity),
       qualityScore: numberOr(item.qualityScore),
       status: text(item.status, 'ACTIVE').toUpperCase(),
@@ -317,38 +375,222 @@ export function toAssetPage(payload) {
   }
 }
 
+const RULE_DIMENSIONS = {
+  NOT_NULL: '完整性',
+  UNIQUE: '唯一性',
+  RANGE: '有效性',
+  REGEX: '规范性',
+  FRESHNESS: '及时性'
+}
+
 export function toQualityRuleList(payload) {
-  return {
-    items: listOf(payload).map(item => ({
+  const items = listOf(payload).map(item => {
+    const result = text(item.lastResult).toUpperCase()
+    const failCount = numberOr(item.failCount)
+    return {
       id: text(item.id),
       name: text(item.name),
-      asset: text(item.asset),
-      dimension: text(item.dimension),
-      rule: text(item.rule),
-      passRate: numberOr(item.passRate),
+      asset: text(item.assetName || item.datasetCode),
+      dimension: RULE_DIMENSIONS[text(item.ruleType).toUpperCase()] || text(item.ruleType),
+      rule: text(item.expression) || `${text(item.ruleType)}(${text(item.fieldCode)})`,
+      // 契约只返回最近一次结果与失败行数，通过率按「有失败即 0，否则 100」呈现
+      passRate: result === 'FAIL' || (!result && failCount > 0) ? 0 : 100,
       threshold: numberOr(item.threshold),
-      status: text(item.status, 'PASS').toUpperCase(),
-      lastRunAt: text(item.lastRunAt),
-      owner: text(item.owner)
-    })),
-    total: Number(payload?.total ?? listOf(payload).length)
+      status: result || (text(item.status).toUpperCase() === 'DISABLED' ? 'FAIL' : 'PASS'),
+      ruleStatus: text(item.status, 'ENABLED').toUpperCase(),
+      lastRunAt: text(item.lastCheckedAt),
+      owner: text(item.ownerName),
+      failCount
+    }
+  })
+  return {
+    items,
+    total: Number(payload?.total ?? items.length)
   }
 }
 
 export function toGlossaryList(payload) {
+  const items = listOf(payload).map(item => ({
+    id: text(item.id),
+    code: text(item.code),
+    term: text(item.term),
+    english: text(item.english),
+    domain: text(item.domain),
+    definition: text(item.definition),
+    synonyms: item.synonyms || [],
+    owner: text(item.ownerName),
+    relatedMetrics: item.relatedMetricCode ? [text(item.relatedMetricCode)] : [],
+    status: text(item.status, 'ACTIVE').toUpperCase(),
+    updatedAt: text(item.updatedAt)
+  }))
   return {
-    items: listOf(payload).map(item => ({
-      id: text(item.id),
-      term: text(item.term),
-      english: text(item.english),
-      domain: text(item.domain),
-      definition: text(item.definition),
-      synonyms: item.synonyms || [],
-      owner: text(item.owner),
-      relatedMetrics: item.relatedMetrics || [],
-      status: text(item.status, 'PUBLISHED').toUpperCase(),
-      updatedAt: text(item.updatedAt)
-    })),
-    total: Number(payload?.total ?? listOf(payload).length)
+    items,
+    total: Number(payload?.total ?? items.length)
+  }
+}
+
+// ------------------------------------------------------------------ 驾驶舱
+
+function cadenceOf(seconds) {
+  const value = numberOr(seconds)
+  if (!value) {
+    return ''
+  }
+  if (value % 3600 === 0) {
+    return `每 ${value / 3600} 小时刷新`
+  }
+  return `每 ${Math.max(1, Math.round(value / 60))} 分钟刷新`
+}
+
+function widgetTypeOf(widget) {
+  return text(widget?.type).toUpperCase()
+}
+
+export function toDashboardPage(payload) {
+  const page = pageOf(payload)
+  return {
+    ...page,
+    items: page.items.map(item => {
+      const widgets = Array.isArray(item.widgets) ? item.widgets : []
+      const kpiCount = widgets.filter(widget => widgetTypeOf(widget) === 'KPI').length
+      return {
+        id: text(item.id),
+        code: text(item.code),
+        name: text(item.name, '未命名驾驶舱'),
+        domain: text(item.domain),
+        description: text(item.description),
+        status: text(item.status, 'DRAFT').toUpperCase(),
+        owner: text(item.ownerName),
+        ownerDept: text(item.ownerDept),
+        updatedAt: text(item.updatedAt),
+        publishedAt: text(item.publishedAt),
+        refreshAt: text(item.lastRefreshedAt || item.updatedAt),
+        cadence: cadenceOf(item.refreshIntervalSec),
+        kpiCount,
+        chartCount: widgets.filter(widget =>
+          ['LINE', 'BAR', 'PIE'].includes(widgetTypeOf(widget))).length
+      }
+    })
+  }
+}
+
+function chartRows(values, widget) {
+  const entry = (values || []).find(item =>
+    text(item.widgetCode) === text(widget.code) || text(item.widgetId) === text(widget.id))
+  return entry?.rows || []
+}
+
+function kpiValueOf(values, widget) {
+  const entry = (values || []).find(item =>
+    text(item.widgetCode) === text(widget.code) || text(item.widgetId) === text(widget.id))
+  return numberOr(entry?.value)
+}
+
+function seriesOf(widget, rows) {
+  return [{
+    name: text(widget.title, '系列'),
+    color: '#4ee1c1',
+    values: rows.map(row => numberOr(row.value))
+  }]
+}
+
+export function toDashboardDetail(payload, refreshWidgets = []) {
+  if (!payload) {
+    return null
+  }
+  const widgets = Array.isArray(payload.widgets) ? payload.widgets : []
+  const findWidget = types => widgets.find(widget => types.includes(widgetTypeOf(widget)))
+
+  const kpis = widgets
+    .filter(widget => widgetTypeOf(widget) === 'KPI')
+    .map((widget, index) => ({
+      key: text(widget.code, `kpi_${index}`),
+      label: text(widget.title, '未命名指标'),
+      value: kpiValueOf(refreshWidgets, widget),
+      format: text(widget.unit).toUpperCase() === 'CNY' ? 'currency' : 'number',
+      target: numberOr(widget.config?.target),
+      delta: numberOr(widget.config?.delta),
+      status: text(widget.config?.status, 'flat'),
+      hint: text(widget.config?.hint),
+      trend: (widget.config?.trend || []).map(value => numberOr(value))
+    }))
+
+  const lineWidget = findWidget(['LINE', 'AREA', 'TREND'])
+  const barWidget = findWidget(['BAR', 'COLUMN'])
+  const pieWidget = findWidget(['PIE', 'DONUT'])
+  const tableWidget = findWidget(['TABLE'])
+
+  const lineRows = lineWidget ? chartRows(refreshWidgets, lineWidget) : []
+  const barRows = barWidget ? chartRows(refreshWidgets, barWidget) : []
+  const pieRows = pieWidget ? chartRows(refreshWidgets, pieWidget) : []
+  const tableRows = tableWidget ? chartRows(refreshWidgets, tableWidget) : []
+
+  const filters = Array.isArray(payload.filters) ? payload.filters : []
+  const valuesOf = field => (filters.find(item => text(item.field) === field)?.values || []).map(value => text(value))
+  const periods = valuesOf('period')
+  const orgs = valuesOf('org')
+  const regions = valuesOf('region')
+  const filterOptions = normalizeFilterOptions({ filterOptions: {
+    periods: periods.length ? periods : undefined,
+    orgs: orgs.length ? orgs : undefined,
+    regions: regions.length ? regions : undefined
+  } })
+  const tableColumns = Object.keys(tableRows[0] || {}).map(key => ({
+    key,
+    label: key,
+    format: typeof tableRows[0][key] === 'number' ? 'number' : 'text'
+  }))
+
+  return {
+    id: text(payload.id),
+    code: text(payload.code),
+    name: text(payload.name, '未命名驾驶舱'),
+    domain: text(payload.domain),
+    description: text(payload.description),
+    status: text(payload.status, 'DRAFT').toUpperCase(),
+    owner: text(payload.ownerName),
+    ownerDept: text(payload.ownerDept),
+    updatedAt: text(payload.updatedAt),
+    publishedAt: text(payload.publishedAt),
+    refreshAt: text(payload.lastRefreshedAt || payload.updatedAt),
+    cadence: cadenceOf(payload.refreshIntervalSec),
+    filterOptions,
+    filtersActive: filters.length > 0,
+    appliedFilters: {
+      period: text(filterOptions.periods[0]),
+      org: text(filterOptions.orgs[0]),
+      region: text(filterOptions.regions[0])
+    },
+    kpis,
+    trend: {
+      title: text(lineWidget?.title, '趋势'),
+      subtitle: '',
+      labels: lineRows.map(row => text(row[text(lineWidget?.dimension)])),
+      series: lineWidget ? seriesOf(lineWidget, lineRows) : []
+    },
+    bar: {
+      title: text(barWidget?.title, '分布'),
+      subtitle: '',
+      items: barRows.map(row => ({
+        label: text(row[text(barWidget?.dimension)]),
+        value: numberOr(row.value)
+      }))
+    },
+    donut: {
+      title: text(pieWidget?.title, '结构'),
+      subtitle: '',
+      items: pieRows.map((row, index) => ({
+        label: text(row[text(pieWidget?.dimension)]),
+        value: numberOr(row.value),
+        color: ['#4ee1c1', '#f5b45c', '#7aa2ff', '#f0709a', '#8b9bb4'][index % 5]
+      }))
+    },
+    table: {
+      title: text(tableWidget?.title, '重点明细'),
+      subtitle: '',
+      columns: tableColumns,
+      rows: tableRows
+    },
+    insight: []
   }
 }

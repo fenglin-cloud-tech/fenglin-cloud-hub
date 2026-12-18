@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元 + P31 客户域订单与履约 / 会员与营销（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；**客户域客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销五单元齐备**；项目域立项与计划/执行与工时/成本与收入三单元齐备）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元 + P31 客户域订单与履约 / 会员与营销 + P33 数据域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；**客户域客户 360/线索与商机/报价与销售合同/订单与履约/会员与营销五单元齐备**；项目域立项与计划/执行与工时/成本与收入三单元齐备；**数据域经营分析驾驶舱/自助分析与报表/指标与数据资产三单元齐备**）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -20,6 +20,7 @@
 > P27 在 `domains/crm` + `web/crm-app` 交付「丰麟云客户」三单元：客户 360（客户主数据、联系人、标签、活动时间线，聚合商机/报价/合同与 FIN 应收发票、SCM 订单只读快照）、线索与商机（来源/状态、线索转客户同事务建客户与商机、商机阶段推进与赢率预测、赢输原因与竞争对手）、报价与销售合同（多版本报价、行项目、折扣审批、转销售合同，合同条款/金额/分期/签署/履约/终止）；统一入口 `/apps/crm?tab=account|lead|quote`，真实接口 `/api/crm/**`，契约见 `ecosystem/contracts/openapi/crm.yaml`，发布 `fl.crm.account.created.v1`、`fl.crm.lead.converted.v1`、`fl.crm.opportunity.won.v1`、`fl.crm.quote.approved.v1`、`fl.crm.contract.signed.v1`。
 > P29 在 `domains/pm` + `web/pm-app` 交付「丰麟云项目」三单元：立项与计划（项目立项与审批、项目章程、WBS 与任务树、里程碑与依赖、基线与资源计划、项目预算）、执行与工时（任务状态与进度、周工时填报与审批、问题与风险台账、变更请求与审批）、成本与收入（工时审批自动归集人工成本、费用/采购成本录入、按里程碑或完工百分比确认收入、开票计划、项目损益与毛利率）；统一入口 `/apps/pm?tab=list|execution|finance`，真实接口 `/api/pm/**`，契约见 `ecosystem/contracts/openapi/pm.yaml`，发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1`。
 > P31 在 `domains/crm` + `web/crm-app` 补齐「丰麟云客户·订单与履约」与「丰麟云客户·会员与营销」两单元：订单侧支持报价/合同转入、订单确认、库存分配、发货、签收、退货、回款登记与发票关联（订单状态机 `DRAFT→CONFIRMED→ALLOCATED→SHIPPED→RECEIVED→CLOSED`，行级分配/发货/签收/退货数量与回款状态 `UNPAID/PARTIALLY_PAID/PAID` 全链路闭环）；会员侧支持会员建档、积分台账与等级自动升降、优惠券发放与核销、客群圈选、营销活动创建/启动、活动成员与活动 ROI（曝光/点击/线索/转化/成本/收入）；应用中心新增 `fl-crm-order`「订单与履约」`/apps/crm?tab=order` 与 `fl-crm-member`「会员与营销」`/apps/crm?tab=member`，客户域五单元齐备，契约见 `ecosystem/contracts/openapi/crm.yaml` 的 orders/members/marketing 部分。
+> P33 在 `domains/bi` + `web/bi-app` 交付「丰麟云数据」三单元：经营分析驾驶舱（KPI 卡片与趋势/分布/结构/明细组件、布局与筛选、刷新、发布版本快照与事件）、自助分析与报表（跨域分析快照与语义层、维度/度量/筛选/排序查询构建、保存报表、CSV 导出、定时订阅）、指标与数据资产（指标目录与口径版本、指标血缘、数据资产台账、质量规则与校验、业务术语表）；应用中心 `fl-bi` 升级为「经营分析驾驶舱」`/apps/bi?tab=dashboard`，新增 `fl-bi-analysis`「自助分析与报表」`/apps/bi?tab=analysis`、`fl-bi-metric`「指标与数据资产」`/apps/bi?tab=metric`，统一入口 `/apps/bi?tab=dashboard|analysis|metric`，真实接口 `/api/bi/**`，契约见 `ecosystem/contracts/openapi/bi.yaml`，发布 `fl.bi.dashboard.published.v1`、`fl.bi.report.generated.v1`、`fl.bi.metric.changed.v1`、`fl.bi.quality.failed.v1`；**数据域 P1 三单元全部走真实接口，关闭演示数据后无 mock 请求**。
 
 ---
 
@@ -97,7 +98,12 @@
 | 成本与收入（P29 / FL-PM-03） | 独立入口 `/apps/pm?tab=finance`：成本归集（LABOR 由工时归集、EXPENSE/PURCHASE/OTHER 手工录入）、按里程碑或完工百分比确认收入（同一里程碑仅一次、累计不超合同额）、开票计划 `PLANNED→INVOICED`、项目损益与毛利率（确认收入 − 四类成本，毛利率四位小数）、预算偏差 |
 | 项目域服务与契约（P29） | `domains/pm` 独立服务（8096）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__pm_rls.sql`）；契约 `pm.yaml` 覆盖 34 个路径与 40+ schema、5 个事件 schema；发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1` |
 | 项目域权限点（P29） | `pm:project:read/write/approve`、`pm:task:write`、`pm:timesheet:read/write/approve`、`pm:cost:write`、`pm:revenue:write`（IAM `V22__pm_permissions.sql`，平台管理员/租户管理员全量，项目总监含审批，项目经理维持计划与工时审批，项目成员可填报本人工时，财务 BP 登记成本与收入） |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）与 P17 两个入口同为中心已订阅项（订阅 29 / 总数 31），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| 经营分析驾驶舱（P33 / FL-BI-01） | 独立入口 `/apps/bi?tab=dashboard`：驾驶舱清单（关键词/状态/业务域）、驾驶舱详情（KPI 卡片、趋势/分布/结构/明细组件、期间/组织/区域筛选）、按组件重新计算 KPI 与图表、发布版本快照并发布 `fl.bi.dashboard.published.v1`（已发布且无变更时幂等返回，不重复投递） |
+| 自助分析与报表（P33 / FL-BI-02） | 独立入口 `/apps/bi?tab=analysis`：数据集列表与语义层（维度/度量字段）、查询构建（多维度分组、多度量聚合 `SUM/AVG/COUNT/COUNT_DISTINCT/MIN/MAX`、筛选 `EQ/NE/GT/GTE/LT/LTE/IN/NOT_IN/LIKE/BETWEEN`、排序与行数限制）、结果表格与图表、保存报表（查询定义白名单校验）、按报表执行 `/run`、CSV 导出（UTF-8 BOM，写运行记录并发布 `fl.bi.report.generated.v1`）、定时订阅 `DAILY/WEEKLY/MONTHLY` 与立即执行/取消 |
+| 指标与数据资产（P33 / FL-BI-03） | 独立入口 `/apps/bi?tab=metric`：指标目录（关键词/主题域/状态）、指标详情（业务定义、统计口径、计算逻辑、负责人、质量分、来源表与分析维度、口径版本台账、指标血缘图）、登记新版本（公式或口径变化时版本号递增并发布 `fl.bi.metric.changed.v1`）、数据资产台账（类型/业务域/规模/敏感级别）、质量规则（`NOT_NULL/UNIQUE/RANGE/REGEX/FRESHNESS`）执行校验与校验记录、业务术语表 |
+| 数据域服务与契约（P33） | `domains/bi` 独立服务（8097）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__bi_rls.sql` 租户 RLS）；契约 `bi.yaml` 覆盖 30 个路径、40+ schema 与 4 个事件 schema；分析数据集为跨域只读快照（订单收入、人力成本、库存成本），数据域不回写来源域 |
+| 数据域权限点（P33） | `bi:dashboard:read/write/publish`、`bi:report:read/write`、`bi:metric:read/write`、`bi:asset:read`（IAM `V24__bi_permissions.sql`：平台管理员/租户管理员/财务经理全量，财务会计可维护报表，其余角色按职责授予只读） |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（五单元入口 `fl-crm-account/lead/quote/order/member`）、`fl-pm`（三单元入口 `fl-pm-list/execution/finance`）、`fl-bi`（三单元入口 `fl-bi`/`fl-bi-analysis`/`fl-bi-metric`）与 P17 两个入口同为中心已订阅项（订阅 31 / 总数 33），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -167,6 +173,8 @@ scripts/stop-local.sh
 | 供应链服务 | http://localhost:8094 | `/api/scm/**`（端口被占用时用 `FL_SCM_PORT=18094` 覆盖，脚本会同步设置网关 `FL_SCM_URI`） |
 | 客户域微应用（独立） | http://localhost:5183 | 独立构建的 ESM 模块，由工作台 `/apps/crm` 动态装载，`tab=account` / `lead` / `quote` / `order` / `member`（端口占用时用 `FL_CRM_APP_PORT` 覆盖） |
 | 客户域服务 | http://localhost:8095 | `/api/crm/**`（端口被占用时用 `FL_CRM_PORT=18095` 覆盖，脚本会同步设置网关 `FL_CRM_URI`） |
+| 数据域微应用（独立） | http://localhost:5185 | 独立构建的 ESM 模块，由工作台 `/apps/bi` 动态装载，`tab=dashboard` / `analysis` / `metric`（端口占用时用 `FL_BI_APP_PORT` 覆盖） |
+| 数据域服务 | http://localhost:8097 | `/api/bi/**`（端口被占用时用 `FL_BI_PORT=18097` 覆盖，脚本会同步设置网关 `FL_BI_URI`） |
 
 ### 2.3 演示账号
 
@@ -203,6 +211,7 @@ scripts/stop-local.sh
 15. 客户域（真实 `/api/crm/**`）：`tenantadmin` 登录 → 应用中心 →「丰麟云客户·线索与商机」→ 线索池新建线索 → 详情「转客户」填写客户名称（自动建档客户 + 资格阶段商机）→ 商机看板打开商机 → 依次推进「需求确认 → 方案报价 → 商务谈判」→ 详情「赢单判定」记录赢单原因 → 切到「报价与销售合同」→ 新建报价单（行项目与折扣）→ 提交审批 → 审批通过（折扣 >10% 时须 `crm:quote:approve`）→ 转销售合同 → 合同详情「提交签署流程」→「确认签署」→ 回到「客户 360」查看该客户 360 聚合（在谈金额、报价、合同、发票快照与活动时间线）。全流程命中 `/api/crm/**`，无 mock。
 16. 订单与履约（真实 `/api/crm/orders/**`）：`tenantadmin` 登录 →「订单与履约」→「从报价 / 合同转入」（选已审批报价生成订单）→ 详情「确认订单」→「分配库存」（主仓）→「登记发货」（承运商 + 运单号）→「确认签收」→「发起退货」（数量 + 原因）→「登记回款」（金额/日期/方式）→「关联发票」（发票号/开票日期/金额）。订单状态依次 `DRAFT → CONFIRMED → ALLOCATED → SHIPPED → RECEIVED`，回款状态随累计回款变为 `PAID`，已开票金额按发票汇总，发货/退货/回款/发票均落库可在详情核对。
 17. 会员与营销（真实 `/api/crm/members|campaigns/**`）：`tenantadmin` 登录 →「会员与营销」→「会员档案 → 新建会员」→ 详情「调整积分」+6,000（等级由青铜自动升黄金）→「优惠券」新建满减券（券码/面额/门槛）→「营销活动」新建活动 → 详情「启动活动」→「加入活动」圈选会员 →「ROI 指标登记」录入成本/收入/曝光/点击/线索/转化 → ROI 看板按 `(收入−成本)/成本` 实时刷新。全流程命中 `/api/crm/**`，页面右上角为「真实接口」。
+18. 数据域三单元（真实 `/api/bi/**`）：`tenantadmin` 登录 → 应用中心 →「经营分析驾驶舱」`/apps/bi?tab=dashboard` 打开「经营分析驾驶舱」核对 4 个 KPI 与区域收入分布（KPI 数值来自 `POST /api/bi/dashboards/{id}/refresh`）→「刷新数据」→ 切到「自助分析与报表」→ 选择数据集（订单收入成本分析数据集）→ 勾选维度 `region`、度量 `revenue_amount`/`gross_profit_amount` → 运行查询（`POST /api/bi/datasets/{id}/query`）→「保存报表」→ 已保存报表列表「导出」CSV（按报表 `/run` 取数后导出）→「订阅」创建月度定时任务 → 回到驾驶舱「发布驾驶舱」（`POST .../publish`，已发布幂等）→ 切到「指标与数据资产」→ 指标目录打开「营业收入」→「登记新版本」修改统计口径（`PUT /api/bi/metrics/{id}`，版本 v1 → v2）→ 查看血缘图（上游为订单收入成本分析数据集）→「质量规则」页执行校验（`POST /api/bi/quality-rules/{id}/check`）→ 数据资产与业务术语表核对。全流程请求均为真实 `/api/bi/**`，页面右上角显示「真实接口」且无「演示数据」标记。
 
 也可直接运行：
 
@@ -210,7 +219,7 @@ scripts/stop-local.sh
 python3 scripts/smoke-test.py
 ```
 
-覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），、财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断），薪酬与个税主链（元数据字典、薪资档案、社保配置、算薪试算口径、提交/审批/锁定、工资条分页与员工自助本人范围、银行代发 CSV、工资凭证借贷平衡），以及协同办公主链（公告分类、草稿→发布、已读回执去重与回执明细、文档升版与版本历史、会议预约+参会人回执+时段冲突 409+纪要、任务状态机与终态回退 409、评论、跨租户隔离、员工无写权限 403）；脚本最后对 P0 应用中心八单元逐个断言「在应用清单中 + `READY` + 可 `launch`」。
+覆盖：8 个服务健康（含组织人事 8087、财务会计 8088）、登录、租户切换、权限点、费用列表/提交/汇总、跨租户隔离、用户端拒绝管理接口、管理端租户与审计查询、未认证 401，组织人事主链（组织树、花名册分页与状态筛选、通讯录、入职开通 IAM 账号、转正、调岗、时间线、离职停用账号、员工自助数据范围、跨租户隔离），、财务会计主链（科目树、借贷不平校验、报销审批自动凭证、三权分离、审核、记账、资产负债表/利润表/科目余额表、月结关账、关账后录入阻断），薪酬与个税主链（元数据字典、薪资档案、社保配置、算薪试算口径、提交/审批/锁定、工资条分页与员工自助本人范围、银行代发 CSV、工资凭证借贷平衡），以及协同办公主链（公告分类、草稿→发布、已读回执去重与回执明细、文档升版与版本历史、会议预约+参会人回执+时段冲突 409+纪要、任务状态机与终态回退 409、评论、跨租户隔离、员工无写权限 403）；脚本最后对 P0 应用中心八单元逐个断言「在应用清单中 + `READY` + 可 `launch`」，并校验数据域三入口（`fl-bi` / `fl-bi-analysis` / `fl-bi-metric`）可启动、数据集可读与查询构建聚合结果。
 
 ### 2.5 统一工作台（P1）与 mock 预览
 
@@ -1071,6 +1080,70 @@ python3 scripts/smoke-test.py
 - 会员详情需并行拉取台账与优惠券；`CampaignMember` 不含会员等级，活动成员「等级」列显示 “—”。
 - 活动列表无 ROI 字段（ROI 只在 `/campaigns/{id}/roi`），列表 ROI 列显示 “—”；活动目标为整数，原文本目标已改为数值。
 - 客户域微应用产物为 ESM（`dist/crm-app.js`），5183 端口只托管模块，需经工作台 `/apps/crm` 访问。
+
+## 3.12 P33 数据域三单元集成（2026-12-18）
+
+数据域后端 `40704b1`（`domains/bi` 三单元服务与契约）与前端 `4b852d1`（`web/bi-app` 三单元微应用）在 P31 基线 `fdd1f26` 上分别以 `bi-backend` / `bi-frontend` 分支合入集成分支 `bi-integration`（先合后端、再合前端）。两次合并均无文本冲突（业务文件互不重叠），真正的冲突面在「契约字段 ↔ 前端视图模型」的适配层与枚举/权限口径，逐项修正如下。
+
+### 3.12.1 契约与前端适配修正（不改变后端业务逻辑）
+
+| # | 类别 | 契约（`bi.yaml` / 后端 DTO） | 前端原实现 | 修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 查询路径 | `POST /api/bi/datasets/{datasetId}/query` | `POST /api/bi/query`（契约不存在） | 改为契约路径，`datasetId` 入路径，请求体只放 `QuerySpec` |
+| 2 | 查询构建 | 度量为 `{field, aggregation}`；排序字段必须是维度编码或度量别名（后端默认别名 `sum_<field>`） | 度量传字段编码数组、按字段编码排序 | 适配层补 `aggregation=SUM`，排序映射为 `sum_<field>`，回读报表定义时还原 |
+| 3 | 筛选 | `values: string[]`，操作符枚举含 `LIKE` | `{field, operator:'CONTAINS', value}` | 适配层 `CONTAINS → LIKE`、`value → values:[value]`，回读反向映射 |
+| 4 | 查询结果 | 列为 `{field, role, dataType}`、`rowCount` | 读 `key/type/format/sourceRows` | 适配层映射列与行数，结果表/图表/CSV 表头一致 |
+| 5 | 数据集 | `sourceDomain/ownerName/fields[role]` | 读 `domain/owner/dimensions/measures` | 列表与详情统一由 `fields[role]` 派生维度/度量，`rowCount`、`lastSyncedAt` 同步 |
+| 6 | 报表 | 请求/响应为 `definition`(QuerySpec) | 提交与读取 `query` | 双向映射，`datasetCode→datasetName`、`ownerName→owner` |
+| 7 | 订阅路径 | `POST /api/bi/reports/{reportId}/schedules`，`recipients` 为数组 | `/reports/{id}/subscriptions`，`recipients` 单串 | 路径与请求体对齐；回读把数组拼为可读文本，`time` 取表单默认值 |
+| 8 | 已保存报表执行 | `POST /api/bi/reports/{reportId}/run`（写运行记录并发布事件） | 把报表定义当临时查询提交 `/api/bi/query` | 改为 `/run` 取 `result`，报表口径以服务端定义为准 |
+| 9 | 指标版本 | `versionNo/changedAt/changedBy/changeNote`，`version` 为当前版本号 | 读 `version/date/author/change` | 适配层映射并标记 `CURRENT/HISTORY`，版本号显示 `v{n}` |
+| 10 | 指标血缘 | `Metric.lineage` 为上游列表；图为 `LineageGraph(nodes/edges)` | 读 `lineage.upstream/downstream` | 扁平列表映射为上游节点（`type/name/id`），下游消费暂无契约来源保持为空 |
+| 11 | 驾驶舱数值 | `Dashboard` 只有 `widgets`，KPI 数值在 `POST /dashboards/{id}/refresh` 的 `WidgetValue` | 直接读 `kpis/charts/table` | 详情后调用 refresh 合并：KPI 取 `value`，图表取 `rows[dimension,value]`；刷新/发布同路径 |
+| 12 | 权限点 | IAM 仅授予 `bi:dashboard:read/write/publish`、`bi:report:read/write`、`bi:metric:read/write`、`bi:asset:read` | 导出/订阅判定自造 `bi:report:export`、`bi:report:subscribe`（永不授予） | 导出复用 `bi:report:read`、订阅复用 `bi:report:write`，真实模式导出/订阅按钮可见可用 |
+| 13 | 状态枚举 | 资产 `TABLE/FIELD`、质量规则筛选 `ENABLED/DISABLED`、指标 `DRAFT/ACTIVE/DEPRECATED`、主题域 `CRM/FIN/HCM/SCM/PM`、订阅格式仅 `CSV` | `VIEW/API/FILE`、`PASS/WARN/FAIL`、`CERTIFIED`、中文主题域、`XLSX/PDF` | 常量与徽章/筛选统一到契约枚举，避免 400 与空列表 |
+| 14 | 指标版本登记 | `PUT /api/bi/metrics/{id}`：公式或口径变化时版本 +1 并写版本台账 | 「登记新版本」仅演示 toast | 新增版本弹窗，提交真实 PUT（口径/变更说明），成功后刷新详情与版本记录 |
+| 15 | 质量校验 | `POST /api/bi/quality-rules/{ruleId}/check` | 质量规则页只读、无动作 | 每条规则补「执行校验」，回显「通过/失败 + 失败行数」，停用规则禁用 |
+| 16 | 冒烟脚本 | 数据域断言需携带 `bi:report:read`，且 URL 需编码中文 | 用员工令牌（仅 `bi:dashboard:read`）查数据集 403；`keyword=订单` 未编码抛 `UnicodeEncodeError`；工作台订阅数仍断言 29 | 改用租户管理员令牌、`urllib.parse.quote`、订阅数断言 29→31（数据域新增两个入口） |
+| 17 | 启动与文档 | `scripts/start-local.sh` 只启动了数据域服务 | 数据域前端 5185 未纳入一键启动 | 增加 `fl-bi-app` 静态站点（`FL_BI_APP_PORT`）与启动清单，README 补齐能力、端口与 P1 进度 |
+
+### 3.12.2 集成验证结果（本机真实运行，2026-12-18）
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | `BUILD SUCCESS`，19 个测试模块 392 个用例通过，0 失败 / 0 错误 / 0 跳过（数据域 31 个用例：查询聚合、CSV 导出、驾驶舱发布、事件幂等、血缘与质量、指标版本、权限、RLS、租户隔离、种子数据、冒烟） |
+| 前端依赖与构建 | `npm install`、`npm run build` | 13 个前端产物全部构建通过（`bi-app` 370.47 kB / gzip 100.11 kB） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个测试文件 / 37 个用例通过（含数据域入口展开与去重） |
+| 数据域测试 | `npm test -w @fl/bi-app` | 6 个测试文件 / 24 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 291 项断言全部通过（新增数据域三入口可启动、数据集可读、查询构建聚合） |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 291 项断言全部通过；`fl_bi` 迁移 `V1/V2/V3` + `V100__bi_rls.sql` 成功，`fl.bi.*` 事件经事务性 Outbox 投递 |
+
+端口说明：本机 8087 / 8088 已被预览代理占用，按 README 用 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖启动（网关 `FL_HCM_URI` / `FL_FIN_URI` 由脚本同步，冒烟用 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 覆盖）；数据域服务 8097、数据域微应用 5185 使用默认端口。
+
+### 3.12.3 真实模式浏览器联调（PostgreSQL profile，`/apps/bi`，右上角「真实接口」）
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 入口与驾驶舱 | 租户管理员登录 → `/apps/bi?tab=dashboard` → 打开「经营分析驾驶舱」 | 4 个 KPI（营业收入/订单量/期末人数/库存金额）与区域收入分布由 `POST /dashboards/{id}/refresh` 计算，KPI 数值非 mock |
+| 查询构建 | `/apps/bi?tab=analysis` → 数据集「订单收入成本分析数据集」→ 维度「区域」+ 度量「收入金额」→ 运行查询 | `POST /api/bi/datasets/ds_order_revenue/query` 返回 3 行，页面显示「扫描 3 行 · 分组 3 个 · 耗时 2 ms」 |
+| 保存报表 | 查询结果「保存报表」→ 名称「P33 联调收入分析」 | `POST /api/bi/reports` 落库 `rpt_...`，状态 `SAVED`，版本 1；「已保存报表」列表即时出现 |
+| CSV 导出 | 已保存报表「导出」 | 按 `POST /reports/{id}/run` 取数（`bi_report_run` `MANUAL/JSON/3 行`），前端生成带 BOM 的 CSV，提示「已导出 3 行 CSV 明细」 |
+| 驾驶舱发布 | `/apps/bi?tab=dashboard` → 「P33 联调驾驶舱」（`POST /api/bi/dashboards` 预置草稿）→「发布驾驶舱」 | 状态 `DRAFT → PUBLISHED`，版本 1 快照落库，`fl.bi.dashboard.published.v1` 进入 Outbox 并 `SENT` |
+| 指标口径 v1→v2 | `/apps/bi?tab=metric` → 「营业收入」→「登记新版本」改统计口径 + 变更说明 | `PUT /api/bi/metrics/{id}`：版本 1→2，版本台账新增「P33 联调口径变更」（当前版本 v2，v1 转历史），`fl.bi.metric.changed.v1` `SENT` |
+| 指标血缘 | 指标详情「指标血缘」 | 上游出现「订单收入成本分析数据集」等节点，当前指标显示 `metric_revenue · v2` |
+| 质量规则校验 | 「质量规则」页签 → 第一条规则「执行校验」 | `POST /api/bi/quality-rules/{id}/check` 返回 `PASS`（失败行 0/3），`bi_quality_check` 落库，卡片最近执行时间刷新 |
+
+以上请求全部命中真实 `/api/bi/**`（网关 8080 → 数据域 8097），页面无「演示数据」标记；数据可由 `fl_bi` 库的 `bi_report`、`bi_report_run`、`bi_dashboard`/`bi_dashboard_version`、`bi_metric`/`bi_metric_version`、`bi_quality_check` 与 `outbox_event` 交叉核对。
+
+### 3.12.4 已知限制（未在本分支扩展契约）
+
+- 驾驶舱筛选（期间/组织/区域）在契约中无查询参数，`GET /dashboards/{id}` 与 `/refresh` 不接受筛选条件，「应用筛选」只回显不改算；`Dashboard` 也缺业务域字段，列表的业务域筛选不参与后端过滤。
+- 契约的 `GET /reports/{reportId}/export`（服务端 CSV + 运行记录）未接入 UI，当前导出由前端按 `/run` 结果生成 CSV。
+- 指标血缘只有上游列表与 `LineageGraph`，无「下游消费」查询端点，血缘图下游恒为空。
+- `qualityScore` 不在契约中，指标详情/资产目录的质量分为 0（真实质量信息以质量规则页的校验结果为准）。
+- 订阅契约只有频率与 `cron`，无 `time` 字段，回显用默认 09:00；未提供取消订阅 UI（接口 `/schedules/{id}/cancel` 已具备）。
+- 驾驶舱新建/编辑无 UI（`POST/PUT /dashboards` 已具备），联调草稿通过 API 预置；发布动作已走 UI。
+- `EMPLOYEE` 仅授予 `bi:dashboard:read`，可进驾驶舱但不能使用自助分析（数据集接口 403）；如需员工自助分析，应在 IAM 追加 `bi:report:read`。
 
 ## 4. 目录结构
 

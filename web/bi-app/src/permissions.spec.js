@@ -12,11 +12,11 @@ describe('数据域权限集合', () => {
   it('精确权限点与域通配均可命中', () => {
     const exact = createPermissionSet([BI_PERMISSIONS.REPORT_READ])
     expect(exact.has(BI_PERMISSIONS.REPORT_READ)).toBe(true)
-    expect(exact.has(BI_PERMISSIONS.REPORT_EXPORT)).toBe(false)
+    expect(exact.has(BI_PERMISSIONS.REPORT_WRITE)).toBe(false)
 
     const wildcard = createPermissionSet(['bi:report:*'])
     expect(wildcard.has(BI_PERMISSIONS.REPORT_READ)).toBe(true)
-    expect(wildcard.has(BI_PERMISSIONS.REPORT_EXPORT)).toBe(true)
+    expect(wildcard.has('bi:report:export')).toBe(true)
     expect(wildcard.has(BI_PERMISSIONS.METRIC_READ)).toBe(false)
 
     const global = createPermissionSet(['bi:*'])
@@ -39,7 +39,8 @@ describe('数据域权限集合', () => {
     const states = reportActionStates({ permissionSet })
     expect(states.save.visible).toBe(false)
     expect(states.save.reason).toContain('bi:report:write')
-    expect(states.export.allowed).toBe(false)
+    // 导出复用读权限，订阅复用写权限（契约未单列 export/subscribe 权限点）
+    expect(states.export.allowed).toBe(true)
     expect(states.subscribe.visible).toBe(false)
   })
 
@@ -53,15 +54,14 @@ describe('数据域权限集合', () => {
   })
 
   it('权限说明条只列出缺失的权限', () => {
-    const permissionSet = createPermissionSet([BI_PERMISSIONS.REPORT_READ, BI_PERMISSIONS.REPORT_EXPORT])
+    const permissionSet = createPermissionSet([BI_PERMISSIONS.REPORT_READ])
     const notes = missingPermissionNotes(permissionSet, [
       BI_PERMISSIONS.REPORT_WRITE,
-      BI_PERMISSIONS.REPORT_EXPORT,
-      BI_PERMISSIONS.REPORT_SUBSCRIBE
+      BI_PERMISSIONS.METRIC_WRITE
     ])
     expect(notes.map(item => item.permission)).toEqual([
       BI_PERMISSIONS.REPORT_WRITE,
-      BI_PERMISSIONS.REPORT_SUBSCRIBE
+      BI_PERMISSIONS.METRIC_WRITE
     ])
   })
 })

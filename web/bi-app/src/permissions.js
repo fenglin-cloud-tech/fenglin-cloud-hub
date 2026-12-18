@@ -120,7 +120,9 @@ export function dashboardActionStates(dashboard, { permissionSet } = {}) {
   }
 }
 
-/** 自助分析动作：保存、导出、订阅 */
+/** 自助分析动作：保存、导出、订阅
+ * 导出与订阅复用契约已有的读/写权限点（bi.yaml 未单列 export/subscribe 权限）。
+ */
 export function reportActionStates({ permissionSet } = {}) {
   const has = hasOf(permissionSet)
   return {
@@ -131,13 +133,13 @@ export function reportActionStates({ permissionSet } = {}) {
     }),
     export: actionState({
       can: has,
-      permission: 'bi:report:export',
-      missingReason: '缺少报表导出权限 bi:report:export'
+      permission: 'bi:report:read',
+      missingReason: '缺少报表读取权限 bi:report:read，无法导出'
     }),
     subscribe: actionState({
       can: has,
-      permission: 'bi:report:subscribe',
-      missingReason: '缺少定时报表订阅权限 bi:report:subscribe'
+      permission: 'bi:report:write',
+      missingReason: '缺少定时报表订阅权限 bi:report:write'
     })
   }
 }

@@ -371,19 +371,64 @@ export function createMockTransport() {
       return clone(metric)
     }
 
+    if (metricMatch && verb === 'PUT') {
+      const metric = state.metrics.find(item => item.id === metricMatch[1])
+      if (!metric) {
+        throw fail(404, 'FL404404', '指标不存在或已下线')
+      }
+      const caliber = String(body?.caliber || metric.caliber)
+      if (caliber !== metric.caliber) {
+        const next = `v${(Number(String(metric.version).replace('v', '')) || 1) + 1}.0`
+        metric.version = next
+        metric.caliber = caliber
+        metric.versions = [
+          {
+            version: next,
+            date: nowText(),
+            author: '当前用户',
+            change: String(body?.changeNote || '口径变更'),
+            status: 'CURRENT'
+          },
+          ...(metric.versions || []).map(item => ({ ...item, status: 'HISTORY' }))
+        ]
+      }
+      metric.updatedAt = nowText()
+      return clone(metric)
+    }
+
     // ---------- 数据资产 ----------
     if (pathname === '/api/bi/assets' && verb === 'GET') {
+      const assetType = query.assetType || query.type
       const items = state.assets
         .filter(item => includesKeyword(query.keyword, [item.name, item.label, item.domain, item.description, item.owner]))
-        .filter(item => !query.type || query.type === 'ALL' || item.type === query.type)
+        .filter(item => !assetType || assetType === 'ALL' || item.type === assetType)
       return paginate(items, query, 20)
     }
 
     if (pathname === '/api/bi/quality-rules' && verb === 'GET') {
       const items = state.qualityRules
         .filter(item => includesKeyword(query.keyword, [item.name, item.asset, item.rule, item.owner]))
-        .filter(item => !query.status || query.status === 'ALL' || item.status === query.status)
+        .filter(item => !query.status || query.status === 'ALL'
+          || query.status === 'ENABLED' || item.status === query.status)
       return { items, total: items.length }
+    }
+
+    const qualityCheckMatch = pathname.match(/^\/api\/bi\/quality-rules\/([^/]+)\/check$/)
+    if (qualityCheckMatch && verb === 'POST') {
+      const rule = state.qualityRules.find(item => item.id === qualityCheckMatch[1])
+      if (!rule) {
+        throw fail(404, 'FL404404', '质量规则不存在')
+      }
+      rule.lastRunAt = nowText()
+      return {
+        id: nextId('qck'),
+        ruleId: rule.id,
+        result: rule.status,
+        totalRows: 120,
+        failedRows: rule.status === 'FAIL' ? 12 : 0,
+        message: rule.status === 'FAIL' ? '存在不满足规则的行' : '全部通过',
+        checkedAt: rule.lastRunAt
+      }
     }
 
     if (pathname === '/api/bi/glossary' && verb === 'GET') {

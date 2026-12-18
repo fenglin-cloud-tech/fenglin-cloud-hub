@@ -5,14 +5,19 @@ import {
   toAssetPage,
   toDashboardDetail,
   toDashboardPage,
+  toDatasetDetail,
   toDatasetList,
   toGlossaryList,
   toMetricDetail,
   toMetricPage,
+  toMetricRequest,
   toQualityRuleList,
   toQueryResult,
+  toQuerySpec,
   toReport,
   toReportPage,
+  toReportRequest,
+  toScheduleRequest,
   toSubscription
 } from './backend'
 
@@ -130,11 +135,23 @@ export function createApi({
     return mock ? data : (adapter ? adapter(data) : data)
   }
 
+  // 驾驶舱 KPI/图表数值来自 /refresh，详情与刷新合并后再交给视图模型
+  async function dashboardWithValues(id, filters = {}, refreshFirst = false) {
+    const detailPath = withQuery(`/api/bi/dashboards/${id}`, filters)
+    const refreshPath = withQuery(`/api/bi/dashboards/${id}/refresh`, {})
+    if (refreshFirst) {
+      const refresh = await request(refreshPath, { method: 'POST', body: {} })
+      const detail = await request(detailPath)
+      return toDashboardDetail(detail, refresh?.widgets || [])
+    }
+    const detail = await request(detailPath)
+    const refresh = await request(refreshPath, { method: 'POST', body: {} })
+    return toDashboardDetail(detail, refresh?.widgets || [])
+  }
+
   return {
     mock,
     transport: mockTransport,
-
-    meta: () => call('/api/bi/meta', {}, value => value),
 
     // 经营分析驾驶舱
     dashboards: params => call(
@@ -148,44 +165,68 @@ export function createApi({
       {},
       toDashboardPage
     ),
-    dashboard: (id, filters = {}) => call(
-      withQuery(`/api/bi/dashboards/${id}`, filters),
-      {},
-      toDashboardDetail
-    ),
-    refreshDashboard: (id, filters = {}) => call(
-      withQuery(`/api/bi/dashboards/${id}/refresh`, filters),
-      { method: 'POST', body: {} },
-      toDashboardDetail
-    ),
+    dashboard: (id, filters = {}) => (mock
+      ? call(withQuery(`/api/bi/dashboards/${id}`, filters), {}, toDashboardDetail)
+      : dashboardWithValues(id, filters)),
+    refreshDashboard: (id, filters = {}) => (mock
+      ? call(
+        withQuery(`/api/bi/dashboards/${id}/refresh`, filters),
+        { method: 'POST', body: {} },
+        toDashboardDetail
+      )
+      : dashboardWithValues(id, filters, true)),
     publishDashboard: id => call(
       `/api/bi/dashboards/${id}/publish`,
       { method: 'POST', body: {} },
-      toDashboardDetail
+      data => toDashboardDetail(data)
     ),
 
     // 自助分析
     datasets: () => call('/api/bi/datasets', {}, toDatasetList),
-    dataset: id => call(`/api/bi/datasets/${id}`, {}, value => value),
-    query: body => call('/api/bi/query', { method: 'POST', body }, toQueryResult),
-    reports: params => call(
-      withQuery('/api/bi/reports', {
+    dataset: id => call(`/api/bi/datasets/${id}`, {}, toDatasetDetail),
+    query: ({ datasetId, ...query }) => call(
+      `/api/bi/datasets/${datasetId}/query`,
+      { method: 'POST', body: toQuerySpec(query) },
+      toQueryResult
+    ),
+    reports: async params => {
+      const path = withQuery('/api/bi/reports', {
         keyword: params?.keyword,
         page: params?.page,
         size: params?.size
-      }),
-      {},
-      toReportPage
+      })
+      if (mock) {
+        return call(path, {}, toReportPage)
+      }
+      const [page, schedules] = await Promise.all([
+        request(path),
+        request('/api/bi/schedules').catch(() => [])
+      ])
+      return toReportPage(page, Array.isArray(schedules) ? schedules : [])
+    },
+    saveReport: body => call(
+      '/api/bi/reports',
+      { method: 'POST', body: toReportRequest(body) },
+      toReport
     ),
-    saveReport: body => call('/api/bi/reports', { method: 'POST', body }, toReport),
     subscribeReport: (id, body) => call(
-      `/api/bi/reports/${id}/subscriptions`,
-      { method: 'POST', body },
-      toSubscription
+      `/api/bi/reports/${id}/schedules`,
+      { method: 'POST', body: toScheduleRequest(body) },
+      data => toSubscription(data, body)
     ),
     reportResult: async report => {
-      const data = await request('/api/bi/query', { method: 'POST', body: { datasetId: report.datasetId, ...report.query } })
-      return mock ? data : toQueryResult(data)
+      if (mock) {
+        return request('/api/bi/query', {
+          method: 'POST',
+          body: { datasetId: report.datasetId, ...report.query }
+        })
+      }
+      // 已保存报表按契约执行 /run，避免把报表定义当作临时查询提交
+      const execution = await request(`/api/bi/reports/${report.id}/run`, {
+        method: 'POST',
+        body: {}
+      })
+      return toQueryResult(execution?.result)
     },
 
     // 指标与数据资产
@@ -201,10 +242,17 @@ export function createApi({
       toMetricPage
     ),
     metric: id => call(`/api/bi/metrics/${id}`, {}, toMetricDetail),
+    updateMetric: (id, body) => call(
+      `/api/bi/metrics/${id}`,
+      { method: 'PUT', body },
+      toMetricDetail
+    ),
+    metricRequest: (metric, body) => toMetricRequest(metric, body),
     assets: params => call(
       withQuery('/api/bi/assets', {
         keyword: params?.keyword,
-        type: params?.type,
+        // 契约查询参数为 assetType，视图模型的筛选值统一叫 type
+        assetType: params?.type,
         page: params?.page,
         size: params?.size
       }),
@@ -215,6 +263,11 @@ export function createApi({
       withQuery('/api/bi/quality-rules', { keyword: params?.keyword, status: params?.status }),
       {},
       toQualityRuleList
+    ),
+    checkQualityRule: id => call(
+      `/api/bi/quality-rules/${id}/check`,
+      { method: 'POST', body: {} },
+      data => data
     ),
     glossary: params => call(
       withQuery('/api/bi/glossary', { keyword: params?.keyword }),

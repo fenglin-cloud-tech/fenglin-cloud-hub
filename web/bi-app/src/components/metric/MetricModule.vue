@@ -2,6 +2,7 @@
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import MetricCatalogView from './MetricCatalogView.vue'
 import MetricDetailView from './MetricDetailView.vue'
+import MetricVersionDialog from './MetricVersionDialog.vue'
 import AssetCatalogView from './AssetCatalogView.vue'
 import QualityRuleView from './QualityRuleView.vue'
 import GlossaryView from './GlossaryView.vue'
@@ -20,6 +21,8 @@ const selectedMetricId = ref(props.initialMetric || '')
 const metric = ref(null)
 const loading = ref(false)
 const error = ref('')
+const versionOpen = ref(false)
+const versionSubmitting = ref(false)
 
 const actions = computed(() => metricActionStates({ permissionSet: permissionSet.value }))
 const permissionNotes = computed(() => missingPermissionNotes(permissionSet.value, [
@@ -58,7 +61,28 @@ function edit() {
     showToast(actions.value.edit.reason)
     return
   }
-  showToast('已创建指标版本变更草稿，待数据治理委员会审批（演示）')
+  versionOpen.value = true
+}
+
+/** 口径变更走真实接口 PUT /api/bi/metrics/{id}，由后端递增版本并写版本台账 */
+async function submitVersion(payload) {
+  if (!metric.value) {
+    return
+  }
+  versionSubmitting.value = true
+  try {
+    const updated = await client.value.updateMetric(
+      metric.value.id,
+      client.value.metricRequest(metric.value, payload)
+    )
+    metric.value = updated
+    versionOpen.value = false
+    showToast(`指标已更新至 ${updated.version}，版本台账与血缘已同步`)
+  } catch (e) {
+    showToast(e.message || '指标版本提交失败')
+  } finally {
+    versionSubmitting.value = false
+  }
 }
 
 watch(() => props.refreshToken, () => {
@@ -101,5 +125,13 @@ onMounted(() => {
     <AssetCatalogView v-else-if="sub === 'assets'" :refresh-token="refreshToken" />
     <QualityRuleView v-else-if="sub === 'quality'" :refresh-token="refreshToken" />
     <GlossaryView v-else :refresh-token="refreshToken" />
+
+    <MetricVersionDialog
+      :open="versionOpen"
+      :submitting="versionSubmitting"
+      :metric="metric"
+      @close="versionOpen = false"
+      @submit="submitVersion"
+    />
   </div>
 </template>

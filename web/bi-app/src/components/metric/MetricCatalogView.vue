@@ -48,7 +48,7 @@ function reset() {
 }
 
 function statusTone(item) {
-  if (item.status === 'CERTIFIED') {
+  if (item.status === 'ACTIVE' || item.status === 'CERTIFIED') {
     return 'is-ok'
   }
   if (item.status === 'DEPRECATED') {
@@ -58,7 +58,12 @@ function statusTone(item) {
 }
 
 function statusLabel(item) {
-  return { CERTIFIED: '已认证', DRAFT: '草稿', DEPRECATED: '已下线' }[item.status] || item.status
+  return {
+    ACTIVE: '在用',
+    CERTIFIED: '在用',
+    DRAFT: '草稿',
+    DEPRECATED: '已下线'
+  }[item.status] || item.status
 }
 
 watch(() => props.refreshToken, load)

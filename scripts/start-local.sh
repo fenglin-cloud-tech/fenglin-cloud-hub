@@ -196,6 +196,8 @@ CRM_APP_PORT="${FL_CRM_APP_PORT:-5183}"
 start_web fl-crm-app "$ROOT/web/crm-app/dist" "$CRM_APP_PORT" ""
 PM_APP_PORT="${FL_PM_APP_PORT:-5184}"
 start_web fl-pm-app "$ROOT/web/pm-app/dist" "$PM_APP_PORT" ""
+BI_APP_PORT="${FL_BI_APP_PORT:-5185}"
+start_web fl-bi-app "$ROOT/web/bi-app/dist" "$BI_APP_PORT" ""
 sleep 1
 
 cat <<EOF
@@ -214,6 +216,7 @@ cat <<EOF
   客户域微应用       http://localhost:${CRM_APP_PORT}
   项目域微应用       http://localhost:${PM_APP_PORT}
   项目域服务         http://localhost:${PM_PORT}
+  数据域微应用       http://localhost:${BI_APP_PORT}（/apps/bi?tab=dashboard|analysis|metric）
   数据域服务         http://localhost:${BI_PORT}（经营分析驾驶舱 /apps/bi?tab=dashboard）
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
