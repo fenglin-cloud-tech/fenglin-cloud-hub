@@ -480,6 +480,97 @@ public class FinVoucherService {
     }
 
     /**
+     * 应收应付等子账单据的自动凭证行：按科目编码记账，辅助核算维度由调用方按科目要求填写。
+     */
+    public record SubledgerLine(String accountCode, String summary, BigDecimal debitAmount,
+                                BigDecimal creditAmount, String legalEntity) {
+    }
+
+    /**
+     * 子账单据自动凭证：应收/应付发票、收款/付款单统一走这里。
+     *
+     * <p>直接生成已记账凭证（系统制单、系统审核、系统记账），按
+     * {@code (tenant, source, source_ref)} 幂等：同一单据重复调用返回已有凭证，
+     * 不会重复记账或重复投递事件。</p>
+     */
+    @Transactional
+    public Voucher createSubledgerVoucher(String tenantId, String source, String sourceRef,
+                                          String summary, String memo, String currency,
+                                          LocalDate businessDate,
+                                          List<SubledgerLine> lineSpecs) {
+        Optional<Voucher> existing = findBySource(tenantId, source, sourceRef);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        if (lineSpecs == null || lineSpecs.size() < 2) {
+            throw ApiException.unprocessable("自动凭证至少需要两条分录");
+        }
+        List<LineRow> lines = new ArrayList<>();
+        BigDecimal totalDebit = FinSupport.ZERO;
+        BigDecimal totalCredit = FinSupport.ZERO;
+        for (SubledgerLine spec : lineSpecs) {
+            BigDecimal debit = FinSupport.money(spec.debitAmount());
+            BigDecimal credit = FinSupport.money(spec.creditAmount());
+            if (debit.signum() < 0 || credit.signum() < 0) {
+                throw ApiException.unprocessable("自动凭证金额不能为负数");
+            }
+            if (debit.signum() == 0 && credit.signum() == 0) {
+                continue;
+            }
+            if (debit.signum() > 0 && credit.signum() > 0) {
+                throw ApiException.unprocessable("同一分录不能同时有借方和贷方金额");
+            }
+            FinAccountService.AccountRow account = accountService.requirePostableAccount(
+                    tenantId, null, spec.accountCode());
+            for (String dimension : account.dimensions()) {
+                if ("LEGAL_ENTITY".equals(dimension)
+                        && (spec.legalEntity() == null || spec.legalEntity().isBlank())) {
+                    throw ApiException.unprocessable("科目 " + account.code()
+                            + " 要求辅助核算维度 LEGAL_ENTITY，自动凭证未提供");
+                }
+            }
+            totalDebit = FinSupport.sum(totalDebit, debit);
+            totalCredit = FinSupport.sum(totalCredit, credit);
+            lines.add(new LineRow(FinSupport.id("vln"), account.id(), account.code(),
+                    account.name(), spec.summary(), debit, credit, spec.legalEntity(), null,
+                    null, null));
+        }
+        if (lines.size() < 2) {
+            throw ApiException.unprocessable("自动凭证有效分录不足两条");
+        }
+        if (totalDebit.compareTo(totalCredit) != 0) {
+            throw ApiException.unprocessable("自动凭证借贷不平衡：借方=" + totalDebit
+                    + "，贷方=" + totalCredit);
+        }
+        if (totalDebit.signum() <= 0) {
+            throw ApiException.unprocessable("自动凭证金额必须大于 0");
+        }
+        LocalDate voucherDate = businessDate == null ? LocalDate.now() : businessDate;
+        FinCalendar.PostingPeriod posting = calendar.resolveForEvent(tenantId, voucherDate);
+        String id = FinSupport.id("vch");
+        Timestamp now = Timestamp.from(Instant.now());
+        String voucherMemo = memo
+                + (posting.adjusted() ? "；跨期：原期间 " + posting.original().periodNo()
+                + " 已关账，按期间规则记入 " + posting.period().periodNo() : "");
+        try {
+            insertVoucher(tenantId, id, posting.period(), voucherDate, source, sourceRef,
+                    summary, voucherMemo, currency(currency),
+                    new ValidatedLines(lines, totalDebit, totalCredit), "POSTED",
+                    FinSupport.SYSTEM_ACTOR, "应收应付自动生成", FinSupport.SYSTEM_ACTOR,
+                    "系统自动审核", now, FinSupport.SYSTEM_ACTOR, "系统自动记账", null,
+                    posting.adjusted(), null, now);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            return findBySource(tenantId, source, sourceRef)
+                    .orElseThrow(() -> ApiException.conflict("自动凭证生成冲突，请重试"));
+        }
+        VoucherRow row = requireRow(tenantId, id);
+        publishPosted(tenantId, row);
+        audit(tenantId, "FIN_VOUCHER_CREATE", id, "子账单据自动生成凭证 " + row.voucherNo()
+                + "，来源=" + source + "，来源单号=" + sourceRef + "，金额=" + totalDebit);
+        return detail(id);
+    }
+
+    /**
      * 工资表审批通过自动生成工资凭证：借职工薪酬费用，贷社保、公积金、个税与银行存款。
      *
      * <p>来源固定为 {@code PAYROLL}、来源单号取算薪批次 ID；借贷按各分项精确配平，

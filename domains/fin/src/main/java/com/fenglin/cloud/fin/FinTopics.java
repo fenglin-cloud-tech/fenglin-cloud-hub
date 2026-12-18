@@ -16,6 +16,10 @@ final class FinTopics {
     static final String PAYROLL_APPROVED = "fl.pay.payroll.approved.v1";
     static final String VOUCHER_POSTED = "fl.fin.voucher.posted.v1";
     static final String PERIOD_CLOSED = "fl.fin.period.closed.v1";
+    static final String AR_INVOICE_ISSUED = "fl.fin.ar.invoice.issued.v1";
+    static final String AR_RECEIPT_REGISTERED = "fl.fin.ar.receipt.registered.v1";
+    static final String AP_INVOICE_REGISTERED = "fl.fin.ap.invoice.registered.v1";
+    static final String AP_PAYMENT_COMPLETED = "fl.fin.ap.payment.completed.v1";
 
     private FinTopics() {
     }

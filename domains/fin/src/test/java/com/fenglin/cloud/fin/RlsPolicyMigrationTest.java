@@ -27,4 +27,21 @@ class RlsPolicyMigrationTest {
         }
         assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
     }
+
+    @Test
+    void postgresMigrationEnablesRowLevelSecurityForArapTables() throws Exception {
+        String sql;
+        try (var stream = getClass().getResourceAsStream("/db/postgresql/V101__rls_arap.sql")) {
+            sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        for (String table : new String[]{"fin_business_partner", "fin_ar_invoice",
+                "fin_ar_receipt", "fin_ar_allocation", "fin_ar_dunning", "fin_ap_invoice",
+                "fin_ap_payment", "fin_ap_allocation"}) {
+            assertTrue(sql.contains("ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY"), table);
+            assertTrue(sql.contains("ON " + table), table);
+        }
+        assertTrue(sql.contains("current_setting('app.tenant_id', true)"), sql);
+    }
 }
