@@ -5,7 +5,9 @@ import { money } from '../format'
 import { rateText } from './constants'
 
 const props = defineProps({
-  client: { type: Object, required: true }
+  client: { type: Object, required: true },
+  canWrite: { type: Boolean, default: false },
+  canFile: { type: Boolean, default: false }
 })
 
 const periods = ref([])
@@ -13,8 +15,31 @@ const period = ref('')
 const data = ref(null)
 const loading = ref(true)
 const error = ref('')
+const busy = ref('')
+const toast = ref('')
+let toastTimer = null
 
 const byRate = computed(() => data.value?.byRate || [])
+const realMode = computed(() => props.client?.mock === false)
+const statusMeta = computed(() => {
+  const map = {
+    CALCULATED: { label: '已计算待申报', tone: 'warn' },
+    FILED: { label: '已申报', tone: 'info' },
+    PARTIALLY_PAID: { label: '部分缴纳', tone: 'warn' },
+    PAID: { label: '已缴清', tone: 'ok' }
+  }
+  return map[data.value?.status] || { label: data.value?.status || '未生成汇总', tone: 'gray' }
+})
+const canGenerate = computed(() => realMode.value && props.canWrite && !data.value?.id)
+const canFile = computed(() => realMode.value && props.canFile && data.value?.status === 'CALCULATED')
+
+function showToast(text) {
+  toast.value = text
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.value = ''
+  }, 3600)
+}
 
 async function load(selected = period.value) {
   loading.value = true
@@ -27,6 +52,36 @@ async function load(selected = period.value) {
     error.value = e.message || '增值税汇总加载失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function generate() {
+  busy.value = 'generate'
+  try {
+    await props.client.generateTaxSummary({ periodNo: period.value })
+    showToast(`${period.value} 增值税汇总已生成`)
+    await load(period.value)
+  } catch (e) {
+    showToast(e.message || '汇总生成失败')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function file() {
+  if (!data.value?.id) {
+    showToast('请先生成本期汇总')
+    return
+  }
+  busy.value = 'file'
+  try {
+    const result = await props.client.fileTaxSummary(data.value.id)
+    showToast(`已申报${result?.voucherNo ? `，计提凭证 ${result.voucherNo}` : ''}`)
+    await load(period.value)
+  } catch (e) {
+    showToast(e.message || '申报失败')
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -55,8 +110,22 @@ onMounted(loadPeriods)
           </select>
         </label>
         <div class="fin-filter-actions">
+          <button v-if="canGenerate" class="fin-btn" type="button" :disabled="busy === 'generate'" @click="generate">
+            {{ busy === 'generate' ? '生成中…' : '生成汇总' }}
+          </button>
+          <button v-if="realMode" class="fin-btn primary" type="button" :disabled="!canFile || busy === 'file'" :title="canFile ? '' : '仅已计算汇总可申报（需 fin:tax:file）'" @click="file">
+            {{ busy === 'file' ? '申报中…' : '纳税申报' }}
+          </button>
           <button class="fin-btn" type="button" @click="load(period)">刷新</button>
         </div>
+      </div>
+      <div class="fin-toolbar-foot">
+        <div class="fin-toolbar-note fin-muted">
+          汇总状态 <b>{{ statusMeta.label }}</b>
+          <span v-if="data?.voucherNo"> · 计提凭证 <b>{{ data.voucherNo }}</b></span>
+          <span v-if="data?.filedAt"> · 申报时间 {{ data.filedAt }}</span>
+        </div>
+        <span class="fin-badge" :class="`tone-${statusMeta.tone}`">{{ statusMeta.label }}</span>
       </div>
       <p class="fin-perm-hint">应纳增值税 = 销项税额 − 进项税额 + 进项转出 − 上期留抵税额，仅统计已查验 / 已入账发票。</p>
     </section>
@@ -138,5 +207,7 @@ onMounted(loadPeriods)
         </div>
       </section>
     </template>
+
+    <div v-if="toast" class="fin-toast" role="status" aria-live="polite">{{ toast }}</div>
   </div>
 </template>

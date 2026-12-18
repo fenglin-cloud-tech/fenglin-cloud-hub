@@ -1,12 +1,13 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import StatusState from '../components/StatusState.vue'
 import { budgetVersionStatusMeta, percentText } from './constants'
 import { money } from '../format'
 
 const props = defineProps({
-  client: { type: Object, required: true }
+  client: { type: Object, required: true },
+  canWrite: { type: Boolean, default: false }
 })
 
 const versions = ref([])
@@ -16,6 +17,12 @@ const loading = ref(true)
 const detailLoading = ref(false)
 const error = ref('')
 const detailError = ref('')
+const execOpen = ref(false)
+const execForm = ref({ itemId: '', executionType: 'COMMITTED', amount: 0, periodNo: '', businessNo: '', description: '' })
+const execSaving = ref(false)
+const execError = ref('')
+const toast = ref('')
+let toastTimer = null
 
 const version = computed(() => detail.value?.version || null)
 const totals = computed(() => detail.value?.totals || {})
@@ -67,7 +74,70 @@ function barWidth(value, max) {
   return `${Math.min(100, Math.max(2, ((Number(value) || 0) / (max || 1)) * 100))}%`
 }
 
+const canRecordExecution = computed(() =>
+  props.canWrite && props.client?.mock === false && ['APPROVED', 'LOCKED'].includes(version.value?.status || ''))
+
+function showToast(text) {
+  toast.value = text
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.value = ''
+  }, 3600)
+}
+
+function openExecution() {
+  const first = lines.value[0]
+  execForm.value = {
+    itemId: first?.id || '',
+    executionType: 'COMMITTED',
+    amount: 0,
+    periodNo: first?.period || '',
+    businessType: 'EXPENSE',
+    businessNo: '',
+    description: ''
+  }
+  execError.value = ''
+  execOpen.value = true
+}
+
+function onLineChange(itemId) {
+  const line = lines.value.find(item => item.id === itemId)
+  execForm.value.periodNo = line?.period || execForm.value.periodNo
+}
+
+async function submitExecution() {
+  if (!execForm.value.itemId) {
+    execError.value = '请选择预算明细'
+    return
+  }
+  if (!(Number(execForm.value.amount) > 0)) {
+    execError.value = '执行金额必须大于 0'
+    return
+  }
+  execSaving.value = true
+  execError.value = ''
+  try {
+    await props.client.recordBudgetExecution(selectedId.value, {
+      itemId: execForm.value.itemId,
+      executionType: execForm.value.executionType,
+      amount: Number(execForm.value.amount),
+      periodNo: execForm.value.periodNo || null,
+      businessType: execForm.value.businessType || null,
+      businessNo: execForm.value.businessNo || null,
+      description: execForm.value.description || null
+    })
+    execOpen.value = false
+    showToast(`${execForm.value.executionType === 'COMMITTED' ? '占用' : '实际'}执行数已登记`)
+    await loadDetail(selectedId.value)
+  } catch (e) {
+    execError.value = e.message || '执行数登记失败'
+  } finally {
+    execSaving.value = false
+  }
+}
+
 onMounted(loadVersions)
+onBeforeUnmount(() => clearTimeout(toastTimer))
 </script>
 
 <template>
@@ -83,6 +153,7 @@ onMounted(loadVersions)
           </select>
         </label>
         <div class="fin-filter-actions">
+          <button v-if="canRecordExecution" class="fin-btn" type="button" @click="openExecution">登记执行数</button>
           <span class="fin-badge tone-info">执行差异 = 可用预算 + 超支预警</span>
         </div>
       </div>
@@ -265,5 +336,61 @@ onMounted(loadVersions)
         </ul>
       </section>
     </template>
+
+    <div v-if="execOpen" class="fin-mask" role="presentation">
+      <div class="fin-modal" role="dialog" aria-modal="true" aria-label="登记预算执行数">
+        <div class="fin-modal-head">
+          <div>
+            <h3>登记执行数</h3>
+            <p class="fin-modal-sub fin-muted">按预算项登记占用（COMMITTED）或实际（ACTUAL），累计执行触发预警阈值时自动生成预算预警。</p>
+          </div>
+          <button class="fin-icon-btn" type="button" aria-label="关闭" @click="execOpen = false">×</button>
+        </div>
+        <div class="fin-modal-body">
+          <div class="fin-form-grid">
+            <label class="fin-field fin-field-wide">
+              <span>预算明细</span>
+              <select :value="execForm.itemId" @change="onLineChange($event.target.value)">
+                <option v-for="line in lines" :key="line.id" :value="line.id">
+                  {{ line.accountCode }} {{ line.accountName }} · {{ line.department }} · {{ line.period }}
+                </option>
+              </select>
+            </label>
+            <label class="fin-field">
+              <span>执行类型</span>
+              <select v-model="execForm.executionType">
+                <option value="COMMITTED">占用（已提交未发生）</option>
+                <option value="ACTUAL">实际（已发生）</option>
+              </select>
+            </label>
+            <label class="fin-field">
+              <span>执行金额</span>
+              <input v-model.number="execForm.amount" type="number" min="0" step="0.01" />
+            </label>
+            <label class="fin-field">
+              <span>期间</span>
+              <input v-model="execForm.periodNo" type="text" placeholder="2026-12" />
+            </label>
+            <label class="fin-field">
+              <span>业务单号</span>
+              <input v-model="execForm.businessNo" type="text" placeholder="EXP202612010001" />
+            </label>
+            <label class="fin-field fin-field-wide">
+              <span>说明</span>
+              <input v-model="execForm.description" type="text" placeholder="执行数来源与口径" />
+            </label>
+          </div>
+          <p v-if="execError" class="fin-form-error">{{ execError }}</p>
+        </div>
+        <div class="fin-modal-foot">
+          <button class="fin-btn" type="button" @click="execOpen = false">取消</button>
+          <button class="fin-btn primary" type="button" :disabled="execSaving" @click="submitExecution">
+            {{ execSaving ? '登记中…' : '确认登记' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="toast" class="fin-toast" role="status" aria-live="polite">{{ toast }}</div>
   </div>
 </template>

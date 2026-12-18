@@ -139,6 +139,14 @@ function buildPayload() {
     lines: editable.value.map(line => ({
       id: line.id,
       templateId: line.templateId,
+      // 真实接口按契约回写科目与四维（PUT /budget/budgets）
+      accountCode: line.accountCode,
+      legalEntity: line.legalEntity,
+      department: line.department,
+      costCenter: line.costCenter,
+      project: line.project,
+      period: line.period,
+      periodNo: line.periodNo || line.period,
       budget: Number(line.budget) || 0,
       memo: line.memo
     }))

@@ -33,18 +33,25 @@ export function taxInvoiceActionState(invoice, { can } = {}) {
       register: hidden('缺少查验权限 fin:tax:file')
     }
   }
-  const verify = status === 'PENDING'
-    ? allow()
-    : status === 'ABNORMAL'
-      ? deny('异常发票需先作废，再重新登记查验')
-      : deny('该发票已完成查验，无需重复查验')
-  const register = status === 'VERIFIED'
-    ? allow()
-    : status === 'REGISTERED'
-      ? deny('该发票已登记入账')
+  const verify = status === 'VOID'
+    ? deny('发票已作废，不能查验')
+    : status === 'PENDING'
+      ? allow()
       : status === 'ABNORMAL'
-        ? deny('异常发票不可登记入账')
-        : deny('请先完成发票查验')
+        ? deny('查验未通过的发票需作废后重新登记')
+        : deny('该发票已完成查验，无需重复查验')
+  // 真实接口在登记发票（POST /tax/invoices）时即写入 REGISTERED，没有独立入账动作
+  const register = invoice?.canRegister === false
+    ? hidden('真实接口在登记发票时已完成入账')
+    : status === 'VOID'
+      ? deny('发票已作废，不能入账')
+      : status === 'VERIFIED'
+        ? allow()
+        : status === 'REGISTERED'
+          ? deny('该发票已登记入账')
+          : status === 'ABNORMAL'
+            ? deny('异常发票不可登记入账')
+            : deny('请先完成发票查验')
   return { verify, register }
 }
 

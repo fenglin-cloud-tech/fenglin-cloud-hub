@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算（P0 八单元收口，丰麟云人力五单元齐备，P1 财务往来补齐）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -15,6 +15,7 @@
 > P0 收口：应用中心八个单元（费用报销、组织人事、考勤与排班、财务会计、固定资产、合同全生命周期、薪酬与个税、协同办公）全部可启动并走真实 `/api/**` 接口；「登录 → 选租户 → 工作台 → 应用中心 → 业务域 → 管理端审计」主链保持不变。
 > P17 在 `domains/hcm` + `web/hcm-app` 补齐「丰麟云人力·招聘与人才」（FL-HCM-03）与「丰麟云人力·绩效与目标」（FL-HCM-04）：招聘需求 → 候选人管道 → 面试与反馈 → Offer 审批/接受 → 转员工（同时开通 IAM 账号并回写花名册）；绩效周期 → 目标与 OKR → 自评/上级评/互评 → 校准 → 关闭并生成结果。应用中心新增 `fl-hcm-recruit`「招聘与人才」`/apps/hcm?tab=recruit` 与 `fl-hcm-perf`「绩效与目标」`/apps/hcm?tab=performance`，丰麟云人力自此组织人事、考勤与排班、招聘与人才、绩效与目标、薪酬与个税五个单元齐备；契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 recruit/performance 部分。
 > P21 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·应收与收入」（FL-FIN-01）与「丰麟云财务·应付与结算」（FL-FIN-02）：往来单位主数据、销售发票与收入确认、收款登记与核销、应收账龄与信用额度、催收提醒；采购发票登记、付款与核销、预付款、应付账龄；自动凭证复用 P7 总账（1122/1123/2202/6001/2221/1002），发布 `fl.fin.ar.invoice.issued`、`fl.fin.ar.receipt.registered`、`fl.fin.ap.invoice.registered`、`fl.fin.ap.payment.completed` 四类事件；应用中心新增 `fl-fin-ar`「应收与收入」`/apps/fin?tab=ar`、`fl-fin-ap`「应付与结算」`/apps/fin?tab=ap`，P1 财务往来闭环（费用 → 总账 → 应收应付）打通，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 partners/ar/ap 部分。
+> P23 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·全面预算」（FL-FIN-04）与「丰麟云财务·税务与发票」（FL-FIN-05）：预算模型与版本（年度/季度/月度，法人/部门/成本中心/项目/科目维度，`DRAFT→SUBMITTED→APPROVED→LOCKED` 状态机）、按期间预算项编制、占用（COMMITTED）/实际（ACTUAL）执行数、差异分析、阈值预警与预算检查（可配置强控）；税率税码、销项/进项发票池、发票查验、增值税汇总（销项−进项 + 留抵）、附加税、企业所得税预缴、纳税申报、税款缴纳与税务台账；申报与缴款自动生成总账凭证（6403/6801/2221/1002），发布 `fl.fin.budget.approved.v1`、`fl.fin.budget.alert.v1`、`fl.fin.tax.filed.v1`；应用中心新增 `fl-fin-budget`「全面预算」`/apps/fin?tab=budget`、`fl-fin-tax`「税务与发票」`/apps/fin?tab=tax`，**P1 财务域五个单元（总账、应收、应付、预算、税务）自此齐备**，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 budget/tax 部分。
 
 ---
 
@@ -71,7 +72,11 @@
 | 应付与结算（P21 / FL-FIN-02） | 独立入口 `/apps/fin?tab=ap`：应付看板（应付/逾期/30 天内到期/本月付款/预付余额/近三月趋势）、供应商主数据、采购发票（草稿→登记入账→部分付款→付清，可取消）、付款登记与核销、预付款登记与核销、五档账龄与供应商维度 |
 | 财务往来服务与契约（P21） | `domains/fin` 新增 `FinPartyController/FinReceivableController/FinPayableController` 与 Flyway `V5__arap.sql`/`V6__arap_seed.sql`（8 张业务表带 `tenant_id`）+ PostgreSQL `V101__rls_arap.sql`；自动凭证按 `(tenant, source, source_ref)` 幂等；契约 `fin.yaml` 新增 24 个路径、40+ schema 与 4 个事件 schema |
 | 财务往来权限点（P21） | `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`（IAM `V18__fin_arap_permissions.sql` 授予平台管理员/租户管理员/财务会计师/财务主管）；客户维护需 `fin:ar:write`、供应商需 `fin:ap:write`、`BOTH` 需两者 |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap` 与 P17 两个入口同为中心已订阅项（订阅 16 / 总数 18），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| 全面预算（P23 / FL-FIN-04） | 独立入口 `/apps/fin?tab=budget`：预算看板、模型与版本（同一 `budgetNo` 多版本）、按维度编制（科目 × 法人/部门/成本中心/项目 × 期间）、提交 → 审批 → 锁定、占用/实际执行数登记、部门维度与条目级差异、90% 预警 / 100% 超支、预算检查结果与阻断提示 |
+| 税务与发票（P23 / FL-FIN-05） | 独立入口 `/apps/fin?tab=tax`：发票池（销项/进项、查验登记、待查验/已查验/异常/作废）、增值税汇总（分税率归集、留抵、应纳额）、附加税、企业所得税预缴、纳税申报（生成计提凭证）、税款缴纳（登记缴款单 → 确认缴纳生成凭证）与税务台账（含凭证追溯） |
+| 预算税务服务与契约（P23） | `domains/fin` 新增 `FinBudgetController/FinBudgetService/FinTaxController/FinTaxService` 与 Flyway `V7__budget_tax.sql`/`V8__budget_tax_seed.sql` + PostgreSQL `V102__rls_budget_tax.sql`；预算状态机与预警、申报/缴款凭证按来源幂等；契约 `fin.yaml` 新增 14 个路径、30+ schema 与 3 个事件 schema |
+| 预算税务权限点（P23） | `fin:budget:read/write/approve`、`fin:tax:read/write/file`（IAM `V19__fin_budget_tax_permissions.sql`）：财务会计师可编制与登记查验，财务主管负责审批/锁定与申报，平台管理员与租户管理员全量 |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax` 与 P17 两个入口同为中心已订阅项（订阅 18 / 总数 20），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -755,7 +760,58 @@ python3 scripts/smoke-test.py
 
 > 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。PostgreSQL 本地实例需把 `max_connections` 提升到 600（11 个服务连接池叠加，默认 100 会报 `too many clients already`），并预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac` 十一个库。
 
+## 3.10 P23 全面预算 / 税务与发票集成说明
+
+全面预算与税务发票由两个独立交付分支（后端 `ffba76c`、前端 `80dda9e`）并入 P21 收口基线 `d8b0736`，集成分支 `budget-tax-integration`。两个分支改动文件互不重叠（后端 30 个文件、前端 48 个文件），`git merge` 无冲突；合并后以 `ecosystem/contracts/openapi/fin.yaml` 的 budget/tax 部分 + `domains/fin` 实现为唯一契约基线，只调整前端真实模式适配层（`web/fin-app/src/api.js`、`budget/backend.js`、`tax/backend.js`、`budget/actions.js`、`tax/actions.js`）与三个页面的真实模式动作入口，不改后端业务规则。
+
+契约核对与最小修正（前端原假设 → 契约 → 修正）：
+
+| # | 能力 | 前端原假设 | 后端契约（fin.yaml / domains/fin） | 最小修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 预算资源模型 | `GET /budget/models`、`/budget/versions`、`/budget/versions/{id}` | 预算以「版本」为资源：`GET /budget/budgets`、`/budget/budgets/{id}`；同一 `budgetNo` 的多个 `versionNo` 即多版本 | 适配层按 `budgetNo` 聚合出「模型 + 版本列表」；模型 ID 使用 `budgetNo` |
+| 2 | 预算保存 | `PUT /budget/versions/{id}/lines`，入参 `lines[{templateId,budget,memo}]` | `PUT /budget/budgets/{id}`，入参 `items[{accountCode,periodNo,amount,维度}]`，整体替换预算项 | 改为 PUT budgets，逐条回写科目编码、期间、金额与四维 |
+| 3 | 预算状态枚举 | `DRAFT/SUBMITTED/APPROVED/LOCKED/REJECTED` | `DRAFT/SUBMITTED/APPROVED/LOCKED`（无驳回） | 真实模式隐藏「驳回」入口并说明原因；mock 保留 REJECTED 演示 |
+| 4 | 预算看板 | `GET /budget/dashboard` | 无聚合端点 | 由 `/budget/budgets` + 当前版本 `/variance` 真实数据聚合 KPI、模型概览、差异预警与月度趋势 |
+| 5 | 预算检查结果 | `GET /budget/versions/{id}/checks` 返回规则清单 | 只有 `POST /budget/check`（科目 + 维度 + 期间的可用余额检查，供费用/应付调用） | 检查清单由适配层按契约字段生成（总额、零预算、执行率 90%/100%、维度完整性、编制说明），阈值与后端 `levelOf` 一致；单次检查接口仍供跨域强控 |
+| 6 | 执行数 | 无界面入口（仅有只读列） | `POST /budget/budgets/{id}/executions`（COMMITTED/ACTUAL） | 差异页新增「登记执行数」入口（仅 APPROVED/LOCKED + `fin:budget:write`），登记后回读差异与预警 |
+| 7 | 增值税汇总/附加税/所得税 | `GET /tax/vat-summary`、`/tax/surtax`、`/tax/cit` | `GET /tax/summaries`（输出销项、进项、应纳增值税、留抵、附加税、所得税预缴、状态、凭证） | 三个页面改由 summaries + 发票池聚合；分税率明细按发票 `taxRate` 归集 |
+| 8 | 纳税申报 | 无（仅展示） | `POST /tax/summaries`（生成/刷新）、`POST /tax/summaries/{id}/file`（CALCULATED → FILED，生成计提凭证） | 增值税汇总页新增「生成汇总」「纳税申报」，展示汇总状态与计提凭证号 |
+| 9 | 税款缴纳 | `GET /tax/payments` 直接返回待缴/已缴，`POST /tax/payments/{id}/pay` | `POST /tax/payments`（建 DRAFT）→ `POST /tax/payments/{id}/confirm`（生成缴纳凭证，回写汇总） | 列表状态 `DRAFT→PENDING`、`CONFIRMED→PAID`；新增「登记缴款」并复用「缴税」确认；缴纳方式 `TIPS/BANK/OFFLINE ↔ BANK/BANK/OTHER` |
+| 10 | 发票查验登记 | `POST /tax/invoices/verify`（一次完成查验 + 登记） | `POST /tax/invoices`（直接 REGISTERED）→ `POST /tax/invoices/{id}/verify`（PASS/FAIL） | 适配层按序编排两次调用；发票状态由 `verificationStatus` 映射（PENDING/VERIFIED/FAILED → 待查验/已查验/异常，VOID → 作废）；真实模式隐藏「入账」（登记即入账） |
+| 11 | 税率税码 | `GET/POST/PUT /tax/rates` | `GET/POST /tax/rates`（无修改） | 新增走契约字段（`taxType/scope`）；真实模式隐藏修改并提示新增税码 |
+| 12 | 所属期 | `GET /tax/periods` | 无期间资源 | 从发票池与汇总的 `periodNo` 聚合 |
+| 13 | 税务台账凭证 | 台账行直接带 `voucherNo` | `GET /tax/ledger` 只给 `sourceType/sourceRef` | 用 summaries/payments 的 `voucherId/voucherNo` 建立 `TAX_SUMMARY:*/TAX_PAYMENT:*` 索引回填，保留「查看凭证」跳转 |
+| 14 | 分页上限 | 前端按 `size=200/500` 拉取 | `size` 1–100 | 复用应收应付的按页取全量（100/页，上限 500） |
+
+业务口径（与契约一致）：
+
+- 预算 `DRAFT` 可改可提交；审批 `SUBMITTED → APPROVED` 发布 `fl.fin.budget.approved.v1`；锁定 `APPROVED → LOCKED` 后预算项不可改但仍可登记执行数。
+- 执行数 `COMMITTED`（占用）/`ACTUAL`（实际）按预算项累计，使用率 ≥ 90% 生成 `WARNING`、> 100% 生成 `EXCEEDED` 预警并发布 `fl.fin.budget.alert.v1`；同一预算项/期间/等级只保留一条预警。
+- 增值税汇总 = 销项 − 进项（不足部分转留抵），附加税按 12%、企业所得税按预缴基数 × 25%（可在 `application.yml` 覆盖）；申报生成「借 6403/6801，贷 2221」计提凭证并写台账贷方，发布 `fl.fin.tax.filed.v1`。
+- 缴款确认生成「借 2221 应交税费 / 贷 1002 银行存款」凭证并写台账借方；汇总状态 `FILED → PARTIALLY_PAID → PAID`，累计缴款超过应纳额返回 422。
+- 申报/缴款凭证按 `(tenant, source, source_ref)` 唯一，重复申报/重复确认返回 409 且不重复生成凭证与事件；发票按 `(tenant, direction, invoiceNo)` 唯一。
+- 权限：`fin:budget:read/write/approve`、`fin:tax:read/write/file`；缺读权限整页提示，缺操作权限入口隐藏，状态不满足时按钮禁用并说明原因。
+- 种子：`V8__budget_tax_seed.sql` 为 `tnt_demo` 生成 2026 年度预算（4 个责任中心 × 12 个期间共 48 条预算项 + 4 条执行数，状态 APPROVED）、税率税码 5 条、销项/进项发票各 8 张（各 1 张已查验）、2026-12 增值税汇总（CALCULATED，应纳增值税 30,960）与 1 张 DRAFT 缴款单；应用入口由工作台 `V14__fin_budget_tax_apps.sql` 注入。
+- 种子修正：演示缴款单 `TAX-202612-0001` 原日期 `2027-01-10` 超出演示账套启用的 2026 年会计期间（契约与 P7 均未提供新建期间接口），确认缴款会因无法解析凭证期间被阻断；本次把种子缴款日期改为 `2026-12-31`（仍在 2026-12 期间内），只改演示数据，不改缴款规则。
+
+集成验证结果（本机真实运行，2026-12-18）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 17 个模块（15 个含测试）274 个用例，0 失败 / 0 错误 / 0 跳过 |
+| 前端依赖与构建 | `npm install`、`npm run build` | 9 个前端产物全部构建通过 |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个文件 / 27 个用例通过 |
+| 财务微应用测试 | `npm test -w @fl/fin-app` | 21 个文件 / 105 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 204 项断言全部通过（含 `fl-fin-budget`、`fl-fin-tax` 入口断言） |
+| PostgreSQL 冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 204 项断言全部通过；非超级用户 `fenglin` + `FORCE ROW LEVEL SECURITY`，`fin_budget*`/`fin_tax*` 表 RLS 生效 |
+| 预算真实联调 | 浏览器 `caiwu` / `caiwuzhuguan` 全流程 | 新建 V2 草稿 → 编制改 21,000 → 提交 → 审批 → 锁定 → 登记实际 20,000 → 预警 95% → 检查 5 项通过（见 12.10） |
+| 税务真实联调 | 浏览器 `caiwu` 全流程 | 发票查验 → 增值税申报（记-202612-0005）→ 缴款确认（记-202612-0006）→ 台账借贷平衡（见 12.10） |
+
+> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。PostgreSQL 16 本地实例把 `max_connections` 提升到 600（11 个服务连接池叠加），预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac` 十一个库。
+
 ## 4. 目录结构
+
+
 
 ```
 fenglin-cloud-hub/
@@ -950,11 +1006,13 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 招聘与人才 | `fl-hcm-recruit` / `/apps/hcm?tab=recruit` | `RecruitController/RecruitService/RecruitOfferService` | 需求、管道、面试、Offer 审批、转员工 | **本次并入，真实接口联调通过** |
 | 绩效与目标 | `fl-hcm-perf` / `/apps/hcm?tab=performance` | `PerfController/PerfService` | 周期、目标/OKR、自评/上级评、校准、结果 | **本次并入，真实接口联调通过** |
 | 薪酬与个税 | `fl-pay` / `/apps/pay` | `domains/pay` | `web/pay-app` | 已交付（P15） |
-| 应收与收入 | `fl-fin-ar` / `/apps/fin?tab=ar` | `FinPartyController/FinReceivableController` | `web/fin-app/src/ar` | **本次并入，真实接口联调通过（P21）** |
-| 应付与结算 | `fl-fin-ap` / `/apps/fin?tab=ap` | `FinPartyController/FinPayableController` | `web/fin-app/src/ap` | **本次并入，真实接口联调通过（P21）** |
-| 财务会计（总账） | `fl-fin` / `/apps/fin` | `domains/fin` | `web/fin-app` | 已交付（P7），P21 复用其科目/期间/凭证服务 |
+| 应收与收入 | `fl-fin-ar` / `/apps/fin?tab=ar` | `FinPartyController/FinReceivableController` | `web/fin-app/src/ar` | 已交付（P21），真实接口联调通过 |
+| 应付与结算 | `fl-fin-ap` / `/apps/fin?tab=ap` | `FinPartyController/FinPayableController` | `web/fin-app/src/ap` | 已交付（P21），真实接口联调通过 |
+| 全面预算 | `fl-fin-budget` / `/apps/fin?tab=budget` | `FinBudgetController/FinBudgetService` | `web/fin-app/src/budget` | **本次并入，真实接口联调通过（P23）** |
+| 税务与发票 | `fl-fin-tax` / `/apps/fin?tab=tax` | `FinTaxController/FinTaxService` | `web/fin-app/src/tax` | **本次并入，真实接口联调通过（P23）** |
+| 财务会计（总账） | `fl-fin` / `/apps/fin` | `domains/fin` | `web/fin-app` | 已交付（P7），P21/P23 复用其科目/期间/凭证服务 |
 
-P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付均走真实 `/api/fin/**`，无 mock 开关；工作台应用中心订阅数由 14 → 16，应用总数由 16 → 18，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap` 两个入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT` 追溯。
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，无 mock 开关；工作台应用中心订阅数由 14 → 18，应用总数由 16 → 20，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax` 四个入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯。
 
 ### 9.2 架构缺口与待办（按优先级）
 
@@ -984,6 +1042,13 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付均走
 | 22 | 应收应付不做外币折算 | 单据与凭证按原币入账，无汇兑损益 | P2 接入币种/汇率后补汇兑损益结转 |
 | 23 | 发票作废/红冲、账龄导出、发票打印未实现 | 错误开票需线下处理；账龄无法导出报表 | P2 增加红冲凭证与导出接口 |
 | 24 | 往来单位“等级/行业/类别/开户行”以 `remark` JSON 透传 | 无法按等级/行业做服务端筛选与统计 | CRM/SCM 主数据接管后按编码迁移为正式字段 |
+| 25 | 契约无「预算驳回」端点（仅 `submit/approve/lock`） | 审批只能通过，驳回需求需线下沟通；前端真实模式隐藏驳回入口 | P2 增加 `POST /budget/budgets/{id}/reject`（SUBMITTED → DRAFT/REJECTED）与驳回原因留痕 |
+| 26 | 契约无预算看板/预算检查清单聚合端点（只有 `POST /budget/check` 单次检查） | 看板与检查结果由前端按版本与差异报告聚合，规则与后端 `levelOf` 口径一致但不在服务端留痕 | P2 增加 `/budget/dashboard` 与按版本返回检查项 |
+| 27 | 契约无税率修改（PUT）接口 | 真实模式只能新增税码，误录税率需新增税码替代 | P2 增加 `PUT /tax/rates/{id}` 并保留生效日期版本 |
+| 28 | 发票状态与查验结果分属两个字段（`status` REGISTERED/VOID、`verificationStatus` PENDING/VERIFIED/FAILED） | 界面以查验结果为主状态展示，登记即入账，无独立「入账」动作 | 与应收应付发票状态机统一后再合并展示口径 |
+| 29 | 企业所得税预缴只有 `citBase/citRate/citAmount`，无营业收入/成本口径 | 所得税页「营业收入/利润总额」以预缴基数展示，收入成本为 0 | P2 接入利润表累计数或申报表接口 |
+| 30 | 预算看板/差异页按版本逐次拉取差异报告（模型数 × 1 次请求） | 模型较多时首次加载请求数线性增加 | P2 增加服务端聚合与缓存 |
+| 31 | 契约没有新建会计期间接口（仅列表/关账/反关账），缴款凭证按缴款单登记日期取期间 | 演示账套只启用 2026 年期间，跨年缴款需先补期间；本次已把演示缴款日期修正到 2026-12-31 | P2 增加期间批量生成（按年初始化）并把缴款日期纳入确认请求 |
 
 ---
 
@@ -1181,3 +1246,39 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付均走
 | 应付 | 应用中心「应付与结算」→ 新建采购发票（含税 22,600 / 13%）→ 登记入账 | 发票 `AP-202612-000X` 转 `REGISTERED` 并生成凭证（借费用类 + 借 2221 / 贷 2202） |
 | 应付 | 登记付款 10,000 并核销 | 生成付款凭证（借 2202 / 贷 1002），发票已付 10,000、未付 12,600，状态 `PARTIALLY_PAID` |
 | 应付 | 账龄与凭证 | `/ap/aging` 五档返回；财务端可见来源 `AP_INVOICE`、`AP_PAYMENT` 凭证 |
+
+### 12.10 P23 全面预算 / 税务与发票（真实接口 `/api/fin/**`，联调时切至「真实接口」模式）
+
+界面预览（本次联调实拍，工作台嵌入已登录 `tnt_demo`，右侧「真实接口」模式）：
+
+| 预算模型与版本（V2 草稿） | 提交审批后的版本状态 |
+| --- | --- |
+| ![预算版本](docs/screenshots/p23-budget-versions.jpg) | ![预算提交](docs/screenshots/p23-budget-submitted.jpg) |
+
+| 预算检查结果（5 项规则） | 增值税汇总已申报（计提凭证） |
+| --- | --- |
+| ![预算检查](docs/screenshots/p23-budget-checks.jpg) | ![增值税申报](docs/screenshots/p23-tax-vat-filed.jpg) |
+
+| 税款缴纳（已缴纳 + 凭证） | 税务台账（计提 / 缴纳 / 余额） |
+| --- | --- |
+| ![税款缴纳](docs/screenshots/p23-tax-payment.jpg) | ![税务台账](docs/screenshots/p23-tax-ledger.jpg) |
+
+真实模式联调（PostgreSQL `postgres` profile，`max_connections=600`，8087/8088 被占用改用 18087/18088；浏览器 `http://localhost:5173` 工作台 → 应用中心）：
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 预算 | `caiwu` 登录 → 应用中心「全面预算」→ 模型与版本 → 查看版本 → 新建草稿版本 | `POST /api/fin/budget/budgets` 复用 `BG-2026-001`，版本号自动 +1，V2 为 `DRAFT`（编制中），V1 仍为当前执行版本 |
+| 预算 | V2 版本编制：把首条办公费（660204 / dept_demo_rd / 2026-01）预算改为 21,000 → 保存编制 → 提交审批 | `PUT /budget/budgets/{id}` 回写 48 条预算项（科目 + 四维 + 期间 + 金额），`POST .../submit` 后 V2 转 `SUBMITTED`（待审批），编辑与提交按钮禁用 |
+| 预算 | `caiwuzhuguan` 登录 → 同一版本 → 审批通过 → 锁定 | `POST .../approve` 转 `APPROVED` 并发布 `fl.fin.budget.approved.v1`；`POST .../lock` 转 `LOCKED`，编制数据不可改 |
+| 预算 | `caiwu` → 差异与预警 → 登记执行数（实际 20,000） | `POST .../executions` 写入 `ACTUAL`，该预算项使用率 95%，差异页出现「接近上限」预警（≥90%），总执行率 3.0%、可用预算 641,000 |
+| 预算 | 预算检查结果 | 5 项检查全部通过：总额 661,000、零预算 0 条、执行率 3.00%、维度完整、编制说明已填写 |
+| 税务 | `caiwu` → 应用中心「税务与发票」→ 发票池 → 对 `SX-202612-0008` 点查验 | `POST /tax/invoices/{id}/verify` 返回 `VERIFIED`，待查验由 7 降为 6，行内状态变「已查验」，无独立入账动作 |
+| 税务 | 增值税汇总 → 纳税申报 | `POST /tax/summaries/{id}/file`：`CALCULATED → FILED`，生成计提凭证 `记-202612-0005`（借 6403/6801，贷 2221），台账出现贷方 30,960 / 3,715.20 / 50,000 |
+| 税务 | 税款缴纳 → 对 `TAX-202612-0001` 确认缴纳 | `POST /tax/payments/{id}/confirm`：`DRAFT → CONFIRMED`，生成缴纳凭证 `记-202612-0006`（借 2221 / 贷 1002），台账出现借方 30,960，汇总转 `PARTIALLY_PAID` |
+| 税务 | 税务台账 | 4 条记录、借方 30,960、贷方 84,675.20、期末余额 0.00；申报与缴款均可按凭证号追溯 |
+
+联调中发现并修复的两处真实缺陷（均属契约/前端映射，不改后端业务规则）：
+
+1. 版本编制保存时只回传 `id/templateId/budget/memo`，真实接口要求 `accountCode + 维度 + periodNo`，导致保存与提交报「预算科目不能为空」。已在 `BudgetPreparation.buildPayload` 补齐字段。
+2. 税务台账默认税种 `ALL` 被原样透传给 `/tax/ledger`，后端按枚举校验返回 422「税种取值非法：ALL」。已在 `createApi.taxLedger` 过滤 `ALL`。
+3. 演示缴款单日期 `2027-01-10` 超出演示账套启用的 2026 年期间，缴纳确认时无法解析凭证期间；已修正种子为 `2026-12-31`（详见 3.10 与 9.2 第 31 条）。

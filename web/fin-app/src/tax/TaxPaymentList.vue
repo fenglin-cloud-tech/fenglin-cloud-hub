@@ -7,6 +7,7 @@ import { taxPaymentActionState } from './actions'
 import {
   TAX_PAYMENT_METHODS,
   TAX_PAYMENT_STATUSES,
+  TAX_PAYMENT_TYPES,
   taxPaymentMethodLabel,
   taxPaymentStatusMeta,
   taxPaymentTypeLabel
@@ -23,13 +24,19 @@ const list = ref({ items: [], total: 0, summary: {}, loading: true, error: '' })
 const filters = ref({ period: '', status: 'ALL' })
 const periods = ref([])
 const payTarget = ref(null)
-const payForm = ref({ method: 'TIPS', paidAt: '2026-12-18' })
+const payForm = ref({ comment: '' })
 const paying = ref(false)
 const payError = ref('')
+const createOpen = ref(false)
+const createForm = ref({ summaryId: '', taxType: 'VAT', amount: 0, paymentDate: '2026-12-18', referenceNo: '' })
+const createError = ref('')
+const creating = ref(false)
+const filedSummaries = ref([])
 const toast = ref('')
 let toastTimer = null
 
 const hasItems = computed(() => list.value.items.length > 0)
+const realMode = computed(() => props.client?.mock === false)
 
 function can(permission) {
   return permission === 'fin:tax:write' ? props.canWrite : false
@@ -88,7 +95,7 @@ function openPay(item) {
     return
   }
   payTarget.value = item
-  payForm.value = { method: 'TIPS', paidAt: '2026-12-18' }
+  payForm.value = { comment: '' }
   payError.value = ''
 }
 
@@ -108,6 +115,68 @@ async function submitPay() {
     payError.value = e.message || '税款缴纳失败'
   } finally {
     paying.value = false
+  }
+}
+
+async function openCreate() {
+  createError.value = ''
+  creating.value = false
+  try {
+    const data = await props.client.taxSummaries()
+    filedSummaries.value = (data?.items || []).filter(item =>
+      ['FILED', 'PARTIALLY_PAID'].includes(item.status))
+  } catch {
+    filedSummaries.value = []
+  }
+  const first = filedSummaries.value[0]
+  createForm.value = {
+    summaryId: first?.id || '',
+    taxType: 'VAT',
+    amount: first?.vatPayable || 0,
+    paymentDate: '2026-12-18',
+    referenceNo: ''
+  }
+  createOpen.value = true
+}
+
+function onSummaryChange(summaryId) {
+  const summary = filedSummaries.value.find(item => item.id === summaryId)
+  const amountMap = {
+    VAT: summary?.vatPayable || 0,
+    SURTAX: summary?.surtaxAmount || 0,
+    CIT: summary?.citAmount || 0
+  }
+  createForm.value.amount = amountMap[createForm.value.taxType] || 0
+}
+
+async function submitCreate() {
+  if (!createForm.value.summaryId) {
+    createError.value = '请选择已申报的汇总期间'
+    return
+  }
+  if (!(Number(createForm.value.amount) > 0)) {
+    createError.value = '缴款金额必须大于 0'
+    return
+  }
+  creating.value = true
+  createError.value = ''
+  try {
+    await props.client.createTaxPayment({
+      summaryId: createForm.value.summaryId,
+      taxType: createForm.value.taxType,
+      amount: Number(createForm.value.amount),
+      paymentDate: createForm.value.paymentDate,
+      method: createForm.value.method || 'TIPS',
+      referenceNo: createForm.value.referenceNo || null
+    })
+    createOpen.value = false
+    showToast('缴款单已登记，请在列表中确认缴纳')
+    await load()
+    emit('changed', '')
+  } catch (e) {
+    createError.value = e.message || '缴款单登记失败'
+  } finally {
+    creating.value = false
   }
 }
 
@@ -147,6 +216,9 @@ onMounted(() => {
         <span class="fin-badge" :class="canWrite ? 'tone-ok' : 'tone-warn'">
           {{ canWrite ? '可办理缴纳' : '只读（缺少 fin:tax:write）' }}
         </span>
+        <button v-if="realMode" class="fin-btn primary" type="button" :disabled="!canWrite" :title="canWrite ? '' : '缺少 fin:tax:write 权限'" @click="openCreate">
+          登记缴款
+        </button>
       </div>
       <p v-if="!canWrite" class="fin-perm-hint">税款缴纳已禁用：缺少 <code>fin:tax:write</code> 权限。</p>
     </section>
@@ -224,17 +296,12 @@ onMounted(() => {
         </div>
         <div class="fin-modal-body">
           <div class="fin-form-grid">
-            <label class="fin-field">
-              <span>缴纳方式</span>
-              <select v-model="payForm.method">
-                <option v-for="item in TAX_PAYMENT_METHODS" :key="item.value" :value="item.value">{{ item.label }}</option>
-              </select>
-            </label>
-            <label class="fin-field">
-              <span>缴纳日期</span>
-              <input v-model="payForm.paidAt" type="date" />
+            <label class="fin-field fin-field-wide">
+              <span>缴款说明</span>
+              <input v-model="payForm.comment" type="text" placeholder="银行回单号 / 缴款说明（契约 ActionRequest.comment）" />
             </label>
           </div>
+          <p class="fin-muted">凭证日期取缴款单登记日期（{{ payTarget.dueDate || payTarget.paidAt }}），确认后生成缴纳凭证并登记台账借方。</p>
           <p v-if="payTarget.status === 'OVERDUE'" class="fin-form-error">该笔税款已逾期，缴纳时可能产生滞纳金。</p>
           <p v-if="payError" class="fin-form-error">{{ payError }}</p>
         </div>
@@ -242,6 +309,61 @@ onMounted(() => {
           <button class="fin-btn" type="button" @click="payTarget = null">取消</button>
           <button class="fin-btn primary" type="button" :disabled="paying" @click="submitPay">
             {{ paying ? '缴纳中…' : '确认缴纳' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="createOpen" class="fin-mask" role="presentation">
+      <div class="fin-modal" role="dialog" aria-modal="true" aria-label="登记缴款单">
+        <div class="fin-modal-head">
+          <div>
+            <h3>登记缴款单</h3>
+            <p class="fin-modal-sub fin-muted">按已申报汇总登记缴款单，确认缴纳后生成「借应交税费 / 贷银行存款」凭证。</p>
+          </div>
+          <button class="fin-icon-btn" type="button" aria-label="关闭" @click="createOpen = false">×</button>
+        </div>
+        <div class="fin-modal-body">
+          <div class="fin-form-grid">
+            <label class="fin-field fin-field-wide">
+              <span>申报汇总</span>
+              <select :value="createForm.summaryId" @change="onSummaryChange($event.target.value)">
+                <option v-for="item in filedSummaries" :key="item.id" :value="item.id">
+                  {{ item.period }} · {{ item.status === 'PAID' ? '已缴清' : '已申报' }} · 应纳增值税 {{ money(item.vatPayable) }}
+                </option>
+              </select>
+            </label>
+            <label class="fin-field">
+              <span>税种</span>
+              <select v-model="createForm.taxType" @change="onSummaryChange(createForm.summaryId)">
+                <option v-for="item in TAX_PAYMENT_TYPES" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="fin-field">
+              <span>缴款金额</span>
+              <input v-model.number="createForm.amount" type="number" min="0" step="0.01" />
+            </label>
+            <label class="fin-field">
+              <span>缴纳方式</span>
+              <select v-model="createForm.method">
+                <option v-for="item in TAX_PAYMENT_METHODS" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="fin-field">
+              <span>缴款日期</span>
+              <input v-model="createForm.paymentDate" type="date" />
+            </label>
+            <label class="fin-field fin-field-wide">
+              <span>缴款凭证号</span>
+              <input v-model="createForm.referenceNo" type="text" placeholder="银行回单号" />
+            </label>
+          </div>
+          <p v-if="createError" class="fin-form-error">{{ createError }}</p>
+        </div>
+        <div class="fin-modal-foot">
+          <button class="fin-btn" type="button" @click="createOpen = false">取消</button>
+          <button class="fin-btn primary" type="button" :disabled="creating" @click="submitCreate">
+            {{ creating ? '登记中…' : '登记缴款单' }}
           </button>
         </div>
       </div>

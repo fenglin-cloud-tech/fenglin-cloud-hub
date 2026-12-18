@@ -19,7 +19,7 @@ function hidden(reason) {
  * - 审批分离：编制人不可审批本人编制的版本
  * - 存在阻断级预算检查结果时，提交按钮禁用并说明原因
  */
-export function budgetVersionActionState(version, { can, userName = '', checks = [] } = {}) {
+export function budgetVersionActionState(version, { can, userName = '', checks = [], allowReject = true } = {}) {
   const status = version?.status || 'DRAFT'
   const hasWrite = can ? can(BUDGET_PERMISSIONS.WRITE) : false
   const hasApprove = can ? can(BUDGET_PERMISSIONS.APPROVE) : false
@@ -53,13 +53,15 @@ export function budgetVersionActionState(version, { can, userName = '', checks =
         ? deny('审批分离：编制人不可审批本人编制的预算版本')
         : allow()
 
-  const reject = !hasApprove
-    ? hidden('缺少审批权限 fin:budget:approve')
-    : status !== 'SUBMITTED'
-      ? deny('仅待审批版本可驳回')
-      : isOwner
-        ? deny('审批分离：编制人不可审批本人编制的预算版本')
-        : allow()
+  const reject = !allowReject
+    ? hidden('契约未提供预算驳回接口（仅 submit/approve/lock）')
+    : !hasApprove
+      ? hidden('缺少审批权限 fin:budget:approve')
+      : status !== 'SUBMITTED'
+        ? deny('仅待审批版本可驳回')
+        : isOwner
+          ? deny('审批分离：编制人不可驳回本人编制的预算版本')
+          : allow()
 
   const lock = !hasApprove
     ? hidden('缺少审批权限 fin:budget:approve')

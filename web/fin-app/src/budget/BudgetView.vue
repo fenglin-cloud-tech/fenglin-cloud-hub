@@ -117,6 +117,7 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         v-else-if="active === 'variance'"
         :key="`bdg-var-${reloadKey}`"
         :client="client"
+        :can-write="canWrite"
       />
       <BudgetChecks
         v-else-if="active === 'checks'"

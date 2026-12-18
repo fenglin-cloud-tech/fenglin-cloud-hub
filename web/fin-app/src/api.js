@@ -4,30 +4,35 @@ import { createApMockTransport } from './ap/mock'
 import { createBudgetMockTransport } from './budget/mock'
 import { createTaxMockTransport } from './tax/mock'
 import {
-  toBudgetChecks,
-  toBudgetDashboard,
-  toBudgetLinesRequest,
-  toBudgetModel,
-  toBudgetModels,
-  toBudgetVariance,
-  toBudgetVersion,
-  toBudgetVersions
+  budgetCurrentIds,
+  toBudgetChecksFromReport,
+  toBudgetDashboardFromBudgets,
+  toBudgetModelFromBudgets,
+  toBudgetModelsFromBudgets,
+  toBudgetVersionDetail,
+  toBudgetVersionsFromBudgets,
+  toBudgetVarianceFromReport,
+  toBudgetLinesRequest
 } from './budget/backend'
 import {
-  toTaxCit,
-  toTaxDashboard,
+  taxInvoiceSummary,
+  toTaxCitFrom,
+  toTaxDashboardFrom,
   toTaxInvoice,
   toTaxInvoices,
   toTaxInvoiceRequest,
-  toTaxLedger,
-  toTaxPaymentRequest,
-  toTaxPayments,
+  toTaxLedgerReport,
+  toTaxPayment,
+  toTaxPaymentCreateRequest,
+  toTaxPaymentsFromPage,
+  toTaxPeriods,
   toTaxRate,
   toTaxRates,
   toTaxRateRequest,
-  toTaxRateUpdate,
-  toTaxSurtax,
-  toTaxVatSummary
+  toTaxSummaries,
+  toTaxSummaryView,
+  toTaxSurtaxFrom,
+  toTaxVatSummaryFrom
 } from './tax/backend'
 import {
   toAging as toArAging,
@@ -661,90 +666,268 @@ export function createApi({
       ])
       return toApAging({ aging, invoices })
     },
-    // 全面预算：真实模式按 /api/fin/budget/** 调用，经 budget/backend.js 适配
-    budgetDashboard: async () =>
-      toBudgetDashboard(await request('/api/fin/budget/dashboard')),
-    budgetModels: async params =>
-      toBudgetModels(await request(withQuery('/api/fin/budget/models', params))),
-    budgetModel: async id =>
-      toBudgetModel(await request(`/api/fin/budget/models/${id}`)),
+    // 全面预算：真实模式按契约 /api/fin/budget/** 调用
+    // 后端资源是「预算版本」（budgetNo + versionNo），模型与看板由版本聚合而来。
+    budgetDashboard: async () => {
+      const budgets = await fetchAll('/api/fin/budget/budgets', {}, 500)
+      const currentIds = budgetCurrentIds(budgets)
+      const reports = {}
+      await Promise.all(Object.values(currentIds).map(async budgetId => {
+        reports[budgetId] = await request(`/api/fin/budget/budgets/${budgetId}/variance`)
+          .catch(() => null)
+      }))
+      Object.keys(reports).forEach(key => {
+        if (!reports[key]) {
+          delete reports[key]
+        }
+      })
+      return toBudgetDashboardFromBudgets(budgets, reports)
+    },
+    budgetModels: async params => {
+      const budgets = await fetchAll('/api/fin/budget/budgets', { keyword: params?.keyword }, 500)
+      const page = toBudgetModelsFromBudgets(budgets)
+      if (params?.status && params.status !== 'ALL') {
+        const items = page.items.filter(item => item.status === params.status)
+        return { ...page, items, total: items.length }
+      }
+      return page
+    },
+    budgetModel: async id => {
+      const budgets = await fetchAll('/api/fin/budget/budgets', { keyword: id }, 200)
+      return toBudgetModelFromBudgets(budgets, id)
+    },
+    // 以当前版本为底稿新建草稿版本（契约 POST /budget/budgets，budgetNo 复用即 versionNo+1）
+    createBudgetVersion: async id => {
+      const budgets = await fetchAll('/api/fin/budget/budgets', { keyword: id }, 200)
+      const currentId = budgetCurrentIds(budgets)[id] || budgets.items[0]?.id
+      const current = await request(`/api/fin/budget/budgets/${currentId}`)
+      const created = await request('/api/fin/budget/budgets', {
+        method: 'POST',
+        body: {
+          budgetNo: current.budgetNo,
+          name: current.name,
+          fiscalYear: current.fiscalYear,
+          periodType: current.periodType,
+          periodNo: current.periodNo,
+          currency: current.currency,
+          description: current.description,
+          items: (current.items || []).map(item => ({
+            accountCode: item.accountCode,
+            legalEntity: item.legalEntity,
+            department: item.department,
+            costCenter: item.costCenter,
+            project: item.project,
+            periodNo: item.periodNo,
+            amount: item.amount
+          }))
+        }
+      })
+      return toBudgetVersionDetail(created)
+    },
     budgetVersions: async params =>
-      toBudgetVersions(await request(withQuery('/api/fin/budget/versions', params))),
-    budgetVersion: async id =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}`)),
+      toBudgetVersionsFromBudgets(await fetchAll('/api/fin/budget/budgets', {
+        fiscalYear: params?.year,
+        status: params?.status && params.status !== 'ALL' ? params.status : undefined,
+        keyword: params?.keyword
+      }, 500)),
+    budgetVersion: async id => {
+      const budget = await request(`/api/fin/budget/budgets/${id}`)
+      const [report, group] = await Promise.all([
+        request(`/api/fin/budget/budgets/${id}/variance`).catch(() => null),
+        fetchAll('/api/fin/budget/budgets', { keyword: budget.budgetNo }, 200).catch(() => ({ items: [] }))
+      ])
+      return toBudgetVersionDetail(budget, report || {}, group.items)
+    },
     saveBudgetLines: async (id, body) =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/lines`, {
+      toBudgetVersionDetail(await request(`/api/fin/budget/budgets/${id}`, {
         method: 'PUT',
         body: toBudgetLinesRequest(body)
       })),
     submitBudgetVersion: async id =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/submit`, {
+      toBudgetVersionDetail(await request(`/api/fin/budget/budgets/${id}/submit`, {
         method: 'POST',
         body: {}
       })),
     approveBudgetVersion: async id =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/approve`, {
+      toBudgetVersionDetail(await request(`/api/fin/budget/budgets/${id}/approve`, {
         method: 'POST',
         body: {}
       })),
-    rejectBudgetVersion: async (id, body) =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/reject`, {
-        method: 'POST',
-        body: { comment: body?.comment || '' }
-      })),
-    lockBudgetVersion: async id =>
-      toBudgetVersion(await request(`/api/fin/budget/versions/${id}/lock`, {
-        method: 'POST',
-        body: {}
-      })),
-    budgetVariance: async id =>
-      toBudgetVariance(await request(`/api/fin/budget/versions/${id}/variance`)),
-    budgetChecks: async id =>
-      toBudgetChecks(await request(`/api/fin/budget/versions/${id}/checks`)),
-    // 税务与发票：真实模式按 /api/fin/tax/** 调用，经 tax/backend.js 适配
-    taxDashboard: async () =>
-      toTaxDashboard(await request('/api/fin/tax/dashboard')),
-    taxPeriods: async () => {
-      const payload = await request('/api/fin/tax/periods')
-      const rows = Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload) ? payload : [])
-      return {
-        items: rows.map(item => ({
-          id: String(item.id || item.period || item),
-          name: item.name || item.period || String(item)
-        }))
-      }
+    // 契约只定义 DRAFT→SUBMITTED→APPROVED→LOCKED，没有驳回端点
+    rejectBudgetVersion: async () => {
+      throw new Error('fin.yaml 未定义预算驳回接口（仅 submit/approve/lock），真实模式不可驳回')
     },
-    taxRates: async params =>
-      toTaxRates(await request(withQuery('/api/fin/tax/rates', params))),
+    lockBudgetVersion: async id =>
+      toBudgetVersionDetail(await request(`/api/fin/budget/budgets/${id}/lock`, {
+        method: 'POST',
+        body: {}
+      })),
+    recordBudgetExecution: async (id, body) =>
+      request(`/api/fin/budget/budgets/${id}/executions`, { method: 'POST', body }),
+    budgetVariance: async id =>
+      toBudgetVarianceFromReport(await request(`/api/fin/budget/budgets/${id}/variance`)),
+    budgetChecks: async id => {
+      const [budget, report] = await Promise.all([
+        request(`/api/fin/budget/budgets/${id}`),
+        request(`/api/fin/budget/budgets/${id}/variance`)
+      ])
+      return toBudgetChecksFromReport(budget, report)
+    },
+    // 税务与发票：真实模式按契约 /api/fin/tax/** 调用
+    taxDashboard: async () => {
+      const [invoices, summaries, payments, ledger] = await Promise.all([
+        fetchAll('/api/fin/tax/invoices', {}, 500),
+        request('/api/fin/tax/summaries'),
+        fetchAll('/api/fin/tax/payments', {}, 500),
+        request('/api/fin/tax/ledger').catch(() => null)
+      ])
+      const summaryViews = toTaxSummaries(summaries).items
+      const paymentViews = toTaxPaymentsFromPage(payments).items
+      return toTaxDashboardFrom({
+        invoices: toTaxInvoices(invoices).items,
+        summaries: summaryViews,
+        payments: paymentViews,
+        ledger,
+        vouchers: voucherIndex(summaryViews, paymentViews)
+      })
+    },
+    taxPeriods: async () => {
+      const [invoices, summaries] = await Promise.all([
+        fetchAll('/api/fin/tax/invoices', {}, 500),
+        request('/api/fin/tax/summaries').catch(() => ({ items: [] }))
+      ])
+      return toTaxPeriods(
+        toTaxInvoices(invoices).items,
+        toTaxSummaries(summaries).items
+      )
+    },
+    taxRates: async () => toTaxRates(await request('/api/fin/tax/rates')),
+    taxSummaries: async () => toTaxSummaries(await request('/api/fin/tax/summaries')),
     createTaxRate: async body =>
       toTaxRate(await request('/api/fin/tax/rates', { method: 'POST', body: toTaxRateRequest(body) })),
-    updateTaxRate: async (id, body) =>
-      toTaxRate(await request(`/api/fin/tax/rates/${id}`, { method: 'PUT', body: toTaxRateUpdate(body) })),
-    taxInvoices: async params =>
-      toTaxInvoices(await request(withQuery('/api/fin/tax/invoices', params))),
-    verifyTaxInvoice: async body =>
-      toTaxInvoice(await request('/api/fin/tax/invoices/verify', {
+    // 契约没有 PUT /tax/rates/{id}
+    updateTaxRate: async () => {
+      throw new Error('fin.yaml 未定义税率修改接口（仅 GET/POST /tax/rates），真实模式请新增税码')
+    },
+    taxInvoices: async params => {
+      const invoices = await fetchAll('/api/fin/tax/invoices', {
+        direction: params?.direction && params.direction !== 'ALL' ? params.direction : undefined,
+        period: params?.period
+      }, 500)
+      let items = toTaxInvoices(invoices).items
+      if (params?.status && params.status !== 'ALL') {
+        items = items.filter(item => item.status === params.status)
+      }
+      if (params?.keyword) {
+        const keyword = String(params.keyword).trim().toLowerCase()
+        items = items.filter(item =>
+          String(item.no).toLowerCase().includes(keyword)
+          || String(item.code).toLowerCase().includes(keyword)
+          || String(item.counterparty).toLowerCase().includes(keyword))
+      }
+      return { items, total: items.length, summary: taxInvoiceSummary(items) }
+    },
+    // 契约：POST /tax/invoices 登记发票（直接 REGISTERED）+ POST /invoices/{id}/verify 查验
+    verifyTaxInvoice: async body => {
+      const created = await request('/api/fin/tax/invoices', {
         method: 'POST',
         body: toTaxInvoiceRequest(body)
-      })),
-    recheckTaxInvoice: async id =>
-      toTaxInvoice(await request(`/api/fin/tax/invoices/${id}/verify`, { method: 'POST', body: {} })),
-    registerTaxInvoice: async id =>
-      toTaxInvoice(await request(`/api/fin/tax/invoices/${id}/register`, { method: 'POST', body: {} })),
-    taxVatSummary: async params =>
-      toTaxVatSummary(await request(withQuery('/api/fin/tax/vat-summary', params))),
-    taxSurtax: async params =>
-      toTaxSurtax(await request(withQuery('/api/fin/tax/surtax', params))),
-    taxCit: async params =>
-      toTaxCit(await request(withQuery('/api/fin/tax/cit', params))),
-    taxPayments: async params =>
-      toTaxPayments(await request(withQuery('/api/fin/tax/payments', params))),
-    payTax: async (id, body) =>
-      toTaxPayments({ items: [await request(`/api/fin/tax/payments/${id}/pay`, {
+      })
+      const verification = await request(`/api/fin/tax/invoices/${created.id}/verify`, {
         method: 'POST',
-        body: toTaxPaymentRequest(body)
-      })] }).items[0],
-    taxLedger: async params =>
-      toTaxLedger(await request(withQuery('/api/fin/tax/ledger', params)))
+        body: { result: 'PASS' }
+      })
+      return toTaxInvoice({
+        ...created,
+        verificationStatus: verification.result === 'PASS' ? 'VERIFIED' : 'FAILED'
+      })
+    },
+    recheckTaxInvoice: async id => {
+      await request(`/api/fin/tax/invoices/${id}/verify`, { method: 'POST', body: {} })
+      return toTaxInvoice(await request(`/api/fin/tax/invoices/${id}`))
+    },
+    // 契约在登记发票时即写入 REGISTERED，没有独立「入账」动作
+    registerTaxInvoice: async () => {
+      throw new Error('fin.yaml 未定义发票入账接口：登记发票时已为 REGISTERED')
+    },
+    taxVatSummary: async params => {
+      const [invoices, summaries] = await Promise.all([
+        fetchAll('/api/fin/tax/invoices', { period: params?.period }, 500),
+        request('/api/fin/tax/summaries')
+      ])
+      const rows = toTaxInvoices(invoices).items
+      const summary = toTaxSummaries(summaries).items
+        .find(item => !params?.period || item.period === params.period) || null
+      return toTaxVatSummaryFrom(rows, summary)
+    },
+    taxSurtax: async params => {
+      const summaries = toTaxSummaries(await request('/api/fin/tax/summaries')).items
+      const summary = summaries.find(item => !params?.period || item.period === params.period)
+      return toTaxSurtaxFrom(summary || null)
+    },
+    taxCit: async params => {
+      const summaries = toTaxSummaries(await request('/api/fin/tax/summaries')).items
+      const summary = summaries.find(item => !params?.period || item.period === params.period)
+      return toTaxCitFrom(summary || null)
+    },
+    taxPayments: async params =>
+      toTaxPaymentsFromPage(await request(withQuery('/api/fin/tax/payments', {
+        period: params?.period,
+        status: PAYMENT_STATUS_QUERY[params?.status] || undefined,
+        page: params?.page,
+        size: params?.size
+      }))),
+    // 契约：POST /payments 建缴款单（DRAFT）→ POST /payments/{id}/confirm 确认缴款
+    createTaxPayment: async body =>
+      toTaxPayment(await request('/api/fin/tax/payments', {
+        method: 'POST',
+        body: toTaxPaymentCreateRequest(body)
+      })),
+    payTax: async (id, body) => {
+      await request(`/api/fin/tax/payments/${id}/confirm`, {
+        method: 'POST',
+        body: { comment: body?.remark || null }
+      })
+      return toTaxPayment(await request(`/api/fin/tax/payments/${id}`))
+    },
+    generateTaxSummary: async body =>
+      toTaxSummaryView(await request('/api/fin/tax/summaries', { method: 'POST', body })),
+    fileTaxSummary: async (id, body) =>
+      toTaxSummaryView(await request(`/api/fin/tax/summaries/${id}/file`, {
+        method: 'POST',
+        body: body || {}
+      })),
+    taxLedger: async params => {
+      const [ledger, summaries, payments] = await Promise.all([
+        request(withQuery('/api/fin/tax/ledger', {
+          period: params?.period,
+          taxType: params?.taxType && params.taxType !== 'ALL' ? params.taxType : undefined
+        })),
+        request('/api/fin/tax/summaries').catch(() => ({ items: [] })),
+        fetchAll('/api/fin/tax/payments', {}, 500).catch(() => ({ items: [] }))
+      ])
+      const summaryViews = toTaxSummaries(summaries).items
+      const paymentViews = toTaxPaymentsFromPage(payments).items
+      return toTaxLedgerReport(ledger, voucherIndex(summaryViews, paymentViews))
+    }
   }
+}
+
+/** 查询参数：界面状态 → 契约缴款单状态（DRAFT/CONFIRMED） */
+const PAYMENT_STATUS_QUERY = { PENDING: 'DRAFT', PAID: 'CONFIRMED' }
+
+/** 台账 sourceType:sourceRef → 凭证号（申报与缴款自动生成凭证） */
+function voucherIndex(summaries = [], payments = []) {
+  const index = {}
+  ;(summaries || []).forEach(item => {
+    if (item.id) {
+      index[`TAX_SUMMARY:${item.id}`] = { voucherId: item.voucherId, voucherNo: item.voucherNo }
+    }
+  })
+  ;(payments || []).forEach(item => {
+    if (item.id) {
+      index[`TAX_PAYMENT:${item.id}`] = { voucherId: item.voucherId, voucherNo: item.voucherNo }
+    }
+  })
+  return index
 }

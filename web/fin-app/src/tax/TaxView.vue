@@ -113,7 +113,13 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         :can-file="canFile"
         @changed="onChanged"
       />
-      <TaxVatSummary v-else-if="active === 'vat'" :key="`tax-vat-${reloadKey}`" :client="client" />
+      <TaxVatSummary
+        v-else-if="active === 'vat'"
+        :key="`tax-vat-${reloadKey}`"
+        :client="client"
+        :can-write="canWrite"
+        :can-file="canFile"
+      />
       <TaxSurtax v-else-if="active === 'surtax'" :key="`tax-sur-${reloadKey}`" :client="client" />
       <TaxCit v-else-if="active === 'cit'" :key="`tax-cit-${reloadKey}`" :client="client" />
       <TaxPaymentList

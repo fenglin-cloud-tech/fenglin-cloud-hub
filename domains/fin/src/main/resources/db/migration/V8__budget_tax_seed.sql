@@ -227,6 +227,7 @@ INSERT INTO fin_tax_payment (id, tenant_id, payment_no, summary_id, period_no, t
                              remark, created_by, created_by_name, paid_by, paid_by_name, paid_at,
                              created_at, updated_at)
 VALUES ('tax_pay_demo_0001', 'tnt_demo', 'TAX-202612-0001', 'tax_sum_demo_202612', '2026-12',
-        'VAT', 30960.0000, DATE '2027-01-10', 'BANK', 'TRF-TAX-20270110-001', 'DRAFT', NULL, NULL,
+-- 演示缴款单日期落在演示账套启用的 2026-12 期间内；确认缴款时按该日期生成凭证期间
+        'VAT', 30960.0000, DATE '2026-12-31', 'BANK', 'TRF-TAX-20261231-001', 'DRAFT', NULL, NULL,
         '2026-12 增值税缴款草稿', 'u_caiwu', '陈会计', NULL, NULL, NULL,
         TIMESTAMP '2026-12-31 18:10:00', TIMESTAMP '2026-12-31 18:10:00');

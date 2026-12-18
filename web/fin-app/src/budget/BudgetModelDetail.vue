@@ -35,6 +35,22 @@ let toastTimer = null
 
 const model = computed(() => data.value?.model || null)
 const versions = computed(() => data.value?.versions || [])
+const realMode = computed(() => props.client?.mock === false)
+const creating = ref(false)
+
+async function createVersion() {
+  creating.value = true
+  try {
+    await props.client.createBudgetVersion(props.modelId)
+    showToast('已复制当前版本新建草稿版本，请到「版本编制」调整预算项')
+    await load()
+    emit('changed', '')
+  } catch (e) {
+    showToast(e.message || '新建版本失败')
+  } finally {
+    creating.value = false
+  }
+}
 
 function can(permission) {
   if (permission === BUDGET_PERMISSIONS.WRITE) {
@@ -47,7 +63,11 @@ function can(permission) {
 }
 
 function actionState(version) {
-  return budgetVersionActionState(version, { can, userName: props.userName })
+  return budgetVersionActionState(version, {
+    can,
+    userName: props.userName,
+    allowReject: props.client?.mock !== false
+  })
 }
 
 function showToast(text) {
@@ -133,6 +153,15 @@ onMounted(load)
     <div class="fin-detail-bar">
       <button class="fin-btn small" type="button" @click="emit('back')">返回模型列表</button>
       <span class="fin-muted">{{ model?.code || modelId }}</span>
+      <button
+        v-if="realMode && canWrite"
+        class="fin-btn small primary"
+        type="button"
+        :disabled="creating || !model"
+        @click="createVersion"
+      >
+        {{ creating ? '创建中…' : '新建草稿版本' }}
+      </button>
     </div>
 
     <StatusState v-if="loading" state="loading" title="正在加载预算模型详情…" />
