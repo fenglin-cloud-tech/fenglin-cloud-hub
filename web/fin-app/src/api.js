@@ -7,13 +7,18 @@ import {
   toCustomer as toArCustomer,
   toCustomerPage as toArCustomerPage,
   toCustomerRequest as toArCustomerRequest,
+  toCustomerUpdate as toArCustomerUpdate,
   toDashboard as toArDashboard,
+  toDunningRequest as toArDunningRequest,
   toInvoice as toArInvoice,
   toInvoiceDetail as toArInvoiceDetail,
   toInvoicePage as toArInvoicePage,
+  toInvoiceQuery as toArInvoiceQuery,
   toInvoiceRequest as toArInvoiceRequest,
+  toPartnerQuery as toArPartnerQuery,
   toReceipt as toArReceipt,
   toReceiptPage as toArReceiptPage,
+  toReceiptQuery as toArReceiptQuery,
   toReceiptRequest as toArReceiptRequest,
   toWriteOffRequest as toArWriteOffRequest
 } from './ar/backend'
@@ -23,9 +28,12 @@ import {
   toInvoice as toApInvoice,
   toInvoiceDetail as toApInvoiceDetail,
   toInvoicePage as toApInvoicePage,
+  toInvoiceQuery as toApInvoiceQuery,
   toInvoiceRequest as toApInvoiceRequest,
+  toPartnerQuery as toApPartnerQuery,
   toPayment as toApPayment,
   toPaymentPage as toApPaymentPage,
+  toPaymentQuery as toApPaymentQuery,
   toPaymentRequest as toApPaymentRequest,
   toPrepayment as toApPrepayment,
   toPrepaymentPage as toApPrepaymentPage,
@@ -33,6 +41,7 @@ import {
   toSupplier as toApSupplier,
   toSupplierPage as toApSupplierPage,
   toSupplierRequest as toApSupplierRequest,
+  toSupplierUpdate as toApSupplierUpdate,
   toWriteOffRequest as toApWriteOffRequest
 } from './ap/backend'
 import {
@@ -285,6 +294,32 @@ export function createApi({
       return (categoryOk && directionOk && auxiliaryOk) || parentOk
     })
 
+  // 契约分页上限为 100，看板/主数据等聚合视图按页取全量（最多 maxRows 条）
+  const pageItems = payload => {
+    if (Array.isArray(payload)) {
+      return payload
+    }
+    return Array.isArray(payload?.items) ? payload.items : []
+  }
+
+  async function fetchAll(path, params = {}, maxRows = 500) {
+    const size = 100
+    const rows = []
+    let page = 1
+    let total = 0
+    while (rows.length < maxRows) {
+      const payload = await request(withQuery(path, { ...params, page, size }))
+      const items = pageItems(payload)
+      rows.push(...items)
+      total = Number(payload?.total) || rows.length
+      if (items.length < size || rows.length >= total) {
+        break
+      }
+      page += 1
+    }
+    return { items: rows.slice(0, maxRows), total }
+  }
+
   return {
     mock: false,
     accountsTree: async params => {
@@ -344,89 +379,212 @@ export function createApi({
       ])
       return toMetaOptions(meta, periods, toAccountList(accounts).items)
     },
-    // 应收与收入：真实模式按 /api/fin/ar/** 调用，经 ar/backend.js 适配
-    arDashboard: async () => toArDashboard(await request('/api/fin/ar/dashboard')),
-    arCustomers: async params => toArCustomerPage(await request(withQuery('/api/fin/ar/customers', params))),
+    // 应收与收入：真实模式按 /api/fin/ar/** 与 /api/fin/partners 调用，经 ar/backend.js 适配
+    arDashboard: async () => {
+      const [invoices, receipts, aging, dunning, partners] = await Promise.all([
+        fetchAll('/api/fin/ar/invoices'),
+        fetchAll('/api/fin/ar/receipts'),
+        request('/api/fin/ar/aging'),
+        request('/api/fin/ar/dunning'),
+        fetchAll('/api/fin/partners', { type: 'CUSTOMER' })
+      ])
+      return toArDashboard({ invoices, receipts, aging, dunning, partners })
+    },
+    arCustomers: async params => {
+      const [partners, invoices] = await Promise.all([
+        fetchAll('/api/fin/partners', toArPartnerQuery(params)),
+        fetchAll('/api/fin/ar/invoices')
+      ])
+      const page = toArCustomerPage({ partners, invoices })
+      if (params?.level && params.level !== 'ALL') {
+        const items = page.items.filter(item => item.level === params.level)
+        return { ...page, items, total: items.length }
+      }
+      return page
+    },
     createArCustomer: async body =>
-      toArCustomer(await request('/api/fin/ar/customers', {
+      toArCustomer(await request('/api/fin/partners', {
         method: 'POST',
         body: toArCustomerRequest(body)
       })),
     updateArCustomer: async (id, body) =>
-      toArCustomer(await request(`/api/fin/ar/customers/${id}`, {
+      toArCustomer(await request(`/api/fin/partners/${id}`, {
         method: 'PUT',
-        body: toArCustomerRequest(body)
+        body: toArCustomerUpdate(body)
       })),
-    arInvoices: async params => toArInvoicePage(await request(withQuery('/api/fin/ar/invoices', params))),
-    arInvoice: async id => toArInvoiceDetail(await request(`/api/fin/ar/invoices/${id}`)),
+    arInvoices: async params => {
+      if (params?.status === 'OVERDUE') {
+        // 契约以到期日推导逾期，没有 OVERDUE 状态；这里按全量未结发票在前端过滤
+        const all = await fetchAll('/api/fin/ar/invoices', { ...toArInvoiceQuery(params), status: undefined })
+        const page = toArInvoicePage(all)
+        const items = page.items.filter(item => item.overdue)
+        return { ...page, items, total: items.length }
+      }
+      return toArInvoicePage(await request(withQuery('/api/fin/ar/invoices', toArInvoiceQuery(params))))
+    },
+    arInvoice: async id => {
+      const invoice = await request(`/api/fin/ar/invoices/${id}`)
+      const [partner, receiptPage, invoices] = await Promise.all([
+        request(`/api/fin/partners/${invoice.customerId}`).catch(() => null),
+        fetchAll('/api/fin/ar/receipts', { customerId: invoice.customerId }),
+        fetchAll('/api/fin/ar/invoices', { customerId: invoice.customerId })
+      ])
+      // 收款单列表不含核销明细，按详情接口补齐（最多 30 张，覆盖单客户往来）
+      const receipts = {
+        items: await Promise.all(receiptPage.items.slice(0, 30).map(row =>
+          request(`/api/fin/ar/receipts/${row.id}`).catch(() => row)))
+      }
+      return toArInvoiceDetail({ invoice, partner, receipts, invoices })
+    },
     createArInvoice: async body =>
       toArInvoice(await request('/api/fin/ar/invoices', {
         method: 'POST',
         body: toArInvoiceRequest(body)
       })),
     issueArInvoice: async id =>
-      toArInvoiceDetail(await request(`/api/fin/ar/invoices/${id}/issue`, { method: 'POST', body: {} })),
-    arReceipts: async params => toArReceiptPage(await request(withQuery('/api/fin/ar/receipts', params))),
-    createArReceipt: async body =>
-      toArReceipt(await request('/api/fin/ar/receipts', {
+      toArInvoice(await request(`/api/fin/ar/invoices/${id}/issue`, { method: 'POST', body: {} })),
+    arReceipts: async params =>
+      toArReceiptPage(await request(withQuery('/api/fin/ar/receipts', toArReceiptQuery(params)))),
+    // 契约把“登记收款”拆为 建单 → 登记(CONFIRMED) → 核销(allocations) 三步，这里按序编排
+    createArReceipt: async body => {
+      const payload = toArReceiptRequest(body)
+      const { allocations, ...receiptPayload } = payload
+      const created = await request('/api/fin/ar/receipts', { method: 'POST', body: receiptPayload })
+      const confirmed = await request(`/api/fin/ar/receipts/${created.id}/confirm`, {
         method: 'POST',
-        body: toArReceiptRequest(body)
-      })),
+        body: {}
+      })
+      if (!(allocations || []).length) {
+        return toArReceipt(confirmed)
+      }
+      return toArReceipt(await request(`/api/fin/ar/receipts/${created.id}/allocations`, {
+        method: 'POST',
+        body: toArWriteOffRequest(body)
+      }))
+    },
     writeOffArReceipt: async (id, body) =>
-      toArReceipt(await request(`/api/fin/ar/receipts/${id}/write-off`, {
+      toArReceipt(await request(`/api/fin/ar/receipts/${id}/allocations`, {
         method: 'POST',
         body: toArWriteOffRequest(body)
       })),
-    arAging: async () => toArAging(await request('/api/fin/ar/aging')),
-    arCollections: async params =>
-      toArCollectionList(await request(withQuery('/api/fin/ar/collections', params))),
+    arAging: async () => {
+      const [aging, invoices] = await Promise.all([
+        request('/api/fin/ar/aging'),
+        fetchAll('/api/fin/ar/invoices')
+      ])
+      return toArAging({ aging, invoices })
+    },
+    arCollections: async () => toArCollectionList(await request('/api/fin/ar/dunning')),
+    // 催收记录登记在发票维度：/api/fin/ar/invoices/{invoiceId}/dunning
     remindArCollection: async (id, body) =>
-      request(`/api/fin/ar/collections/${id}/remind`, { method: 'POST', body }),
-    // 应付与结算：真实模式按 /api/fin/ap/** 调用，经 ap/backend.js 适配
-    apDashboard: async () => toApDashboard(await request('/api/fin/ap/dashboard')),
-    apSuppliers: async params => toApSupplierPage(await request(withQuery('/api/fin/ap/suppliers', params))),
+      request(`/api/fin/ar/invoices/${id}/dunning`, {
+        method: 'POST',
+        body: toArDunningRequest(body)
+      }),
+    // 应付与结算：真实模式按 /api/fin/ap/** 与 /api/fin/partners 调用，经 ap/backend.js 适配
+    apDashboard: async () => {
+      const [invoices, payments, aging, partners] = await Promise.all([
+        fetchAll('/api/fin/ap/invoices'),
+        fetchAll('/api/fin/ap/payments'),
+        request('/api/fin/ap/aging'),
+        fetchAll('/api/fin/partners', { type: 'SUPPLIER' })
+      ])
+      return toApDashboard({ invoices, payments, aging, partners })
+    },
+    apSuppliers: async params => {
+      const [partners, invoices, payments] = await Promise.all([
+        fetchAll('/api/fin/partners', toApPartnerQuery(params)),
+        fetchAll('/api/fin/ap/invoices'),
+        fetchAll('/api/fin/ap/payments')
+      ])
+      return toApSupplierPage({ partners, invoices, payments })
+    },
     createApSupplier: async body =>
-      toApSupplier(await request('/api/fin/ap/suppliers', {
+      toApSupplier(await request('/api/fin/partners', {
         method: 'POST',
         body: toApSupplierRequest(body)
       })),
     updateApSupplier: async (id, body) =>
-      toApSupplier(await request(`/api/fin/ap/suppliers/${id}`, {
+      toApSupplier(await request(`/api/fin/partners/${id}`, {
         method: 'PUT',
-        body: toApSupplierRequest(body)
+        body: toApSupplierUpdate(body)
       })),
-    apInvoices: async params => toApInvoicePage(await request(withQuery('/api/fin/ap/invoices', params))),
-    apInvoice: async id => toApInvoiceDetail(await request(`/api/fin/ap/invoices/${id}`)),
+    apInvoices: async params => {
+      if (params?.status === 'OVERDUE') {
+        const all = await fetchAll('/api/fin/ap/invoices', { ...toApInvoiceQuery(params), status: undefined })
+        const page = toApInvoicePage(all)
+        const items = page.items.filter(item => item.overdue)
+        return { ...page, total: items.length, items }
+      }
+      return toApInvoicePage(await request(withQuery('/api/fin/ap/invoices', toApInvoiceQuery(params))))
+    },
+    apInvoice: async id => {
+      const invoice = await request(`/api/fin/ap/invoices/${id}`)
+      const [partner, paymentPage] = await Promise.all([
+        request(`/api/fin/partners/${invoice.supplierId}`).catch(() => null),
+        fetchAll('/api/fin/ap/payments', { supplierId: invoice.supplierId })
+      ])
+      // 付款单列表不含核销明细，按详情接口补齐（最多 30 张）
+      const payments = {
+        items: await Promise.all(paymentPage.items.slice(0, 30).map(row =>
+          request(`/api/fin/ap/payments/${row.id}`).catch(() => row)))
+      }
+      return toApInvoiceDetail({ invoice, partner, payments })
+    },
     createApInvoice: async body =>
       toApInvoice(await request('/api/fin/ap/invoices', {
         method: 'POST',
         body: toApInvoiceRequest(body)
       })),
     registerApInvoice: async id =>
-      toApInvoiceDetail(await request(`/api/fin/ap/invoices/${id}/register`, { method: 'POST', body: {} })),
-    apPayments: async params => toApPaymentPage(await request(withQuery('/api/fin/ap/payments', params))),
-    createApPayment: async body =>
-      toApPayment(await request('/api/fin/ap/payments', {
+      toApInvoice(await request(`/api/fin/ap/invoices/${id}/register`, { method: 'POST', body: {} })),
+    apPayments: async params =>
+      toApPaymentPage(await request(withQuery('/api/fin/ap/payments', toApPaymentQuery(params)))),
+    // 契约把“登记付款”拆为 建单 → 确认(CONFIRMED) → 核销(allocations) 三步，这里按序编排
+    createApPayment: async body => {
+      const payload = toApPaymentRequest(body)
+      const { allocations, ...paymentPayload } = payload
+      const created = await request('/api/fin/ap/payments', { method: 'POST', body: paymentPayload })
+      const confirmed = await request(`/api/fin/ap/payments/${created.id}/confirm`, {
         method: 'POST',
-        body: toApPaymentRequest(body)
-      })),
+        body: {}
+      })
+      if (!(allocations || []).length) {
+        return toApPayment(confirmed)
+      }
+      return toApPayment(await request(`/api/fin/ap/payments/${created.id}/allocations`, {
+        method: 'POST',
+        body: toApWriteOffRequest(body)
+      }))
+    },
     writeOffApPayment: async (id, body) =>
-      toApPayment(await request(`/api/fin/ap/payments/${id}/write-off`, {
+      toApPayment(await request(`/api/fin/ap/payments/${id}/allocations`, {
         method: 'POST',
         body: toApWriteOffRequest(body)
       })),
     apPrepayments: async params =>
-      toApPrepaymentPage(await request(withQuery('/api/fin/ap/prepayments', params))),
-    createApPrepayment: async body =>
-      toApPrepayment(await request('/api/fin/ap/prepayments', {
+      toApPrepaymentPage(await fetchAll('/api/fin/ap/payments'), params),
+    createApPrepayment: async body => {
+      const created = await request('/api/fin/ap/payments', {
         method: 'POST',
         body: toApPrepaymentRequest(body)
-      })),
+      })
+      return toApPrepayment(await request(`/api/fin/ap/payments/${created.id}/confirm`, {
+        method: 'POST',
+        body: {}
+      }))
+    },
     applyApPrepayment: async (id, body) =>
-      toApPrepayment(await request(`/api/fin/ap/prepayments/${id}/apply`, {
+      toApPrepayment(await request(`/api/fin/ap/payments/${id}/allocations`, {
         method: 'POST',
         body: toApWriteOffRequest(body)
       })),
-    apAging: async () => toApAging(await request('/api/fin/ap/aging'))
+    apAging: async () => {
+      const [aging, invoices] = await Promise.all([
+        request('/api/fin/ap/aging'),
+        fetchAll('/api/fin/ap/invoices')
+      ])
+      return toApAging({ aging, invoices })
+    }
   }
 }

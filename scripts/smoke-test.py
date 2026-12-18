@@ -131,7 +131,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 14
+          and summary.get('subscribedAppCount') == 16
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -173,10 +173,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 14 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 14
+    check('应用清单 16 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 16
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 16,
+          and len(apps.get('items', [])) == 18,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -186,6 +186,16 @@ def main():
           fin_app.get('name') == '财务会计' and fin_app.get('availability') == 'READY'
           and fin_app.get('entryPath') == '/apps/fin',
           str(fin_app))
+    ar_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-fin-ar'), {})
+    check('应收与收入应用已上线并返回 /apps/fin?tab=ar',
+          ar_app.get('name') == '应收与收入' and ar_app.get('availability') == 'READY'
+          and ar_app.get('entryPath') == '/apps/fin?tab=ar',
+          str(ar_app))
+    ap_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-fin-ap'), {})
+    check('应付与结算应用已上线并返回 /apps/fin?tab=ap',
+          ap_app.get('name') == '应付与结算' and ap_app.get('availability') == 'READY'
+          and ap_app.get('entryPath') == '/apps/fin?tab=ap',
+          str(ap_app))
     asset_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-asset'), {})
     check('固定资产应用已上线并返回 /apps/eam',
           asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'

@@ -53,7 +53,8 @@ export const AR_RECEIPT_METHODS = [
   { value: 'BANK', label: '银行转账' },
   { value: 'ACCEPTANCE', label: '银行承兑' },
   { value: 'CASH', label: '现金' },
-  { value: 'OFFSET', label: '冲抵' }
+  { value: 'OFFSET', label: '冲抵' },
+  { value: 'OTHER', label: '其他' }
 ]
 
 export const AR_RECEIPT_METHOD_MAP = AR_RECEIPT_METHODS.reduce((acc, item) => {

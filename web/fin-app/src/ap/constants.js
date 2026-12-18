@@ -53,7 +53,8 @@ export const AP_PAYMENT_METHODS = [
   { value: 'BANK', label: '银行转账' },
   { value: 'ACCEPTANCE', label: '银行承兑' },
   { value: 'CASH', label: '现金' },
-  { value: 'OFFSET', label: '冲抵' }
+  { value: 'OFFSET', label: '冲抵' },
+  { value: 'OTHER', label: '其他' }
 ]
 
 export const AP_PAYMENT_METHOD_MAP = AP_PAYMENT_METHODS.reduce((acc, item) => {

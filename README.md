@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标（P0 八单元收口，丰麟云人力五单元齐备）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算（P0 八单元收口，丰麟云人力五单元齐备，P1 财务往来补齐）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -14,6 +14,7 @@
 > P16 在 `domains/oac` + `web/oac-app` 交付「丰麟云协同·协同办公」（FL-OAC-01）：公告中心（草稿→发布→撤回、置顶、已读回执按人去重）、文档库（目录、版本历史、公开/部门/私有可见性）、会议室与预约（时段冲突检测、参会人回执、会议纪要）、日程（个人/团队）、任务看板（待处理→进行中→待验收→已完成状态机、评论、改派事件）；发布 `fl.oac.announcement.published.v1`、`fl.oac.meeting.created.v1`、`fl.oac.task.assigned.v1`，契约见 `ecosystem/contracts/openapi/oac.yaml`。
 > P0 收口：应用中心八个单元（费用报销、组织人事、考勤与排班、财务会计、固定资产、合同全生命周期、薪酬与个税、协同办公）全部可启动并走真实 `/api/**` 接口；「登录 → 选租户 → 工作台 → 应用中心 → 业务域 → 管理端审计」主链保持不变。
 > P17 在 `domains/hcm` + `web/hcm-app` 补齐「丰麟云人力·招聘与人才」（FL-HCM-03）与「丰麟云人力·绩效与目标」（FL-HCM-04）：招聘需求 → 候选人管道 → 面试与反馈 → Offer 审批/接受 → 转员工（同时开通 IAM 账号并回写花名册）；绩效周期 → 目标与 OKR → 自评/上级评/互评 → 校准 → 关闭并生成结果。应用中心新增 `fl-hcm-recruit`「招聘与人才」`/apps/hcm?tab=recruit` 与 `fl-hcm-perf`「绩效与目标」`/apps/hcm?tab=performance`，丰麟云人力自此组织人事、考勤与排班、招聘与人才、绩效与目标、薪酬与个税五个单元齐备；契约见 `ecosystem/contracts/openapi/hcm.yaml` 的 recruit/performance 部分。
+> P21 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·应收与收入」（FL-FIN-01）与「丰麟云财务·应付与结算」（FL-FIN-02）：往来单位主数据、销售发票与收入确认、收款登记与核销、应收账龄与信用额度、催收提醒；采购发票登记、付款与核销、预付款、应付账龄；自动凭证复用 P7 总账（1122/1123/2202/6001/2221/1002），发布 `fl.fin.ar.invoice.issued`、`fl.fin.ar.receipt.registered`、`fl.fin.ap.invoice.registered`、`fl.fin.ap.payment.completed` 四类事件；应用中心新增 `fl-fin-ar`「应收与收入」`/apps/fin?tab=ar`、`fl-fin-ap`「应付与结算」`/apps/fin?tab=ap`，P1 财务往来闭环（费用 → 总账 → 应收应付）打通，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 partners/ar/ap 部分。
 
 ---
 
@@ -66,7 +67,11 @@
 | 绩效服务与事件（P17） | `PerfController/PerfService`，同库 `V8/V9/V102`；关闭周期发布 `fl.hcm.performance.cycle.closed.v1`，结果按 `(tenant, cycle, employee)` 幂等 upsert |
 | 绩效权限点（P17） | `hcm:perf:read`、`hcm:perf:write`、`hcm:perf:close`（IAM `V16__talent_permissions.sql`；员工自助仅 read/write，关闭周期需 close） |
 | 招聘/绩效演示账号（P17） | IAM `V17__talent_self_account.sql` 新增 `zhengshuang / User@12345`（郑爽，`emp_demo_010`，EMPLOYEE），用于员工自助自评与「招聘转员工」后的账号验证 |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| 应收与收入（P21 / FL-FIN-01） | 独立入口 `/apps/fin?tab=ar`：应收看板（余额/逾期/30 天内到期/本月回款/信用预警/近三月趋势）、客户主数据（信用额度与占用、冻结）、销售发票（草稿→开具→部分收款→结清，可取消）、收入确认与自动凭证、收款登记与核销、五档账龄与客户维度、催收提醒分级 |
+| 应付与结算（P21 / FL-FIN-02） | 独立入口 `/apps/fin?tab=ap`：应付看板（应付/逾期/30 天内到期/本月付款/预付余额/近三月趋势）、供应商主数据、采购发票（草稿→登记入账→部分付款→付清，可取消）、付款登记与核销、预付款登记与核销、五档账龄与供应商维度 |
+| 财务往来服务与契约（P21） | `domains/fin` 新增 `FinPartyController/FinReceivableController/FinPayableController` 与 Flyway `V5__arap.sql`/`V6__arap_seed.sql`（8 张业务表带 `tenant_id`）+ PostgreSQL `V101__rls_arap.sql`；自动凭证按 `(tenant, source, source_ref)` 幂等；契约 `fin.yaml` 新增 24 个路径、40+ schema 与 4 个事件 schema |
+| 财务往来权限点（P21） | `fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`（IAM `V18__fin_arap_permissions.sql` 授予平台管理员/租户管理员/财务会计师/财务主管）；客户维护需 `fin:ar:write`、供应商需 `fin:ap:write`、`BOTH` 需两者 |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap` 与 P17 两个入口同为中心已订阅项（订阅 16 / 总数 18），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -703,6 +708,53 @@ python3 scripts/smoke-test.py
 
 > 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。
 
+## 3.9 P21 应收与收入 / 应付与结算集成说明
+
+应收应付由两个独立交付分支（后端 `cbe8442`、前端 `ee74c96`）并入 P17/P19 收口基线 `066be98`，集成分支 `arap-integration`。两个分支改动文件互不重叠，`git merge` 无冲突；合并后以 `ecosystem/contracts/openapi/fin.yaml` + `domains/fin` 现有实现为唯一契约基线，只调整前端真实模式适配层（`web/fin-app/src/api.js`、`ar/backend.js`、`ap/backend.js`）与冒烟断言，不改后端业务规则。
+
+| # | 能力 | 前端原假设 | 后端契约（fin.yaml / domains/fin） | 最小修正 |
+| --- | --- | --- | --- | --- |
+| 1 | 客户 / 供应商主数据 | `GET/POST /api/fin/ar/customers`、`/api/fin/ap/suppliers` | 统一往来单位 `GET/POST/PUT /api/fin/partners?type=CUSTOMER\|SUPPLIER` | 前端改走 partners，按 `type` 区分；客户等级/行业、简称/地址、供应商类别/开户行契约未建模，以 `remark` 前缀 `extra:` + JSON 透传，编辑往返不丢字段 |
+| 2 | 收款核销 | `POST /ar/receipts/{id}/write-off` | `POST /ar/receipts/{id}/allocations`，请求体 `{allocations:[{invoiceId,amount}]}` | 路径与入参对齐 allocations |
+| 3 | 付款核销 | `POST /ap/payments/{id}/write-off` | `POST /ap/payments/{id}/allocations` | 同上 |
+| 4 | 登记收款 / 付款 | 一次调用即完成登记 + 核销 | 建单 `POST /receipts`（`/payments`）→ 登记 `POST .../confirm` 生成凭证 → 核销 `POST .../allocations` | 适配层按序编排三次真实调用；未填核销明细时只建单 + 登记 |
+| 5 | 应收看板 | `GET /ar/dashboard` | 无聚合接口 | 由 `/ar/invoices`、`/ar/receipts`、`/ar/aging`、`/ar/dunning`、`/partners` 真实数据在前端聚合（KPI、账龄占比、TOP 客户、信用预警、近三月趋势），不引入 mock |
+| 6 | 应付看板 | `GET /ap/dashboard` | 无聚合接口 | 由 `/ap/invoices`、`/ap/payments`、`/ap/aging`、`/partners` 真实数据聚合（含预付款余额、近期到期） |
+| 7 | 催收提醒 | `GET /ar/collections`、`POST /ar/collections/{id}/remind` | `GET /ar/dunning`、`POST /ar/invoices/{invoiceId}/dunning` | 催收清单改由 dunning 映射（`LEVEL_1..4` → 常规/重点/升级）；催收记录登记到发票维度，承诺回款日期并入 note |
+| 8 | 预付款 | `GET/POST /ap/prepayments`、`POST /ap/prepayments/{id}/apply` | 付款单的一种：`/ap/payments` + `paymentType=PREPAYMENT` + `allocations` | 列表按 `paymentType` 过滤；登记后立即 `confirm` 生成 1123 预付账款凭证；核销走 `allocations` |
+| 9 | 发票状态枚举 | `DRAFT/ISSUED/PARTIAL/PAID/OVERDUE/VOID` | `DRAFT/ISSUED/PARTIALLY_RECEIVED/SETTLED/CANCELLED`（应付为 `REGISTERED/PARTIALLY_PAID/SETTLED`） | 适配层映射为展示枚举，逾期由到期日 + 未收金额推导；筛选 `OVERDUE` 时按全量未结发票本地过滤 |
+| 10 | 收款/付款单状态 | `DRAFT/PARTIAL/ALLOCATED`（DRAFT 表示待核销） | `DRAFT/CONFIRMED/PARTIALLY_ALLOCATED/ALLOCATED` | `CONFIRMED` 展示为「待核销」，`PARTIALLY_ALLOCATED` → `PARTIAL` |
+| 11 | 税率 | 百分比 13 | `taxRate` 为 0–1 小数（0.13），`amountNet` 必填且 > 0 | 入参 `taxRate/100`，出参 `taxRate*100` 展示；税额按含税金额倒算，保证 `amountNet + taxAmount = totalAmount` |
+| 12 | 发票明细行 | 表单含明细行数组 | 契约未建模发票行（仅 `amountNet/taxRate/taxAmount/description`） | 创建表单实际只提交金额与税率，无需行数组；详情按不含税金额与税率还原一行展示，账实一致 |
+| 13 | 供应商发票号 | 必填 `invoiceNo` | 采购发票 `sourceRef` 存外部票号，`invoiceNo` 为系统单号 | 入参写 `sourceRef`，详情「供应商发票号」读取 `sourceRef` |
+| 14 | 收款/付款方式 | `BANK/ACCEPTANCE/CASH/OFFSET` | `BANK/CASH/OTHER` | `ACCEPTANCE/OFFSET` 归并为 `OTHER`，前端常量补充「其他」展示 |
+| 15 | 分页上限 | 前端按 `size=200/500` 拉取 | `size` 校验 1–100（超出返回 400） | 适配层新增按页取全量（100/页，上限 500），看板与主数据不再超限 |
+| 16 | 账龄口径 | 五档 key `CURRENT/D1_30/...` | `NOT_DUE/D1_30/D31_60/D61_90/D90_PLUS` + 按往来单位行列式汇总 | `NOT_DUE` 映射 `CURRENT`，行式汇总还原为前端 `buckets` 结构，占比按合计计算 |
+
+业务口径（与契约一致）：
+
+- 销售发票 `DRAFT` 可改可取消；`issue` 同时完成开具与收入确认并生成「借 1122 应收账款 / 贷 6001 主营业务收入 / 贷 2221 应交税费」凭证；开具前按客户未收敞口校验信用额度，超额默认 422，显式 `overrideCreditLimit=true` 放行并写审计。
+- 收款 `confirm` 生成「借 1002 银行存款 / 贷 1122」凭证；核销只更新子账不重复生成凭证；发票按已收金额转为 `PARTIALLY_RECEIVED`/`SETTLED`。
+- 采购发票 `register` 生成「借费用类 + 借 2221 进项税 / 贷 2202 应付账款」；普通付款借 2202、预付款借 1123；预付款核销时补记借 2202 / 贷 1123。
+- 自动凭证按 `(tenant, source, source_ref)` 唯一，重复开票/登记/确认付款返回 409 且不重复生成凭证或事件；四类事件经事务性 Outbox 投递，消费端按 eventId 幂等。
+- 权限：`fin:ar:read/write/issue/receipt`、`fin:ap:read/write/register/payment`；缺读权限整页提示，缺操作权限入口隐藏，状态不满足时按钮禁用并说明原因。
+- 种子：`V6__arap_seed.sql` 为 `tnt_demo`/`tnt_second` 各生成客户 6 家、供应商 6 家，`tnt_demo` 销售发票 8 张、收款单 5 笔、采购发票 8 张、付款单 5 笔，账龄五档均有余额并含 2 条催收记录；应用入口由工作台 `V13__fin_arap_apps.sql` 注入。
+
+集成验证结果（本机真实运行，2026-12-18）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 17 个模块 261 个用例，0 失败 / 0 错误 / 0 跳过 |
+| 前端依赖与构建 | `npm install`、`npm run build` | 9 个前端产物全部构建通过（`fin-app.js` 653.64 kB / gzip 148.10 kB） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个文件 / 26 个用例通过 |
+| 财务微应用测试 | `npm test -w @fl/fin-app` | 15 个文件 / 80 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 全部用例通过（应用清单 16 订阅 / 18 总数，含 AR/AP 两个入口断言） |
+| PostgreSQL 冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 全部用例通过；`fl_fin` 库 AR/AP 8 张表（`fin_business_partner` + 7 张单据/核销表）RLS 策略生效，种子 12 客户 / 12 供应商 / 8 销售发票 / 8 采购发票 |
+| 应收真实联调 | 浏览器财务账号全流程 | 见 12.9 |
+| 应付真实联调 | 浏览器财务账号全流程 | 见 12.9 |
+
+> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL` 后再执行冒烟。PostgreSQL 本地实例需把 `max_connections` 提升到 600（11 个服务连接池叠加，默认 100 会报 `too many clients already`），并预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac` 十一个库。
+
 ## 4. 目录结构
 
 ```
@@ -898,8 +950,11 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 招聘与人才 | `fl-hcm-recruit` / `/apps/hcm?tab=recruit` | `RecruitController/RecruitService/RecruitOfferService` | 需求、管道、面试、Offer 审批、转员工 | **本次并入，真实接口联调通过** |
 | 绩效与目标 | `fl-hcm-perf` / `/apps/hcm?tab=performance` | `PerfController/PerfService` | 周期、目标/OKR、自评/上级评、校准、结果 | **本次并入，真实接口联调通过** |
 | 薪酬与个税 | `fl-pay` / `/apps/pay` | `domains/pay` | `web/pay-app` | 已交付（P15） |
+| 应收与收入 | `fl-fin-ar` / `/apps/fin?tab=ar` | `FinPartyController/FinReceivableController` | `web/fin-app/src/ar` | **本次并入，真实接口联调通过（P21）** |
+| 应付与结算 | `fl-fin-ap` / `/apps/fin?tab=ap` | `FinPartyController/FinPayableController` | `web/fin-app/src/ap` | **本次并入，真实接口联调通过（P21）** |
+| 财务会计（总账） | `fl-fin` / `/apps/fin` | `domains/fin` | `web/fin-app` | 已交付（P7），P21 复用其科目/期间/凭证服务 |
 
-P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，无 mock 开关；工作台应用中心订阅数由 12 → 14，应用总数由 14 → 16，`scripts/smoke-test.py` 已同步断言。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布。
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付均走真实 `/api/fin/**`，无 mock 开关；工作台应用中心订阅数由 14 → 16，应用总数由 16 → 18，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap` 两个入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT` 追溯。
 
 ### 9.2 架构缺口与待办（按优先级）
 
@@ -923,6 +978,12 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，无 mock 开关；
 | 16 | 绩效周期暂无「新建周期」界面（后端 `POST /performance/cycles` 已具备） | 只能使用种子周期，无法在 UI 完成周期创建 | P1 补齐周期创建/范围选择表单 |
 | 17 | 面试同候选人同轮次重复提交返回 500 而非 409 | 契约文档约定冲突返回 409，前端只能提示服务内部错误 | P1 将 `DuplicateKeyException` 映射为 409，并加重复轮次校验 |
 | 18 | 招聘「已淘汰」候选人在管道看板无独立列 | 拒绝后仅能在需求详情/接口查看，看板筛选体验不完整 | P1 增加终态列或候选池视图 |
+| 19 | 应收/应付看板与客户/供应商余额由前端按分页接口聚合（100/页，最多 500 条） | 大数据量下看板首次加载请求数增加，超出上限的明细不计入 KPI | P2 增加服务端聚合端点（`/ar/dashboard`、`/ap/dashboard`）与余额物化视图 |
+| 20 | 发票行项目未建模（契约仅到金额/税额层） | 同一发票多行商品/服务无法逐行维护与打印 | P2 增加 `ar_invoice_line`/`ap_invoice_line` 与行级税额 |
+| 21 | 催收跟进状态、承诺回款日期未建模 | 真实模式催收清单只区分待跟进/升级，承诺回款日期写入催收备注 | P2 增加 `fin_ar_dunning` 跟进状态与承诺日期字段 |
+| 22 | 应收应付不做外币折算 | 单据与凭证按原币入账，无汇兑损益 | P2 接入币种/汇率后补汇兑损益结转 |
+| 23 | 发票作废/红冲、账龄导出、发票打印未实现 | 错误开票需线下处理；账龄无法导出报表 | P2 增加红冲凭证与导出接口 |
+| 24 | 往来单位“等级/行业/类别/开户行”以 `remark` JSON 透传 | 无法按等级/行业做服务端筛选与统计 | CRM/SCM 主数据接管后按编码迁移为正式字段 |
 
 ---
 
@@ -1096,3 +1157,27 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，无 mock 开关；
 
 > 上述 80-84 为本次集成分支的真实接口联调截图（无「演示数据」标记）；73-79 为前端交付自带界面截图。
 
+
+### 12.9 P21 应收与收入 / 应付与结算（真实接口 `/api/fin/**`，无 mock）
+
+界面预览（P20 前端交付自带截图，真实模式共用同一套组件）：
+
+| 应收看板 | 销售发票列表 |
+| --- | --- |
+| ![应收看板](docs/screenshots/85-fin-ar-dashboard.png) | ![销售发票](docs/screenshots/86-fin-ar-invoices.png) |
+
+| 收款与核销 | 应付看板 |
+| --- | --- |
+| ![收款核销](docs/screenshots/88-fin-ar-receipts.png) | ![应付看板](docs/screenshots/89-fin-ap-dashboard.png) |
+
+真实模式联调（`caiwu / User@12345`，tnt_demo，工作台嵌入且已登录 → 默认走真实接口）：
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 应收 | 财务登录 → 工作台 → 应用中心「应收与收入」→ 新建销售发票（含税 11,300 / 13%）→ 确认开票 | 发票 `AR-202612-000X` 由草稿转 `ISSUED`，收入确认并生成凭证 `记-202612-000X`（借 1122 / 贷 6001、2221） |
+| 应收 | 登记收款 5,000 并核销到该发票 | 生成收款凭证（借 1002 / 贷 1122），发票已收 5,000、未收 6,300，状态 `PARTIALLY_RECEIVED`，收款单 `ALLOCATED` |
+| 应收 | 账龄与信用额度 | `/ar/aging` 五档返回且该客户敞口计入「未到期」；客户额度占用与看板信用预警随未收金额变化 |
+| 应收 | 财务端凭证 | 财务会计「凭证」列表可见来源 `AR_INVOICE`、`AR_RECEIPT` 的两张凭证，借贷平衡 |
+| 应付 | 应用中心「应付与结算」→ 新建采购发票（含税 22,600 / 13%）→ 登记入账 | 发票 `AP-202612-000X` 转 `REGISTERED` 并生成凭证（借费用类 + 借 2221 / 贷 2202） |
+| 应付 | 登记付款 10,000 并核销 | 生成付款凭证（借 2202 / 贷 1002），发票已付 10,000、未付 12,600，状态 `PARTIALLY_PAID` |
+| 应付 | 账龄与凭证 | `/ap/aging` 五档返回；财务端可见来源 `AP_INVOICE`、`AP_PAYMENT` 凭证 |
