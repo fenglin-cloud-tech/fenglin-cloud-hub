@@ -35,9 +35,9 @@ class WorkbenchAppTest {
     void catalogReturnsSubscribedAndAvailableApps() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(47))
+                .andExpect(jsonPath("$.data.subscribedCount").value(48))
                 .andExpect(jsonPath("$.data.availableCount").value(2))
-                .andExpect(jsonPath("$.data.items.length()").value(49))
+                .andExpect(jsonPath("$.data.items.length()").value(50))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-exp"))
                 .andExpect(jsonPath("$.data.subscribed[0].availability").value("READY"))
                 .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/expense"))
@@ -53,6 +53,10 @@ class WorkbenchAppTest {
                 .andExpect(jsonPath("$.data.subscribed[4].name").value("绩效与目标"))
                 .andExpect(jsonPath("$.data.subscribed[4].entryPath")
                         .value("/apps/hcm?tab=performance"))
+                .andExpect(jsonPath("$.data.subscribed[5].appId").value("fl-hcm-training"))
+                .andExpect(jsonPath("$.data.subscribed[5].name").value("培训与学习"))
+                .andExpect(jsonPath("$.data.subscribed[5].entryPath")
+                        .value("/apps/hcm?tab=training"))
                 .andExpect(jsonPath("$.data.recent.length()").value(1))
                 .andExpect(jsonPath("$.data.available[0].subscription").value("NOT_SUBSCRIBED"))
                 .andExpect(jsonPath("$.data.available[0].entryPath").doesNotExist());
@@ -107,7 +111,7 @@ class WorkbenchAppTest {
 
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(48))
+                .andExpect(jsonPath("$.data.subscribedCount").value(49))
                 .andExpect(jsonPath("$.data.availableCount").value(1));
     }
 
