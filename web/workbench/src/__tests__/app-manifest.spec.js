@@ -194,4 +194,36 @@ describe('工作台应用清单接管', () => {
     ])
     expect(apps.map(item => item.appId)).toEqual(['fl-fin'])
   })
+
+  it('供应链占位接管为可启动的供应商管理入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-scm',
+      name: '丰麟云供应链',
+      brand: '丰麟云供应链',
+      domain: 'SCM',
+      description: '采购、库存、物流与供应商协同',
+      subscription: 'SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+
+    expect(app.name).toBe('丰麟云供应链·供应商管理')
+    expect(app.entryPath).toBe('/apps/scm?tab=supplier')
+    expect(app.availability).toBe('READY')
+  })
+
+  it('供应链在供应商管理之后展开采购管理与库存仓储入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-scm', name: '丰麟云供应链·供应商管理', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-scm',
+      'fl-scm-purchase',
+      'fl-scm-inventory'
+    ])
+    expect(apps[1].name).toBe('丰麟云供应链·采购管理')
+    expect(apps[1].entryPath).toBe('/apps/scm?tab=purchase')
+    expect(apps[2].name).toBe('丰麟云供应链·库存与仓储')
+    expect(apps[2].entryPath).toBe('/apps/scm?tab=inventory')
+  })
 })
