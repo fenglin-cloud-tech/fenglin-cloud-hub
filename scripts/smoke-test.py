@@ -139,7 +139,7 @@ def main():
     check('工作台首页统计', status == 200
           and summary.get('tenantId') == 'tnt_demo'
           and summary.get('pendingTodoCount', 0) >= 2
-          and summary.get('subscribedAppCount') == 47
+          and summary.get('subscribedAppCount') == 48
           and summary.get('availableAppCount') == 2
           and summary.get('unreadMessageCount', 0) >= 3,
           f'status={status} data={summary}')
@@ -181,10 +181,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 47 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 47
+    check('应用清单 48 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 48
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 49,
+          and len(apps.get('items', [])) == 50,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -1236,7 +1236,8 @@ def main():
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     oac_apps = {item['appId']: item for item in payload.get('data', {}).get('items', [])}
     for app_id, entry in {'fl-oac-archive': '/apps/oac?tab=archive',
-                          'fl-oac-knowledge': '/apps/oac?tab=knowledge'}.items():
+                          'fl-oac-knowledge': '/apps/oac?tab=knowledge',
+                          'fl-oac-admin': '/apps/oac?tab=admin'}.items():
         app = oac_apps.get(app_id, {})
         status, launch = call('POST', f'{USER}/api/workbench/apps/{app_id}/launch',
                               tenant_token)

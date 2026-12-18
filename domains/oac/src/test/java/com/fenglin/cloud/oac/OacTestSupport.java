@@ -20,7 +20,8 @@ final class OacTestSupport {
 
     static final String ALL_PERMISSIONS = "oac:read,oac:announcement:write,oac:document:write,"
             + "oac:meeting:write,oac:task:write,oac:archive:read,oac:archive:write,"
-            + "oac:archive:borrow,oac:knowledge:read,oac:knowledge:write,oac:knowledge:publish";
+            + "oac:archive:borrow,oac:knowledge:read,oac:knowledge:write,oac:knowledge:publish,"
+            + "oac:admin:read,oac:admin:write,oac:admin:approve";
     static final String READ_ONLY = "oac:read";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

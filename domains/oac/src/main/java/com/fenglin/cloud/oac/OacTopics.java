@@ -23,6 +23,12 @@ final class OacTopics {
     /** 知识文章首次发布，统一搜索与消息中心据此建立索引与通知。 */
     static final String KNOWLEDGE_PUBLISHED = "fl.oac.knowledge.published.v1";
 
+    /** 行政服务申请审批通过（用车/访客/用品/费用），行政台账与费用域据此登记。 */
+    static final String ADMIN_REQUEST_APPROVED = "fl.oac.admin.request.approved.v1";
+
+    /** 办公用品出库，SCM 库存台账与费用归集据此核销引用。 */
+    static final String ADMIN_SUPPLY_ISSUED = "fl.oac.admin.supply.issued.v1";
+
     private OacTopics() {
     }
 }
