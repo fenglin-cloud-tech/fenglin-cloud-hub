@@ -1,0 +1,2631 @@
+openapi: 3.0.3
+info:
+  title: 丰麟云枢 · 丰麟云供应链（FL-SCM-01）API
+  version: 0.1.0
+  description: |
+    供应链 P1 接口：供应商管理（主数据、准入审核、冻结/黑名单、资质附件元数据、绩效评估）、
+    采购管理（请购 → 询价比价 → 采购订单 → 收货/退货、价格库与历史价、可选合同引用）、
+    库存与仓储（仓库/库位、物料、出入库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）。
+
+    统一约定：
+    - 所有接口经用户端网关（`/api/scm/**` → 8094）访问，网关注入
+      `X-FL-User` / `X-FL-Tenant` / `X-FL-Perms` 受信头；域内按 `@RequirePermission` 二次校验。
+    - 响应体统一为 `{ code, message, requestId, data }`；成功时 `code=OK`。
+    - 金额为 DECIMAL(20,2)，单价/成本为 DECIMAL(20,4)，数量为 DECIMAL(20,4)；
+      日期 `yyyy-MM-dd`，时间 ISO-8601 UTC。
+    - 权限点：`scm:supplier:read/write/approve`、`scm:purchase:read/write/approve`、
+      `scm:inventory:read/write/adjust`。
+    - 状态机：
+      供应商 `DRAFT → PENDING → APPROVED`，`APPROVED ↔ FROZEN`，`APPROVED/FROZEN → BLACKLISTED → APPROVED`；
+      请购 `DRAFT → PENDING → APPROVED → CLOSED`（`PENDING → REJECTED`）；
+      询价 `DRAFT → QUOTING → EVALUATED`；
+      订单 `DRAFT → PENDING → APPROVED → PARTIALLY_RECEIVED → RECEIVED`（未收货可 `CANCELLED`）；
+      盘点 `DRAFT → COUNTING → COMPLETED → ADJUSTED`。
+    - 事件（事务性 Outbox + 消费端 eventId 幂等）：`fl.scm.supplier.approved.v1`、
+      `fl.scm.purchase.order.approved.v1`、`fl.scm.goods.receipt.v1`、`fl.scm.stock.low.v1`。
+    - 成本口径：移动加权平均；入库重算平均成本，出库/调拨出/退货不改变平均成本。
+    - 与 GRC 合同仅保存 `contractId` 引用，不跨域写入合同数据。
+servers:
+  - url: http://localhost:8080
+    description: 本地用户端网关
+tags:
+  - name: 供应商管理
+  - name: 采购管理
+  - name: 库存与仓储
+
+paths:
+  # ---------------------------------------------------------------- 供应商管理
+  /api/scm/supplier-categories:
+    get:
+      tags: [供应商管理]
+      summary: 供应商分类列表
+      operationId: listSupplierCategories
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:read
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, DISABLED] }
+      responses:
+        '200':
+          description: 分类列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/SupplierCategory' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [供应商管理]
+      summary: 新增供应商分类
+      operationId: createSupplierCategory
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupplierCategoryRequest' }
+      responses:
+        '200':
+          description: 新增分类
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SupplierCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers:
+    get:
+      tags: [供应商管理]
+      summary: 供应商列表
+      operationId: listSuppliers
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: categoryId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/SupplierStatus' } }
+        - { name: level, in: query, schema: { $ref: '#/components/schemas/SupplierLevel' } }
+        - { name: page, in: query, schema: { type: string, example: '1' } }
+        - { name: size, in: query, schema: { type: string, example: '20' } }
+      responses:
+        '200':
+          description: 供应商分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SupplierPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [供应商管理]
+      summary: 新增供应商（草稿）
+      operationId: createSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupplierRequest' }
+      responses:
+        '200':
+          description: 新增供应商
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}:
+    get:
+      tags: [供应商管理]
+      summary: 供应商详情（含资质与评估）
+      operationId: getSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:read
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      responses:
+        '200':
+          description: 供应商详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SupplierDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [供应商管理]
+      summary: 修改供应商
+      operationId: updateSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupplierRequest' }
+      responses:
+        '200':
+          description: 修改后的供应商
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/submit:
+    post:
+      tags: [供应商管理]
+      summary: 提交准入审核
+      operationId: submitSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/approve:
+    post:
+      tags: [供应商管理]
+      summary: 准入审核通过（发布供应商准入事件）
+      operationId: approveSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已准入
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/reject:
+    post:
+      tags: [供应商管理]
+      summary: 驳回准入
+      operationId: rejectSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已驳回
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/freeze:
+    post:
+      tags: [供应商管理]
+      summary: 冻结供应商
+      operationId: freezeSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已冻结
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/unfreeze:
+    post:
+      tags: [供应商管理]
+      summary: 解冻供应商
+      operationId: unfreezeSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已解冻
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/blacklist:
+    post:
+      tags: [供应商管理]
+      summary: 列入黑名单
+      operationId: blacklistSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已拉黑
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/reinstate:
+    post:
+      tags: [供应商管理]
+      summary: 黑名单恢复准入
+      operationId: reinstateSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:approve
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已恢复
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Supplier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/suppliers/{supplierId}/qualifications:
+    get:
+      tags: [供应商管理]
+      summary: 资质附件元数据列表
+      operationId: listSupplierQualifications
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:read
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      responses:
+        '200':
+          description: 资质列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Qualification' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [供应商管理]
+      summary: 新增资质附件元数据
+      description: 仅登记文件引用（fileRef），不存储二进制内容。
+      operationId: addSupplierQualification
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QualificationRequest' }
+      responses:
+        '200':
+          description: 新增资质
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Qualification' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/suppliers/{supplierId}/evaluations:
+    get:
+      tags: [供应商管理]
+      summary: 绩效评估历史
+      operationId: listSupplierEvaluations
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:read
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      responses:
+        '200':
+          description: 评估列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Evaluation' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [供应商管理]
+      summary: 新增绩效评估
+      description: 交付 30% + 质量 30% + 价格 20% + 服务 20% 加权计算总分并评级；同期间不可重复。
+      operationId: evaluateSupplier
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:supplier:write
+      parameters:
+        - $ref: '#/components/parameters/SupplierId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvaluationRequest' }
+      responses:
+        '200':
+          description: 新增评估
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Evaluation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- 采购管理
+  /api/scm/requisitions:
+    get:
+      tags: [采购管理]
+      summary: 请购单列表
+      operationId: listRequisitions
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RequisitionStatus' } }
+        - { name: page, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 请购分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RequisitionPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [采购管理]
+      summary: 新建请购单（草稿）
+      operationId: createRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequisitionRequest' }
+      responses:
+        '200':
+          description: 新建请购单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/scm/requisitions/{requisitionId}:
+    get:
+      tags: [采购管理]
+      summary: 请购单详情
+      operationId: getRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      responses:
+        '200':
+          description: 请购单详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [采购管理]
+      summary: 修改草稿请购单
+      operationId: updateRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequisitionRequest' }
+      responses:
+        '200':
+          description: 修改后的请购单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/requisitions/{requisitionId}/submit:
+    post:
+      tags: [采购管理]
+      summary: 提交请购单
+      operationId: submitRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/requisitions/{requisitionId}/approve:
+    post:
+      tags: [采购管理]
+      summary: 审批通过请购单
+      operationId: approveRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已审批
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/requisitions/{requisitionId}/reject:
+    post:
+      tags: [采购管理]
+      summary: 驳回请购单
+      operationId: rejectRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已驳回
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/requisitions/{requisitionId}/close:
+    post:
+      tags: [采购管理]
+      summary: 关闭请购单
+      operationId: closeRequisition
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - $ref: '#/components/parameters/RequisitionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已关闭
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Requisition' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/rfqs:
+    get:
+      tags: [采购管理]
+      summary: 询价单列表
+      operationId: listRfqs
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RfqStatus' } }
+        - { name: page, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 询价分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RfqPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [采购管理]
+      summary: 基于已审批请购单发起询价
+      operationId: createRfq
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RfqRequest' }
+      responses:
+        '200':
+          description: 新建询价单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Rfq' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/rfqs/{rfqId}:
+    get:
+      tags: [采购管理]
+      summary: 询价单详情（含报价）
+      operationId: getRfq
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: rfqId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 询价详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RfqDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/rfqs/{rfqId}/quotes:
+    post:
+      tags: [采购管理]
+      summary: 录入供应商报价
+      description: 报价同时写入价格库（来源 RFQ）。只有已准入且未冻结/拉黑的供应商可报价。
+      operationId: addRfqQuote
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      parameters:
+        - { name: rfqId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuoteRequest' }
+      responses:
+        '200':
+          description: 新增报价
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Quote' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/rfqs/{rfqId}/award:
+    post:
+      tags: [采购管理]
+      summary: 比价定标并生成草稿采购订单
+      operationId: awardRfq
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - { name: rfqId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AwardRequest' }
+      responses:
+        '200':
+          description: 生成的草稿订单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/orders:
+    get:
+      tags: [采购管理]
+      summary: 采购订单列表
+      operationId: listPurchaseOrders
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+        - { name: supplierId, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 订单分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrderPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [采购管理]
+      summary: 新建采购订单（直采，草稿）
+      description: 可选 `contractId` 关联 GRC 合同，仅保存引用，不跨域写入合同数据。
+      operationId: createPurchaseOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseOrderRequest' }
+      responses:
+        '200':
+          description: 新建订单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/orders/{orderId}:
+    get:
+      tags: [采购管理]
+      summary: 采购订单详情
+      operationId: getPurchaseOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 订单详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/orders/{orderId}/submit:
+    post:
+      tags: [采购管理]
+      summary: 提交采购订单
+      operationId: submitPurchaseOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/orders/{orderId}/approve:
+    post:
+      tags: [采购管理]
+      summary: 审批通过采购订单（发布订单事件并写入价格库）
+      operationId: approvePurchaseOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已审批
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/orders/{orderId}/cancel:
+    post:
+      tags: [采购管理]
+      summary: 取消采购订单
+      operationId: cancelPurchaseOrder
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已取消
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PurchaseOrder' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/receipts:
+    get:
+      tags: [采购管理]
+      summary: 收货/退货单列表
+      operationId: listGoodsReceipts
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: orderId, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: string, enum: [RECEIPT, RETURN] } }
+        - { name: page, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 收货分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ReceiptPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/scm/receipts/{receiptId}:
+    get:
+      tags: [采购管理]
+      summary: 收货/退货单详情
+      operationId: getGoodsReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: receiptId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 收货单详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GoodsReceipt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/orders/{orderId}/receipts:
+    post:
+      tags: [采购管理]
+      summary: 新建收货/退货单（草稿）
+      operationId: createGoodsReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:write
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReceiptRequest' }
+      responses:
+        '200':
+          description: 新建收货单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GoodsReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/receipts/{receiptId}/confirm:
+    post:
+      tags: [采购管理]
+      summary: 确认收货/退货（同事务更新库存与成本并发布收货事件）
+      operationId: confirmGoodsReceipt
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:approve
+      parameters:
+        - { name: receiptId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 已确认
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/GoodsReceipt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/prices:
+    get:
+      tags: [采购管理]
+      summary: 价格库与历史价
+      operationId: listPriceLibrary
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:purchase:read
+      parameters:
+        - { name: materialId, in: query, schema: { type: string } }
+        - { name: materialCode, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 价格历史
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PriceRecord' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------------------------------------------------------- 库存与仓储
+  /api/scm/warehouses:
+    get:
+      tags: [库存与仓储]
+      summary: 仓库列表
+      operationId: listWarehouses
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, DISABLED] } }
+      responses:
+        '200':
+          description: 仓库列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Warehouse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [库存与仓储]
+      summary: 新增仓库
+      operationId: createWarehouse
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WarehouseRequest' }
+      responses:
+        '200':
+          description: 新增仓库
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Warehouse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/warehouses/{warehouseId}:
+    put:
+      tags: [库存与仓储]
+      summary: 修改仓库
+      operationId: updateWarehouse
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/WarehouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WarehouseRequest' }
+      responses:
+        '200':
+          description: 修改后的仓库
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Warehouse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/warehouses/{warehouseId}/locations:
+    get:
+      tags: [库存与仓储]
+      summary: 库位列表
+      operationId: listLocations
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - $ref: '#/components/parameters/WarehouseId'
+      responses:
+        '200':
+          description: 库位列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Location' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [库存与仓储]
+      summary: 新增库位
+      operationId: createLocation
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/WarehouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationRequest' }
+      responses:
+        '200':
+          description: 新增库位
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Location' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/warehouses/{warehouseId}/locations/{locationId}:
+    put:
+      tags: [库存与仓储]
+      summary: 修改库位
+      operationId: updateLocation
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/WarehouseId'
+        - { name: locationId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationRequest' }
+      responses:
+        '200':
+          description: 修改后的库位
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Location' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/materials:
+    get:
+      tags: [库存与仓储]
+      summary: 物料列表（含库存汇总）
+      operationId: listMaterials
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, DISABLED] } }
+      responses:
+        '200':
+          description: 物料列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Material' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [库存与仓储]
+      summary: 新增物料
+      operationId: createMaterial
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MaterialRequest' }
+      responses:
+        '200':
+          description: 新增物料
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Material' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/materials/{materialId}:
+    put:
+      tags: [库存与仓储]
+      summary: 修改物料
+      operationId: updateMaterial
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - $ref: '#/components/parameters/MaterialId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MaterialRequest' }
+      responses:
+        '200':
+          description: 修改后的物料
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Material' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/stocks:
+    get:
+      tags: [库存与仓储]
+      summary: 库存余额列表
+      operationId: listStocks
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string } }
+        - { name: materialId, in: query, schema: { type: string } }
+        - { name: keyword, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 库存余额
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Stock' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/scm/stock-movements:
+    get:
+      tags: [库存与仓储]
+      summary: 库存流水
+      operationId: listStockMovements
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string } }
+        - { name: materialId, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: string, example: '50' } }
+      responses:
+        '200':
+          description: 库存流水
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/StockMovement' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/scm/stocks/issue:
+    post:
+      tags: [库存与仓储]
+      summary: 领用出库
+      description: 按当前移动加权平均成本计价，扣减可用库存（预留量不可占用）。
+      operationId: issueStock
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueRequest' }
+      responses:
+        '200':
+          description: 出库流水
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StockMovement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/stocks/transfer:
+    post:
+      tags: [库存与仓储]
+      summary: 库存调拨
+      description: 调出按平均成本出库，调入按同一成本入库并重算目标仓库平均成本。
+      operationId: transferStock
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferRequest' }
+      responses:
+        '200':
+          description: 调拨出入库流水
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/StockMovement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/stocks/reserve:
+    post:
+      tags: [库存与仓储]
+      summary: 预留库存
+      operationId: reserveStock
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReserveRequest' }
+      responses:
+        '200':
+          description: 预留记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Reservation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/reservations:
+    get:
+      tags: [库存与仓储]
+      summary: 预留记录列表
+      operationId: listReservations
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: materialId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, RELEASED] } }
+      responses:
+        '200':
+          description: 预留列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Reservation' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/scm/reservations/{reservationId}/release:
+    post:
+      tags: [库存与仓储]
+      summary: 释放预留
+      operationId: releaseReservation
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - { name: reservationId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScmActionRequest' }
+      responses:
+        '200':
+          description: 已释放
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Reservation' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/stocktakes:
+    get:
+      tags: [库存与仓储]
+      summary: 盘点单列表
+      operationId: listStocktakes
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/StocktakeStatus' } }
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 盘点分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StocktakePage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [库存与仓储]
+      summary: 新建盘点单（按当前库存快照生成盘点行）
+      operationId: createStocktake
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StocktakeRequest' }
+      responses:
+        '200':
+          description: 新建盘点单
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/stocktakes/{stocktakeId}:
+    get:
+      tags: [库存与仓储]
+      summary: 盘点单详情
+      operationId: getStocktake
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: stocktakeId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 盘点详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/scm/stocktakes/{stocktakeId}/start:
+    post:
+      tags: [库存与仓储]
+      summary: 开始盘点
+      operationId: startStocktake
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - { name: stocktakeId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 已开始
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/stocktakes/{stocktakeId}/lines/{lineId}/count:
+    post:
+      tags: [库存与仓储]
+      summary: 录入实盘数量
+      operationId: countStocktakeLine
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - { name: stocktakeId, in: path, required: true, schema: { type: string } }
+        - { name: lineId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CountRequest' }
+      responses:
+        '200':
+          description: 盘点单（含最新差异）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/stocktakes/{stocktakeId}/complete:
+    post:
+      tags: [库存与仓储]
+      summary: 完成盘点（计算差异）
+      operationId: completeStocktake
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:write
+      parameters:
+        - { name: stocktakeId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 已完成
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scm/stocktakes/{stocktakeId}/adjust:
+    post:
+      tags: [库存与仓储]
+      summary: 盘点差异调整（生成盘盈/盘亏流水并更新库存）
+      operationId: adjustStocktake
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:adjust
+      parameters:
+        - { name: stocktakeId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 已调整
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stocktake' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /api/scm/alerts:
+    get:
+      tags: [库存与仓储]
+      summary: 安全库存预警列表
+      operationId: listStockAlerts
+      security: [{ bearerAuth: [] }]
+      x-permission: scm:inventory:read
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, RESOLVED] } }
+      responses:
+        '200':
+          description: 预警列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/StockAlert' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    SupplierId:
+      name: supplierId
+      in: path
+      required: true
+      schema: { type: string }
+    RequisitionId:
+      name: requisitionId
+      in: path
+      required: true
+      schema: { type: string }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string }
+    WarehouseId:
+      name: warehouseId
+      in: path
+      required: true
+      schema: { type: string }
+    MaterialId:
+      name: materialId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: 请求参数不合法
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: 未认证或缺少租户上下文
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: 资源不存在（含跨租户不可见）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: 状态冲突或唯一键冲突
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unprocessable:
+      description: 业务前置条件不满足
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: OK }
+        message: { type: string, example: 成功 }
+        requestId: { type: string, example: b4f17812-fc2a-4a50-a2ba-890080b1ad51 }
+        data: {}
+    Error:
+      type: object
+      properties:
+        code: { type: string, example: FL100409 }
+        message: { type: string }
+        requestId: { type: string }
+        data: { type: object }
+
+    ScmActionRequest:
+      type: object
+      properties:
+        comment: { type: string, maxLength: 500, description: 审批意见 }
+        reason: { type: string, maxLength: 500, description: 驳回/冻结/拉黑/取消原因 }
+
+    SupplierStatus:
+      type: string
+      enum: [DRAFT, PENDING, APPROVED, FROZEN, BLACKLISTED, REJECTED]
+    SupplierLevel:
+      type: string
+      enum: [STRATEGIC, KEY, GENERAL, TEMPORARY]
+    RequisitionStatus:
+      type: string
+      enum: [DRAFT, PENDING, APPROVED, REJECTED, CLOSED]
+    RfqStatus:
+      type: string
+      enum: [DRAFT, QUOTING, EVALUATED, CLOSED]
+    OrderStatus:
+      type: string
+      enum: [DRAFT, PENDING, APPROVED, PARTIALLY_RECEIVED, RECEIVED, CLOSED, CANCELLED, REJECTED]
+    StocktakeStatus:
+      type: string
+      enum: [DRAFT, COUNTING, COMPLETED, ADJUSTED]
+
+    SupplierCategory:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        sortOrder: { type: integer }
+        supplierCount: { type: integer }
+    SupplierCategoryRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 64 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        sortOrder: { type: integer }
+
+    Supplier:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        categoryId: { type: string, nullable: true }
+        categoryCode: { type: string, nullable: true }
+        categoryName: { type: string, nullable: true }
+        level: { $ref: '#/components/schemas/SupplierLevel' }
+        levelLabel: { type: string }
+        status: { $ref: '#/components/schemas/SupplierStatus' }
+        statusLabel: { type: string }
+        taxNo: { type: string, nullable: true }
+        contactName: { type: string, nullable: true }
+        contactPhone: { type: string, nullable: true }
+        contactEmail: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        bankName: { type: string, nullable: true }
+        bankAccount: { type: string, nullable: true }
+        paymentTerms: { type: string, nullable: true }
+        currency: { type: string }
+        remark: { type: string, nullable: true }
+        createdBy: { type: string, nullable: true }
+        submittedBy: { type: string, nullable: true }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        approvedBy: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        rejectReason: { type: string, nullable: true }
+        freezeReason: { type: string, nullable: true }
+        blacklistReason: { type: string, nullable: true }
+        latestScore: { type: number, nullable: true }
+        latestGrade: { type: string, nullable: true }
+        latestGradeLabel: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SupplierRequest:
+      type: object
+      required: [name]
+      properties:
+        code: { type: string, maxLength: 40, description: 留空自动生成 SUP-YYYY-#### }
+        name: { type: string, maxLength: 128 }
+        categoryId: { type: string, nullable: true }
+        level: { $ref: '#/components/schemas/SupplierLevel' }
+        taxNo: { type: string }
+        contactName: { type: string }
+        contactPhone: { type: string }
+        contactEmail: { type: string }
+        address: { type: string }
+        bankName: { type: string }
+        bankAccount: { type: string }
+        paymentTerms: { type: string }
+        remark: { type: string }
+    SupplierDetail:
+      type: object
+      properties:
+        supplier: { $ref: '#/components/schemas/Supplier' }
+        qualifications:
+          type: array
+          items: { $ref: '#/components/schemas/Qualification' }
+        evaluations:
+          type: array
+          items: { $ref: '#/components/schemas/Evaluation' }
+    SupplierPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Supplier' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    Qualification:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [BUSINESS_LICENSE, QUALITY_CERT, SOFTWARE_CERT, TAX_CERT, BANK_CERT, OTHER] }
+        name: { type: string }
+        fileRef: { type: string, description: 对象存储引用，非二进制内容 }
+        fileName: { type: string, nullable: true }
+        issuedAt: { type: string, format: date, nullable: true }
+        expiresAt: { type: string, format: date, nullable: true }
+        status: { type: string, enum: [VALID, EXPIRED, REVOKED] }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    QualificationRequest:
+      type: object
+      required: [type, name, fileRef]
+      properties:
+        type: { type: string }
+        name: { type: string }
+        fileRef: { type: string }
+        fileName: { type: string }
+        issuedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        status: { type: string, enum: [VALID, EXPIRED, REVOKED] }
+        remark: { type: string }
+
+    Evaluation:
+      type: object
+      properties:
+        id: { type: string }
+        supplierId: { type: string }
+        periodNo: { type: string, example: 2026-Q3 }
+        deliveryScore: { type: number }
+        qualityScore: { type: number }
+        priceScore: { type: number }
+        serviceScore: { type: number }
+        totalScore: { type: number }
+        grade: { type: string, enum: [A_PLUS, A, B, C, D] }
+        gradeLabel: { type: string }
+        evaluator: { type: string, nullable: true }
+        evaluatedAt: { type: string, format: date-time }
+        remark: { type: string, nullable: true }
+    EvaluationRequest:
+      type: object
+      required: [periodNo, deliveryScore, qualityScore, priceScore, serviceScore]
+      properties:
+        periodNo: { type: string, example: 2026-Q4 }
+        deliveryScore: { type: number, minimum: 0, maximum: 100 }
+        qualityScore: { type: number, minimum: 0, maximum: 100 }
+        priceScore: { type: number, minimum: 0, maximum: 100 }
+        serviceScore: { type: number, minimum: 0, maximum: 100 }
+        remark: { type: string }
+
+    RequisitionLineInput:
+      type: object
+      required: [materialCode, materialName, quantity, estimatedUnitPrice]
+      properties:
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        spec: { type: string }
+        unit: { type: string }
+        quantity: { type: number }
+        estimatedUnitPrice: { type: number }
+        remark: { type: string }
+    RequisitionRequest:
+      type: object
+      required: [title, lines]
+      properties:
+        title: { type: string }
+        departmentId: { type: string }
+        departmentName: { type: string }
+        applicant: { type: string }
+        requiredDate: { type: string, format: date }
+        currency: { type: string, default: CNY }
+        remark: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/RequisitionLineInput' }
+    RequisitionLine:
+      type: object
+      properties:
+        id: { type: string }
+        lineNo: { type: integer }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        spec: { type: string, nullable: true }
+        unit: { type: string }
+        quantity: { type: number }
+        estimatedUnitPrice: { type: number }
+        amount: { type: number }
+        remark: { type: string, nullable: true }
+    Requisition:
+      type: object
+      properties:
+        id: { type: string }
+        requisitionNo: { type: string }
+        title: { type: string }
+        departmentId: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        applicant: { type: string, nullable: true }
+        requiredDate: { type: string, format: date, nullable: true }
+        status: { $ref: '#/components/schemas/RequisitionStatus' }
+        statusLabel: { type: string }
+        currency: { type: string }
+        totalAmount: { type: number }
+        remark: { type: string, nullable: true }
+        submittedBy: { type: string, nullable: true }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        approvedBy: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        rejectReason: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/RequisitionLine' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RequisitionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Requisition' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    RfqRequest:
+      type: object
+      required: [requisitionId]
+      properties:
+        requisitionId: { type: string }
+        title: { type: string }
+        deadline: { type: string, format: date }
+        buyer: { type: string }
+        remark: { type: string }
+    Rfq:
+      type: object
+      properties:
+        id: { type: string }
+        rfqNo: { type: string }
+        requisitionId: { type: string }
+        requisitionNo: { type: string, nullable: true }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/RfqStatus' }
+        statusLabel: { type: string }
+        deadline: { type: string, format: date, nullable: true }
+        buyer: { type: string, nullable: true }
+        awardedSupplierId: { type: string, nullable: true }
+        awardedSupplierName: { type: string, nullable: true }
+        awardedQuoteId: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        quoteCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RfqDetail:
+      type: object
+      properties:
+        rfq: { $ref: '#/components/schemas/Rfq' }
+        quotes:
+          type: array
+          items: { $ref: '#/components/schemas/Quote' }
+    RfqPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Rfq' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+    QuoteLineInput:
+      type: object
+      required: [materialCode, materialName, quantity, unitPrice]
+      properties:
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+    QuoteRequest:
+      type: object
+      required: [supplierId, lines]
+      properties:
+        supplierId: { type: string }
+        quoteNo: { type: string, description: 留空自动生成 QT-YYYYMM-#### }
+        leadDays: { type: integer }
+        validUntil: { type: string, format: date }
+        remark: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/QuoteLineInput' }
+    QuoteLine:
+      type: object
+      properties:
+        id: { type: string }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+        amount: { type: number }
+    Quote:
+      type: object
+      properties:
+        id: { type: string }
+        rfqId: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        quoteNo: { type: string }
+        leadDays: { type: integer }
+        validUntil: { type: string, format: date, nullable: true }
+        totalAmount: { type: number }
+        selected: { type: boolean }
+        status: { type: string }
+        remark: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/QuoteLine' }
+        createdAt: { type: string, format: date-time }
+    AwardRequest:
+      type: object
+      required: [quoteId]
+      properties:
+        quoteId: { type: string }
+        remark: { type: string }
+
+    OrderLineInput:
+      type: object
+      required: [materialCode, materialName, quantity, unitPrice]
+      properties:
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        spec: { type: string }
+        unit: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+    PurchaseOrderRequest:
+      type: object
+      required: [supplierId, lines]
+      properties:
+        supplierId: { type: string }
+        contractId: { type: string, description: 可选 GRC 合同 ID，仅存引用 }
+        orderDate: { type: string, format: date }
+        expectedDate: { type: string, format: date }
+        currency: { type: string, default: CNY }
+        paymentTerms: { type: string }
+        remark: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/OrderLineInput' }
+    PurchaseOrderLine:
+      type: object
+      properties:
+        id: { type: string }
+        lineNo: { type: integer }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        spec: { type: string, nullable: true }
+        unit: { type: string }
+        quantity: { type: number }
+        receivedQuantity: { type: number }
+        unitPrice: { type: number }
+        amount: { type: number }
+    PurchaseOrder:
+      type: object
+      properties:
+        id: { type: string }
+        orderNo: { type: string }
+        requisitionId: { type: string, nullable: true }
+        rfqId: { type: string, nullable: true }
+        supplierId: { type: string }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        contractId: { type: string, nullable: true }
+        orderDate: { type: string, format: date }
+        expectedDate: { type: string, format: date, nullable: true }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        statusLabel: { type: string }
+        currency: { type: string }
+        amountNet: { type: number }
+        taxAmount: { type: number }
+        totalAmount: { type: number }
+        paymentTerms: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        submittedBy: { type: string, nullable: true }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        approvedBy: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        cancelReason: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/PurchaseOrderLine' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PurchaseOrderPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PurchaseOrder' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    ReceiptLineInput:
+      type: object
+      required: [orderLineId, quantity]
+      properties:
+        orderLineId: { type: string }
+        quantity: { type: number }
+        batchNo: { type: string }
+        locationId: { type: string }
+        remark: { type: string }
+    ReceiptRequest:
+      type: object
+      required: [warehouseId, lines]
+      properties:
+        type: { type: string, enum: [RECEIPT, RETURN], default: RECEIPT }
+        warehouseId: { type: string }
+        receiptDate: { type: string, format: date }
+        remark: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ReceiptLineInput' }
+    ReceiptLine:
+      type: object
+      properties:
+        id: { type: string }
+        orderLineId: { type: string }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+        amount: { type: number }
+        batchNo: { type: string }
+        locationId: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+    GoodsReceipt:
+      type: object
+      properties:
+        id: { type: string }
+        receiptNo: { type: string }
+        type: { type: string, enum: [RECEIPT, RETURN] }
+        typeLabel: { type: string }
+        status: { type: string, enum: [DRAFT, CONFIRMED] }
+        orderId: { type: string }
+        orderNo: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        warehouseId: { type: string }
+        warehouseName: { type: string, nullable: true }
+        receiptDate: { type: string, format: date }
+        totalAmount: { type: number }
+        operator: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/ReceiptLine' }
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+    ReceiptPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/GoodsReceipt' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+
+    PriceRecord:
+      type: object
+      properties:
+        id: { type: string }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        supplierId: { type: string, nullable: true }
+        supplierName: { type: string, nullable: true }
+        price: { type: number }
+        currency: { type: string }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        source: { type: string, enum: [RFQ, ORDER] }
+        sourceRef: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    Warehouse:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        address: { type: string, nullable: true }
+        manager: { type: string, nullable: true }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        locationCount: { type: integer }
+        stockValue: { type: number }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WarehouseRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        address: { type: string }
+        manager: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    Location:
+      type: object
+      properties:
+        id: { type: string }
+        warehouseId: { type: string }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        createdAt: { type: string, format: date-time }
+    LocationRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+
+    Material:
+      type: object
+      properties:
+        id: { type: string }
+        sku: { type: string }
+        name: { type: string }
+        spec: { type: string, nullable: true }
+        unit: { type: string }
+        category: { type: string, nullable: true }
+        batchManaged: { type: boolean }
+        safetyStock: { type: number }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        quantity: { type: number }
+        availableQuantity: { type: number }
+        avgCost: { type: number }
+        lowStock: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MaterialRequest:
+      type: object
+      required: [sku, name]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        spec: { type: string }
+        unit: { type: string }
+        category: { type: string }
+        batchManaged: { type: boolean }
+        safetyStock: { type: number }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+
+    Stock:
+      type: object
+      properties:
+        id: { type: string }
+        warehouseId: { type: string }
+        warehouseName: { type: string }
+        locationId: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string }
+        batchNo: { type: string }
+        quantity: { type: number }
+        reservedQuantity: { type: number }
+        availableQuantity: { type: number }
+        avgCost: { type: number }
+        stockValue: { type: number }
+        updatedAt: { type: string, format: date-time }
+
+    IssueRequest:
+      type: object
+      required: [materialId, warehouseId, quantity]
+      properties:
+        materialId: { type: string }
+        warehouseId: { type: string }
+        locationId: { type: string }
+        batchNo: { type: string }
+        quantity: { type: number }
+        sourceType: { type: string }
+        sourceRef: { type: string }
+        remark: { type: string }
+    TransferRequest:
+      type: object
+      required: [materialId, fromWarehouseId, toWarehouseId, quantity]
+      properties:
+        materialId: { type: string }
+        fromWarehouseId: { type: string }
+        fromLocationId: { type: string }
+        batchNo: { type: string }
+        toWarehouseId: { type: string }
+        toLocationId: { type: string }
+        quantity: { type: number }
+        remark: { type: string }
+    ReserveRequest:
+      type: object
+      required: [materialId, warehouseId, quantity]
+      properties:
+        materialId: { type: string }
+        warehouseId: { type: string }
+        quantity: { type: number }
+        sourceType: { type: string }
+        sourceRef: { type: string }
+        remark: { type: string }
+    Reservation:
+      type: object
+      properties:
+        id: { type: string }
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        warehouseId: { type: string }
+        quantity: { type: number }
+        status: { type: string, enum: [ACTIVE, RELEASED] }
+        sourceType: { type: string, nullable: true }
+        sourceRef: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    StockMovement:
+      type: object
+      properties:
+        id: { type: string }
+        movementType:
+          type: string
+          enum:
+            - RECEIPT
+            - RETURN
+            - ISSUE
+            - TRANSFER_IN
+            - TRANSFER_OUT
+            - STOCKTAKE_GAIN
+            - STOCKTAKE_LOSS
+            - ADJUST_GAIN
+            - ADJUST_LOSS
+        movementTypeLabel: { type: string }
+        warehouseId: { type: string }
+        warehouseName: { type: string }
+        locationId: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        materialId: { type: string, nullable: true }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string, nullable: true }
+        batchNo: { type: string, nullable: true }
+        quantity: { type: number, description: '入库为正，出库为负' }
+        unitCost: { type: number }
+        amount: { type: number }
+        balanceAfter: { type: number }
+        sourceType: { type: string, nullable: true }
+        sourceRef: { type: string, nullable: true }
+        operator: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        remark: { type: string, nullable: true }
+
+    StocktakeRequest:
+      type: object
+      required: [warehouseId]
+      properties:
+        warehouseId: { type: string }
+        name: { type: string }
+        plannedDate: { type: string, format: date }
+        remark: { type: string }
+    CountRequest:
+      type: object
+      required: [countedQuantity]
+      properties:
+        countedQuantity: { type: string, description: 实盘数量，十进制字符串或数字 }
+        remark: { type: string }
+    StocktakeLine:
+      type: object
+      properties:
+        id: { type: string }
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        unit: { type: string, nullable: true }
+        locationId: { type: string, nullable: true }
+        locationName: { type: string, nullable: true }
+        batchNo: { type: string }
+        bookQuantity: { type: number }
+        countedQuantity: { type: number }
+        differenceQuantity: { type: number }
+        unitCost: { type: number }
+        differenceAmount: { type: number }
+        adjusted: { type: boolean }
+        remark: { type: string, nullable: true }
+    Stocktake:
+      type: object
+      properties:
+        id: { type: string }
+        stocktakeNo: { type: string }
+        warehouseId: { type: string }
+        warehouseName: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/StocktakeStatus' }
+        statusLabel: { type: string }
+        plannedDate: { type: string, format: date, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        adjustedAt: { type: string, format: date-time, nullable: true }
+        operator: { type: string, nullable: true }
+        remark: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/StocktakeLine' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    StocktakePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Stocktake' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        statusCounts:
+          type: object
+          additionalProperties: { type: integer }
+
+    StockAlert:
+      type: object
+      properties:
+        id: { type: string }
+        materialId: { type: string }
+        materialCode: { type: string }
+        materialName: { type: string }
+        warehouseId: { type: string }
+        warehouseName: { type: string, nullable: true }
+        unit: { type: string, nullable: true }
+        quantity: { type: number }
+        safetyStock: { type: number }
+        status: { type: string, enum: [ACTIVE, RESOLVED] }
+        detectedAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time, nullable: true }

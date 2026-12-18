@@ -71,6 +71,10 @@
 | `fl.fin.ar.receipt.registered` | v1 | `fl-biz-fin` | 应收收款登记（含收款凭证） |
 | `fl.fin.ap.invoice.registered` | v1 | `fl-biz-fin` | 应付采购发票登记（含发票凭证） |
 | `fl.fin.ap.payment.completed` | v1 | `fl-biz-fin` | 应付付款完成（含付款/预付款凭证） |
+| `fl.scm.supplier.approved` | v1 | `fl-biz-scm` | 供应商准入审核通过 |
+| `fl.scm.purchase.order.approved` | v1 | `fl-biz-scm` | 采购订单审批通过（含订单行与可选合同引用） |
+| `fl.scm.goods.receipt` | v1 | `fl-biz-scm` | 采购收货/退货确认（库存已同事务变更） |
+| `fl.scm.stock.low` | v1 | `fl-biz-scm` | 库存低于安全库存预警（按预警周期幂等） |
 
 ## 5. 变更流程
 
