@@ -19,6 +19,7 @@ GRC_HEALTH = os.environ.get('FL_GRC_HEALTH_URL', 'http://localhost:8091')
 PAY_HEALTH = os.environ.get('FL_PAY_HEALTH_URL', 'http://localhost:8092')
 OAC_HEALTH = os.environ.get('FL_OAC_HEALTH_URL', 'http://localhost:8093')
 SCM_HEALTH = os.environ.get('FL_SCM_HEALTH_URL', 'http://localhost:8094')
+PM_HEALTH = os.environ.get('FL_PM_HEALTH_URL', 'http://localhost:8096')
 
 
 def call(method, url, token=None, body=None, headers=None):
@@ -87,6 +88,7 @@ def main():
     health_urls.append(PAY_HEALTH)
     health_urls.append(OAC_HEALTH)
     health_urls.append(SCM_HEALTH)
+    health_urls.append(PM_HEALTH)
     for base in health_urls:
         status, _ = call('GET', f'{base}/actuator/health')
         check(f'服务 {base} 健康', status == 200)
@@ -175,10 +177,10 @@ def main():
 
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)
     apps = payload.get('data', {})
-    check('应用清单 24 已订阅 + 2 未开通', status == 200
-          and apps.get('subscribedCount') == 24
+    check('应用清单 27 已订阅 + 2 未开通', status == 200
+          and apps.get('subscribedCount') == 27
           and apps.get('availableCount') == 2
-          and len(apps.get('items', [])) == 26,
+          and len(apps.get('items', [])) == 29,
           f'status={status} counts={apps.get("subscribedCount")}/{apps.get("availableCount")}')
     expense_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-exp'), {})
     check('费用应用返回工作台跳转地址', expense_app.get('entryPath') == '/apps/expense',
@@ -228,6 +230,16 @@ def main():
               crm_app.get('name') == name
               and crm_app.get('availability') == 'READY'
               and crm_app.get('entryPath') == path, str(crm_app))
+    for app_id, name, path in (
+            ('fl-prj', '丰麟云项目', '/apps/pm?tab=project'),
+            ('fl-pm-project', '立项与计划', '/apps/pm?tab=project'),
+            ('fl-pm-execution', '执行与工时', '/apps/pm?tab=execution'),
+            ('fl-pm-finance', '成本与收入', '/apps/pm?tab=finance')):
+        pm_app = next((a for a in apps.get('subscribed', []) if a['appId'] == app_id), {})
+        check(f'{name}应用已上线并返回 {path}',
+              pm_app.get('name') == name
+              and pm_app.get('availability') == 'READY'
+              and pm_app.get('entryPath') == path, str(pm_app))
     asset_app = next((a for a in apps.get('subscribed', []) if a['appId'] == 'fl-asset'), {})
     check('固定资产应用已上线并返回 /apps/eam',
           asset_app.get('name') == '固定资产' and asset_app.get('availability') == 'READY'
@@ -1401,6 +1413,172 @@ def main():
                            scm_token)
     check('供应商评估记录可追溯', status == 200 and len(payload.get('data', [])) >= 1,
           f'status={status}')
+
+    print('== 项目三单元（真实 /api/pm/**） ==')
+    pm_login = switch_tenant(login('tenantadmin', 'Tenant@12345'), 'tnt_demo')
+    pm_token = pm_login['token']
+    pm_permissions = set(pm_login.get('permissions', []))
+    check('租户管理员具备项目九个权限点',
+          {'pm:project:read', 'pm:project:write', 'pm:project:approve', 'pm:task:write',
+           'pm:timesheet:read', 'pm:timesheet:write', 'pm:timesheet:approve',
+           'pm:cost:write', 'pm:revenue:write'} <= pm_permissions,
+          str(sorted(pm_permissions)))
+
+    project_suffix = int(time.time())
+    status, payload = call('POST', f'{USER}/api/pm/projects', pm_token, {
+        'name': f'冒烟交付项目{project_suffix}',
+        'projectType': 'CUSTOMER',
+        'customerId': 'acc_demo_001',
+        'customerName': '华东智造集团有限公司',
+        'managerId': 'u_demo_pm',
+        'managerName': '王项目经理',
+        'department': '研发交付部',
+        'priority': 'HIGH',
+        'plannedStart': '2027-05-01',
+        'plannedEnd': '2027-12-31',
+        'contractAmount': 500000,
+        'budgetAmount': 350000,
+        'defaultHourlyRate': 200,
+        'revenueMethod': 'MILESTONE',
+        'description': '冒烟测试项目'
+    })
+    project_id = payload.get('data', {}).get('id')
+    check('新建项目为草稿并自动生成编号', status == 200
+          and payload['data']['status'] == 'DRAFT'
+          and payload['data']['projectNo'].startswith('PRJ-'),
+          f'status={status} body={payload}')
+
+    status, payload = call('PUT', f'{USER}/api/pm/projects/{project_id}/charter', pm_token,
+                           {'background': '现状系统割裂', 'objectives': '统一项目平台',
+                            'scope': '一期交付', 'deliverables': '平台一套',
+                            'successCriteria': '验收通过', 'assumptions': '网络就绪',
+                            'constraints': '预算 35 万', 'status': 'CONFIRMED'})
+    check('项目章程确认', status == 200 and payload['data']['status'] == 'CONFIRMED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/submit', pm_token)
+    check('项目提交立项审批', status == 200 and payload['data']['status'] == 'PENDING',
+          f'status={status}')
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/approve', pm_token,
+                           {'comment': '冒烟立项通过'})
+    check('项目立项审批通过', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status} body={payload}')
+    status, _ = call('POST', f'{USER}/api/pm/projects/{project_id}/approve', pm_token, {})
+    check('重复立项审批返回 409', status == 409, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/wbs', pm_token,
+                           {'code': '1', 'name': '实施阶段', 'weight': 1})
+    wbs_id = payload.get('data', {}).get('id')
+    check('WBS 根节点层级为 1', status == 200 and payload['data']['level'] == 1,
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/wbs', pm_token,
+                           {'code': '1.1', 'name': '现状调研', 'parentId': wbs_id, 'weight': 0.4})
+    check('WBS 子节点层级为 2', status == 200 and payload['data']['level'] == 2,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/tasks', pm_token, {
+        'wbsId': wbs_id, 'name': '冒烟实施任务', 'assigneeId': 'u_demo_dev',
+        'assigneeName': '陈开发', 'priority': 'HIGH', 'plannedStart': '2027-05-02',
+        'plannedEnd': '2027-06-30', 'estimatedHours': 20, 'description': '冒烟任务'})
+    task_id = payload.get('data', {}).get('id')
+    check('新建任务为待开始', status == 200 and payload['data']['status'] == 'TODO',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/pm/tasks/{task_id}/status', pm_token,
+                           {'status': 'IN_PROGRESS', 'progress': 40})
+    check('任务进入进行中并更新进度', status == 200
+          and payload['data']['status'] == 'IN_PROGRESS' and payload['data']['progress'] == 40,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/milestones', pm_token,
+                           {'name': '冒烟上线里程碑', 'plannedDate': '2027-06-30',
+                            'weight': 1, 'revenueAmount': 120000, 'description': '冒烟里程碑'})
+    milestone_id = payload.get('data', {}).get('id')
+    check('新建里程碑为计划中', status == 200 and payload['data']['status'] == 'PLANNED',
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/dependencies', pm_token, {
+        'predecessorType': 'TASK', 'predecessorId': task_id,
+        'successorType': 'MILESTONE', 'successorId': milestone_id,
+        'dependencyType': 'FS', 'lagDays': 0})
+    check('新增任务到里程碑依赖', status == 200
+          and payload['data']['predecessorName'] == '冒烟实施任务', f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/baselines', pm_token,
+                           {'name': '冒烟基线', 'baselineDate': '2027-05-01'})
+    baseline_id = payload.get('data', {}).get('id')
+    check('生成计划基线', status == 200
+          and float(payload['data']['totalHours']) == 20
+          and float(payload['data']['totalCost']) == 4000,
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/pm/baselines/{baseline_id}/approve', pm_token, {})
+    check('批准计划基线', status == 200 and payload['data']['status'] == 'APPROVED',
+          f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/pm/timesheets', pm_token, {
+        'projectId': project_id, 'userId': 'u_demo_dev', 'userName': '陈开发',
+        'weekStart': '2027-05-03', 'remark': '冒烟工时',
+        'entries': [{'taskId': task_id, 'workDate': '2027-05-04', 'hours': 8,
+                     'workContent': '冒烟工时填报', 'billable': True}]})
+    timesheet_id = payload.get('data', {}).get('id')
+    check('工时填报按项目费率计算人工成本', status == 200
+          and float(payload['data']['laborCost']) == 1600
+          and payload['data']['status'] == 'DRAFT', f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/pm/timesheets/{timesheet_id}/submit', pm_token)
+    check('工时提交审批', status == 200 and payload['data']['status'] == 'SUBMITTED',
+          f'status={status}')
+    status, payload = call('POST', f'{USER}/api/pm/timesheets/{timesheet_id}/approve', pm_token,
+                           {'comment': '冒烟工时通过'})
+    check('工时审批通过并归集人工成本', status == 200
+          and payload['data']['status'] == 'APPROVED'
+          and float(payload['data']['laborCost']) == 1600,
+          f'status={status} body={payload}')
+    status, _ = call('POST', f'{USER}/api/pm/timesheets/{timesheet_id}/approve', pm_token, {})
+    check('重复工时审批返回 409', status == 409, f'status={status}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/costs', pm_token, {
+        'costType': 'PURCHASE', 'amount': 3000, 'incurredOn': '2027-05-10',
+        'vendor': '冒烟供应商', 'description': '冒烟采购成本'})
+    check('录入采购成本', status == 200 and float(payload['data']['amount']) == 3000,
+          f'status={status} body={payload}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/milestones/'
+                                   f'{milestone_id}/reach', pm_token,
+                           {'actualDate': '2027-06-28'})
+    check('里程碑达成', status == 200 and payload['data']['status'] == 'REACHED',
+          f'status={status} body={payload}')
+    status, payload = call('GET', f'{USER}/api/pm/projects/{project_id}/revenues', pm_token)
+    revenues = payload.get('data', [])
+    check('里程碑达成自动确认收入', status == 200 and len(revenues) == 1
+          and float(revenues[0]['amount']) == 120000, f'status={status} revenues={revenues}')
+
+    status, payload = call('POST', f'{USER}/api/pm/projects/{project_id}/invoice-plans',
+                           pm_token, {'milestoneId': milestone_id, 'name': '冒烟上线款',
+                                      'amount': 120000, 'planDate': '2027-07-15'})
+    plan_id = payload.get('data', {}).get('id')
+    check('新增开票计划', status == 200 and payload['data']['status'] == 'PLANNED',
+          f'status={status} body={payload}')
+    status, payload = call('POST', f'{USER}/api/pm/invoice-plans/{plan_id}/issue', pm_token,
+                           {'invoiceNo': f'INV-SMOKE-{project_suffix}'})
+    check('开票计划开票', status == 200 and payload['data']['status'] == 'INVOICED',
+          f'status={status} body={payload}')
+
+    status, payload = call('GET', f'{USER}/api/pm/projects/{project_id}/profit-loss', pm_token)
+    loss = payload.get('data', {})
+    check('项目损益：收入 − 人工 − 采购 = 毛利', status == 200
+          and float(loss.get('recognizedRevenue') or 0) == 120000
+          and float(loss.get('laborCost') or 0) == 1600
+          and float(loss.get('purchaseCost') or 0) == 3000
+          and float(loss.get('totalCost') or 0) == 4600
+          and float(loss.get('grossProfit') or 0) == 115400
+          and float(loss.get('grossMargin') or 0) == 0.9617
+          and float(loss.get('invoicedAmount') or 0) == 120000,
+          f'status={status} loss={loss}')
+
+    pm_second = switch_tenant(login('tenantadmin2', 'User@12345'), 'tnt_second')
+    status, payload = call('GET', f'{USER}/api/pm/projects', pm_second['token'])
+    project_ids = {item['id'] for item in payload.get('data', {}).get('items', [])}
+    check('跨租户项目隔离', status == 200 and project_id not in project_ids,
+          f'status={status} ids={sorted(project_ids)}')
 
     print('== P0 应用中心八单元 ==')
     status, payload = call('GET', f'{USER}/api/workbench/apps', tenant_token)

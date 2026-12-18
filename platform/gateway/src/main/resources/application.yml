@@ -73,6 +73,10 @@ spring:
           uri: ${FL_CRM_URI:http://localhost:8095}
           predicates:
             - Path=/api/crm/**
+        - id: pm
+          uri: ${FL_PM_URI:http://localhost:8096}
+          predicates:
+            - Path=/api/pm/**
         - id: deny-admin
           uri: ${FL_DENY_URI:http://127.0.0.1:1}
           predicates:

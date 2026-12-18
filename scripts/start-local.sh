@@ -130,6 +130,12 @@ export FL_CRM_URI="${FL_CRM_URI:-http://localhost:$CRM_PORT}"
 export FL_CRM_EVENT_SUBSCRIBERS="${FL_CRM_EVENT_SUBSCRIBERS:-}"
 start_service fl-biz-crm "$CRM_PORT" "$ROOT/domains/crm/target/fl-biz-crm-0.1.0-SNAPSHOT.jar"
 unset FL_CRM_EVENT_SUBSCRIBERS
+PM_PORT="${FL_PM_PORT:-8096}"
+export FL_PM_URI="${FL_PM_URI:-http://localhost:$PM_PORT}"
+# 项目域事件默认仅落库与日志；接入下游（工作台/数据平台/财务）时通过 FL_PM_EVENT_SUBSCRIBERS 指定
+export FL_PM_EVENT_SUBSCRIBERS="${FL_PM_EVENT_SUBSCRIBERS:-}"
+start_service fl-biz-pm "$PM_PORT" "$ROOT/domains/pm/target/fl-biz-pm-0.1.0-SNAPSHOT.jar"
+unset FL_PM_EVENT_SUBSCRIBERS
 export FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events"
 export FL_EXPENSE_HCM_SYNC_ENABLED="${FL_EXPENSE_HCM_SYNC_ENABLED:-true}"
 start_service fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
@@ -151,6 +157,7 @@ wait_health fl-biz-pay "$PAY_PORT"
 wait_health fl-biz-oac "$OAC_PORT"
 wait_health fl-biz-scm "$SCM_PORT"
 wait_health fl-biz-crm "$CRM_PORT"
+wait_health fl-biz-pm "$PM_PORT"
 
 echo "==> 启动网关（用户端 8080 / 管理端 8090）"
 export FL_HCM_URI="${FL_HCM_URI:-http://localhost:$HCM_PORT}"
@@ -160,6 +167,7 @@ export FL_GRC_URI="${FL_GRC_URI:-http://localhost:$GRC_PORT}"
 export FL_OAC_URI="${FL_OAC_URI:-http://localhost:$OAC_PORT}"
 export FL_SCM_URI="${FL_SCM_URI:-http://localhost:$SCM_PORT}"
 export FL_CRM_URI="${FL_CRM_URI:-http://localhost:$CRM_PORT}"
+export FL_PM_URI="${FL_PM_URI:-http://localhost:$PM_PORT}"
 start_service fl-gateway 8080 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar"
 start_service fl-gateway-admin 8090 "$ROOT/platform/gateway/target/fl-gateway-0.1.0-SNAPSHOT.jar" admin
 wait_health fl-gateway 8080
@@ -194,6 +202,7 @@ cat <<EOF
   协同办公微应用     http://localhost:5181
   供应链微应用       http://localhost:5182
   客户域微应用       http://localhost:${CRM_APP_PORT}
+  项目域服务         http://localhost:${PM_PORT}
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086
