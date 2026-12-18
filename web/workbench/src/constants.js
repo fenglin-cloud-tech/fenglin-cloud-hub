@@ -91,6 +91,11 @@ const APP_MANIFEST_OVERRIDES = {
     description: '绩效周期、目标与 OKR、自评/上级评/互评、校准与结果发布',
     entryPath: '/apps/hcm?tab=performance'
   },
+  'fl-hcm-training': {
+    name: '丰麟云人力·培训与学习',
+    description: '课程与课件、讲师、培训计划与预算、报名审批、排班签到、考试题库、证书到期提醒与合规完成率',
+    entryPath: '/apps/hcm?tab=training'
+  },
   'fl-fin': {
     name: '丰麟云财务·财务会计',
     description: '会计科目、凭证处理、期间关账与资产负债表/利润表/现金流量表',
@@ -252,6 +257,7 @@ const APP_MANIFEST_OVERRIDES = {
 export const HCM_ATTENDANCE_APP_ID = 'fl-hcm-att'
 export const HCM_RECRUIT_APP_ID = 'fl-hcm-recruit'
 export const HCM_PERF_APP_ID = 'fl-hcm-perf'
+export const HCM_TRAINING_APP_ID = 'fl-hcm-training'
 
 const HCM_ATTENDANCE_ENTRY = {
   appId: HCM_ATTENDANCE_APP_ID,
@@ -281,6 +287,16 @@ const HCM_PERF_ENTRY = {
   description: '绩效周期、目标与 OKR、自评/上级评/互评、校准与结果发布',
   initial: '绩',
   entryPath: '/apps/hcm?tab=performance'
+}
+
+const HCM_TRAINING_ENTRY = {
+  appId: HCM_TRAINING_APP_ID,
+  name: '丰麟云人力·培训与学习',
+  brand: '丰麟云人力',
+  domain: 'HCM',
+  description: '课程与课件、讲师、培训计划与预算、报名与审批、班次排课、签到学时、考试题库、证书到期提醒、培训档案与合规完成率',
+  initial: '培',
+  entryPath: '/apps/hcm?tab=training'
 }
 
 export const FIN_AR_APP_ID = 'fl-fin-ar'
@@ -672,6 +688,9 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(HCM_PERF_APP_ID)) {
         result.push({ ...app, ...HCM_PERF_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(HCM_TRAINING_APP_ID)) {
+        result.push({ ...app, ...HCM_TRAINING_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-ctr' && app.subscription === 'SUBSCRIBED') {

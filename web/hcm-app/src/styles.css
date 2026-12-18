@@ -3548,3 +3548,347 @@
     padding: 13px;
   }
 }
+
+/* ---------- 培训与学习：课程 / 讲师 / 计划 / 报名 / 排课 / 签到 / 考试 / 证书 / 档案 / 合规 ---------- */
+
+.hcm-training-nav {
+  flex-wrap: wrap;
+}
+
+.hcm-training-points {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #33475b;
+}
+
+.hcm-training-points li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.hcm-training-points li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--hcm-teal);
+}
+
+.hcm-training-instructor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.hcm-training-instructor {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hcm-training-instructor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hcm-training-instructor-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hcm-training-instructor-stats div {
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hcm-training-instructor-stats span {
+  font-size: 10.5px;
+  color: var(--hcm-muted);
+}
+
+.hcm-training-instructor-stats b {
+  font-size: 13px;
+  color: var(--hcm-navy);
+}
+
+.hcm-training-instructor-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  border-top: 1px dashed var(--hcm-line);
+  padding-top: 8px;
+}
+
+.hcm-training-plan-list,
+.hcm-training-compliance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hcm-training-plan,
+.hcm-training-compliance-card {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.hcm-training-plan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hcm-training-plan-head h4 {
+  font-size: 14px;
+  margin-top: 3px;
+}
+
+.hcm-training-plan-kv {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hcm-training-plan-kv div {
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hcm-training-plan-kv span {
+  font-size: 10.5px;
+  color: var(--hcm-muted);
+}
+
+.hcm-training-plan-kv b {
+  font-size: 12.5px;
+  color: var(--hcm-navy);
+}
+
+.hcm-training-budget,
+.hcm-training-compliance-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hcm-training-budget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.hcm-training-budget-head b {
+  font-size: 13px;
+  color: var(--hcm-navy);
+}
+
+.hcm-training-plan-courses {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.hcm-training-plan-courses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f8fafc;
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+.hcm-training-comment {
+  font-size: 11.5px;
+  color: #45586a;
+  background: var(--hcm-teal-soft);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.hcm-training-plan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.hcm-training-checkbox {
+  align-self: flex-end;
+  padding-bottom: 6px;
+}
+
+.hcm-training-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hcm-training-question-list > li {
+  border: 1px solid var(--hcm-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hcm-training-question-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.hcm-training-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 5px;
+  font-size: 12px;
+}
+
+.hcm-training-options span {
+  background: #f8fafc;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.hcm-training-options span.correct {
+  background: var(--hcm-teal-soft);
+  border-color: #b7e3da;
+  color: #0b6b5e;
+  font-weight: 600;
+}
+
+.hcm-training-question-form {
+  margin-top: 14px;
+  border-top: 1px dashed var(--hcm-line);
+  padding-top: 12px;
+}
+
+.hcm-training-question-form h4 {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.hcm-training-danger {
+  color: var(--hcm-danger);
+  font-weight: 600;
+}
+
+.hcm-training-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+}
+
+.hcm-training-rate .hcm-progress {
+  flex: 1;
+}
+
+.hcm-training-detail-row > td {
+  background: #f8fafc;
+}
+
+.hcm-training-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.hcm-training-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--hcm-line);
+  border-radius: 9px;
+  padding: 8px 11px;
+}
+
+.hcm-training-record-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #45586a;
+  flex-wrap: wrap;
+}
+
+.hcm-training-dept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.hcm-training-dept {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.hcm-training-dept-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 960px) {
+  .hcm-training-plan-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .hcm-training-instructor-grid,
+  .hcm-training-dept-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hcm-training-instructor-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hcm-training-plan-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hcm-training-record {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -111,7 +111,7 @@ describe('工作台应用清单接管', () => {
     expect(apps.filter(item => item.appId === 'fl-grc-audit')).toHaveLength(1)
   })
 
-  it('考勤、招聘与绩效入口继续在组织人事之后展开', () => {
+  it('考勤、招聘、绩效与培训入口继续在组织人事之后展开', () => {
     const apps = expandAppEntries([
       { appId: 'fl-hcm', name: '丰麟云人力·组织人事', subscription: 'SUBSCRIBED' },
       { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' }
@@ -121,6 +121,7 @@ describe('工作台应用清单接管', () => {
       'fl-hcm-att',
       'fl-hcm-recruit',
       'fl-hcm-perf',
+      'fl-hcm-training',
       'fl-asset'
     ])
     expect(apps[1].entryPath).toBe('/apps/hcm?tab=attendance')
@@ -128,16 +129,36 @@ describe('工作台应用清单接管', () => {
     expect(apps[2].name).toBe('丰麟云人力·招聘与人才')
     expect(apps[3].entryPath).toBe('/apps/hcm?tab=performance')
     expect(apps[3].name).toBe('丰麟云人力·绩效与目标')
+    expect(apps[4].entryPath).toBe('/apps/hcm?tab=training')
+    expect(apps[4].name).toBe('丰麟云人力·培训与学习')
   })
 
-  it('招聘与绩效入口不重复展开已存在的清单项', () => {
+  it('招聘、绩效与培训入口不重复展开已存在的清单项', () => {
     const apps = expandAppEntries([
       { appId: 'fl-hcm', name: '丰麟云人力·组织人事', subscription: 'SUBSCRIBED' },
       { appId: 'fl-hcm-recruit', name: '丰麟云人力·招聘与人才', subscription: 'SUBSCRIBED' },
-      { appId: 'fl-hcm-perf', name: '丰麟云人力·绩效与目标', subscription: 'SUBSCRIBED' }
+      { appId: 'fl-hcm-perf', name: '丰麟云人力·绩效与目标', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-hcm-training', name: '丰麟云人力·培训与学习', subscription: 'SUBSCRIBED' }
     ])
     expect(apps.filter(item => item.appId === 'fl-hcm-recruit')).toHaveLength(1)
     expect(apps.filter(item => item.appId === 'fl-hcm-perf')).toHaveLength(1)
+    expect(apps.filter(item => item.appId === 'fl-hcm-training')).toHaveLength(1)
+  })
+
+  it('培训与学习占位接管为可启动入口并指向培训页签', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-hcm-training',
+      name: '丰麟云人力·培训',
+      brand: '丰麟云人力',
+      domain: 'HCM',
+      description: '课程、计划、报名与证书',
+      subscription: 'SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(app.name).toBe('丰麟云人力·培训与学习')
+    expect(app.entryPath).toBe('/apps/hcm?tab=training')
+    expect(app.availability).toBe('READY')
   })
 
   it('应收应付占位也接管为可启动入口', () => {
