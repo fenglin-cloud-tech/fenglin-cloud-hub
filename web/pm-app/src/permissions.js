@@ -29,6 +29,15 @@ export function personaByPermissions(permissions = []) {
  * - has(permission)：精确命中，或命中域通配 pm:<domain>:*，或命中 pm:* / *
  * - hasDomain(domain)：该域存在任意读权限入口
  */
+// IAM V22 以 pm:project:read 授权任务/成本/收入的读接口，基线冻结复用 pm:project:write；
+// 前端保留细粒度读权限词汇，未单独下发时回落到后端实际生效的权限点。
+const PERMISSION_ALIASES = {
+  'pm:task:read': ['pm:project:read'],
+  'pm:cost:read': ['pm:project:read'],
+  'pm:revenue:read': ['pm:project:read'],
+  'pm:project:baseline': ['pm:project:write']
+}
+
 export function createPermissionSet(permissions = []) {
   const values = Array.isArray(permissions) ? permissions.filter(Boolean) : []
   const set = new Set(values)
@@ -36,7 +45,8 @@ export function createPermissionSet(permissions = []) {
     values.filter(item => item === '*' || item.endsWith(':*')).map(item => item.replace(/\*$/, ''))
   )
 
-  function has(permission) {
+  // 精确权限点或通配命中（不含别名），用于视图模式等「细粒度覆盖度」判定
+  function granted(permission) {
     if (!permission) {
       return false
     }
@@ -53,11 +63,22 @@ export function createPermissionSet(permissions = []) {
     return wildcards.has('')
   }
 
+  function has(permission) {
+    if (!permission) {
+      return false
+    }
+    if (granted(permission)) {
+      return true
+    }
+    const aliases = PERMISSION_ALIASES[permission]
+    return Boolean(aliases && aliases.some(item => granted(item)))
+  }
+
   return {
     values: [...set],
     has,
     any: () => values.some(item => String(item).startsWith('pm:') || item === '*'),
-    readCount: () => MODULES.filter(module => has(module.permission)).length
+    readCount: () => MODULES.filter(module => granted(module.permission)).length
   }
 }
 

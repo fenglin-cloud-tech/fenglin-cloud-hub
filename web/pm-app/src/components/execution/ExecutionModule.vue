@@ -204,7 +204,8 @@ async function createTimesheet(body) {
 async function submitTimesheet(entry) {
   saving.timesheet = true
   try {
-    await client.value.submitTimesheet(entry.id)
+    // 真实模式下明细行带 sheetId：提交与审批都指向周工时单
+    await client.value.submitTimesheet(entry.sheetId || entry.id)
     showToast('工时已提交审批')
     await loadTimesheets()
   } catch (error) {
@@ -217,7 +218,7 @@ async function submitTimesheet(entry) {
 async function decideTimesheet(entry, decision) {
   saving.timesheet = true
   try {
-    await client.value.approveTimesheet(entry.id, { decision, comment: decision === 'REJECT' ? '工时说明不完整，请补充' : '' })
+    await client.value.approveTimesheet(entry.sheetId || entry.id, { decision, comment: decision === 'REJECT' ? '工时说明不完整，请补充' : '' })
     showToast(decision === 'REJECT' ? '工时已驳回' : '工时已审批通过')
     await loadTimesheets()
   } catch (error) {

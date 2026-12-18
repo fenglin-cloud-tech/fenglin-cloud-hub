@@ -21,7 +21,7 @@ const props = defineProps({
   permissionSet: { type: Object, required: true }
 })
 
-const emit = defineEmits(['retry', 'create-baseline', 'save-budget', 'save-resources'])
+const emit = defineEmits(['retry', 'create-baseline', 'approve-baseline', 'save-budget', 'save-resources'])
 
 const budgetForm = reactive({ labor: 0, expense: 0, procurement: 0, contingency: 0 })
 const resourceRows = reactive([])
@@ -96,7 +96,16 @@ const permissionNotes = computed(() => missingPermissionNotes(props.permissionSe
                   <span class="pm-cell-main">{{ item.version }} · {{ item.name }}</span>
                   <span class="pm-cell-sub">{{ item.createdBy }} 冻结 · 变更 {{ item.changeCount }} 次</span>
                 </td>
-                <td><StatusBadge :label="item.status === 'CURRENT' ? '当前基线' : '历史基线'" :tone="item.status === 'CURRENT' ? 'ok' : 'gray'" /></td>
+                <td>
+                  <StatusBadge :label="item.status === 'CURRENT' ? '当前基线' : '历史基线'" :tone="item.status === 'CURRENT' ? 'ok' : 'gray'" />
+                  <button
+                    v-if="canBaseline && item.rawStatus === 'DRAFT'"
+                    class="pm-link-btn"
+                    type="button"
+                    :disabled="saving"
+                    @click="emit('approve-baseline', item)"
+                  >审批</button>
+                </td>
                 <td>{{ dateText(item.createdAt) }}</td>
                 <td class="pm-cell-sub">{{ dateText(item.startDate) }} ~ {{ dateText(item.endDate) }}</td>
                 <td class="is-right"><span class="pm-num">{{ currency(item.budget) }}</span></td>

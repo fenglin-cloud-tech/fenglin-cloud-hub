@@ -572,6 +572,38 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       }
     }
 
+    const milestoneReachMatch = pathname.match(/^\/api\/pm\/projects\/([^/]+)\/milestones\/([^/]+)\/reach$/)
+    if (milestoneReachMatch && verb === 'POST') {
+      const project = requireProject(milestoneReachMatch[1])
+      const milestone = state.milestones.find(item => item.id === milestoneReachMatch[2]
+        && item.projectId === project.id)
+      if (!milestone) {
+        throw fail(404, 'FL404404', '里程碑不存在')
+      }
+      if (milestone.status === 'DONE') {
+        throw fail(409, 'FL409409', '里程碑已达成')
+      }
+      milestone.status = 'DONE'
+      milestone.actualDate = payload.actualDate || todayText()
+      milestone.owner = operator
+      projectOf(project.id).updatedAt = nowText()
+      return clone(milestone)
+    }
+
+    const baselineApproveMatch = pathname.match(/^\/api\/pm\/baselines\/([^/]+)\/approve$/)
+    if (baselineApproveMatch && verb === 'POST') {
+      const baseline = state.baselines.find(item => item.id === baselineApproveMatch[1])
+      if (!baseline) {
+        throw fail(404, 'FL404404', '基线不存在')
+      }
+      state.baselines
+        .filter(item => item.projectId === baseline.projectId)
+        .forEach(item => {
+          item.status = item.id === baseline.id ? 'CURRENT' : 'HISTORY'
+        })
+      return clone(baseline)
+    }
+
     const baselinesMatch = pathname.match(/^\/api\/pm\/projects\/([^/]+)\/baselines$/)
     if (baselinesMatch) {
       const project = requireProject(baselinesMatch[1])
@@ -925,6 +957,26 @@ export function createMockTransport(seed = createSeed(), options = {}) {
         .filter(item => item.projectId === billingMatch[1])
         .sort((a, b) => String(a.plannedDate).localeCompare(String(b.plannedDate)))
         .map(billingView))
+    }
+    if (billingMatch && verb === 'POST') {
+      const project = requireProject(billingMatch[1])
+      const plan = {
+        id: nextId('bill'),
+        projectId: project.id,
+        name: requireText(payload.name, '请填写开票节点名称'),
+        milestoneId: payload.milestoneId || '',
+        amount: Number(payload.amount || 0),
+        plannedDate: payload.plannedDate || todayText(),
+        invoicedDate: '',
+        receivedDate: '',
+        invoiceNo: '',
+        status: 'PLANNED'
+      }
+      if (!(plan.amount > 0)) {
+        throw fail(400, 'FL400400', '开票金额必须大于 0')
+      }
+      state.billingPlans.push(plan)
+      return clone(billingView(plan))
     }
 
     const billingUpdateMatch = pathname.match(/^\/api\/pm\/billing-plans\/([^/]+)$/)

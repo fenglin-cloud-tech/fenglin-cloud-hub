@@ -23,6 +23,8 @@ const form = reactive({
   endDate: addDays(today(), 120),
   contractAmount: 0,
   budgetAmount: 0,
+  // 工时审批按项目默认小时费率归集人工成本
+  defaultHourlyRate: 200,
   description: '',
   objective: '',
   scope: ''
@@ -46,6 +48,7 @@ watch(() => props.project, project => {
     endDate: project.endDate || addDays(today(), 120),
     contractAmount: Number(project.contractAmount || 0),
     budgetAmount: Number(project.budgetAmount || 0),
+    defaultHourlyRate: Number(project.defaultHourlyRate || 0),
     description: project.description || '',
     objective: project.objective || '',
     scope: project.scope || ''
@@ -117,6 +120,10 @@ function submit() {
           <label class="pm-field">
             <span class="pm-field-label">预算总额（元）</span>
             <input v-model.number="form.budgetAmount" class="pm-input" type="number" min="0" aria-label="预算总额" />
+          </label>
+          <label class="pm-field">
+            <span class="pm-field-label">默认小时费率（元/小时）</span>
+            <input v-model.number="form.defaultHourlyRate" class="pm-input" type="number" min="0" aria-label="默认小时费率" />
           </label>
           <label class="pm-field is-span-2">
             <span class="pm-field-label">项目背景</span>

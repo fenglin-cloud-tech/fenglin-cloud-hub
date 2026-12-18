@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；客户域客户 360/线索与商机/报价与销售合同三单元齐备）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元 + P29 项目域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；客户域客户 360/线索与商机/报价与销售合同三单元齐备；项目域立项与计划/执行与工时/成本与收入三单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -18,6 +18,7 @@
 > P23 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·全面预算」（FL-FIN-04）与「丰麟云财务·税务与发票」（FL-FIN-05）：预算模型与版本（年度/季度/月度，法人/部门/成本中心/项目/科目维度，`DRAFT→SUBMITTED→APPROVED→LOCKED` 状态机）、按期间预算项编制、占用（COMMITTED）/实际（ACTUAL）执行数、差异分析、阈值预警与预算检查（可配置强控）；税率税码、销项/进项发票池、发票查验、增值税汇总（销项−进项 + 留抵）、附加税、企业所得税预缴、纳税申报、税款缴纳与税务台账；申报与缴款自动生成总账凭证（6403/6801/2221/1002），发布 `fl.fin.budget.approved.v1`、`fl.fin.budget.alert.v1`、`fl.fin.tax.filed.v1`；应用中心新增 `fl-fin-budget`「全面预算」`/apps/fin?tab=budget`、`fl-fin-tax`「税务与发票」`/apps/fin?tab=tax`，**P1 财务域五个单元（总账、应收、应付、预算、税务）自此齐备**，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 budget/tax 部分。
 > P25 在 `domains/scm` + `web/scm-app` 交付「丰麟云供应链」三单元：供应商管理（档案、分类/等级、准入审核、资质元数据、冻结/黑名单、季度绩效评分与 A+/A/B/C/D 评级）、采购管理（请购单→审批→询价比价→定标生成采购订单→订单审批→收货→退货）、库存管理（多仓/库位/批次、收货入库、出库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）；统一入口 `/apps/scm?tab=supplier|purchase|inventory`，真实接口 `/api/scm/**`，契约见 `ecosystem/contracts/openapi/scm.yaml`，发布 `fl.scm.supplier.approved.v1`、`fl.scm.purchase.order.approved.v1`、`fl.scm.inventory.stock.changed.v1` 等事件。
 > P27 在 `domains/crm` + `web/crm-app` 交付「丰麟云客户」三单元：客户 360（客户主数据、联系人、标签、活动时间线，聚合商机/报价/合同与 FIN 应收发票、SCM 订单只读快照）、线索与商机（来源/状态、线索转客户同事务建客户与商机、商机阶段推进与赢率预测、赢输原因与竞争对手）、报价与销售合同（多版本报价、行项目、折扣审批、转销售合同，合同条款/金额/分期/签署/履约/终止）；统一入口 `/apps/crm?tab=account|lead|quote`，真实接口 `/api/crm/**`，契约见 `ecosystem/contracts/openapi/crm.yaml`，发布 `fl.crm.account.created.v1`、`fl.crm.lead.converted.v1`、`fl.crm.opportunity.won.v1`、`fl.crm.quote.approved.v1`、`fl.crm.contract.signed.v1`。
+> P29 在 `domains/pm` + `web/pm-app` 交付「丰麟云项目」三单元：立项与计划（项目立项与审批、项目章程、WBS 与任务树、里程碑与依赖、基线与资源计划、项目预算）、执行与工时（任务状态与进度、周工时填报与审批、问题与风险台账、变更请求与审批）、成本与收入（工时审批自动归集人工成本、费用/采购成本录入、按里程碑或完工百分比确认收入、开票计划、项目损益与毛利率）；统一入口 `/apps/pm?tab=list|execution|finance`，真实接口 `/api/pm/**`，契约见 `ecosystem/contracts/openapi/pm.yaml`，发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1`。
 
 ---
 
@@ -88,6 +89,11 @@
 | 报价与销售合同（P27 / FL-CRM-03） | 独立入口 `/apps/crm?tab=quote`：报价单多版本（`quoteNo` 版本递增、历史版本保留审批痕迹）、行项目（编码/名称/规格/单位/数量/标准价/成交单价）、折扣审批（≤10% 提交自动审批，>10% 须 `crm:quote:approve` 审批，驳回须填原因）、报价转销售合同；合同列表/详情、条款与分期、提交签署→签署→履约→完成/终止 |
 | 客户域服务与契约（P27） | `domains/crm` 独立服务（8095）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__crm_rls.sql`）；状态机 `NEW→QUALIFIED→CONVERTED`、`QUALIFICATION→SOLUTION→NEGOTIATION→WON/LOST`、`DRAFT→PENDING→APPROVED/REJECTED`、`DRAFT→PENDING→SIGNED→PERFORMING→COMPLETED/TERMINATED`，非法跳转 409；契约 `crm.yaml` 覆盖 33 个路径、30+ schema 与 5 个事件 schema |
 | 客户域权限点（P27） | `crm:account:read/write`、`crm:lead:read/write`、`crm:opportunity:read/write`、`crm:quote:read/write/approve`、`crm:contract:read/write`（IAM `V21__crm_permissions.sql`，平台管理员/租户管理员全量，销售经理含审批，销售代表不含审批） |
+| 立项与计划（P29 / FL-PM-01） | 独立入口 `/apps/pm`：项目台账（编号自动生成、状态 `DRAFT→PENDING→APPROVED/REJECTED`、立项提交与审批、驳回原因留痕）、项目章程（版本递增、`DRAFT/CONFIRMED`）、WBS 与任务树、里程碑与依赖、基线与资源计划、项目预算（LABOR/EXPENSE/PURCHASE/OTHER 科目） |
+| 执行与工时（P29 / FL-PM-02） | 独立入口 `/apps/pm?tab=execution`：任务看板与状态推进 `TODO→IN_PROGRESS→DONE`（`BLOCKED` 可回到进行中，已完成不可回退）、周工时填报（`DRAFT→SUBMITTED→APPROVED/REJECTED`）、工时审批自动归集人工成本并回写任务实际工时、问题与风险台账、变更请求 `DRAFT→SUBMITTED→APPROVED/REJECTED` |
+| 成本与收入（P29 / FL-PM-03） | 独立入口 `/apps/pm?tab=finance`：成本归集（LABOR 由工时归集、EXPENSE/PURCHASE/OTHER 手工录入）、按里程碑或完工百分比确认收入（同一里程碑仅一次、累计不超合同额）、开票计划 `PLANNED→INVOICED`、项目损益与毛利率（确认收入 − 四类成本，毛利率四位小数）、预算偏差 |
+| 项目域服务与契约（P29） | `domains/pm` 独立服务（8096）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__pm_rls.sql`）；契约 `pm.yaml` 覆盖 34 个路径与 40+ schema、5 个事件 schema；发布 `fl.pm.project.approved.v1`、`fl.pm.milestone.reached.v1`、`fl.pm.timesheet.approved.v1`、`fl.pm.cost.posted.v1`、`fl.pm.revenue.recognized.v1` |
+| 项目域权限点（P29） | `pm:project:read/write/approve`、`pm:task:write`、`pm:timesheet:read/write/approve`、`pm:cost:write`、`pm:revenue:write`（IAM `V22__pm_permissions.sql`，平台管理员/租户管理员全量，项目总监含审批，项目经理维持计划与工时审批，项目成员可填报本人工时，财务 BP 登记成本与收入） |
 | P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（三单元入口 `fl-crm-account/lead/quote`）与 P17 两个入口同为中心已订阅项（订阅 24 / 总数 26），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
@@ -268,6 +274,9 @@ npm test -w @fl/scm-app
 
 # 客户域微应用组件、适配层与 mock 接口测试
 npm test -w @fl/crm-app
+
+# 项目域微应用组件、适配层与 mock 接口测试
+npm test -w @fl/pm-app
 
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
@@ -922,8 +931,82 @@ python3 scripts/smoke-test.py
 - 契约无客户级健康度、客户列表逐行聚合与全局活动接口：列表健康度/商机/合同列为 0，360 视图与活动时间线正常；客户“来源”按后端枚举直出（如 `EXHIBITION`）。
 - 线索转客户按契约只创建客户与商机，不自动创建联系人（转客户弹窗提示的联系人沉淀未实现）；创建商机时选择的阶段被忽略（后端固定 `QUALIFICATION`，需再推进）。
 
-## 4. 目录结构
+### 3.13 P29 项目域三单元集成说明（`pm-integration`）
 
+分支来源：项目域三单元后端 `9d94f7b` + 前端 `2e73aa0` 并入 P27 基线 `aaca8db`。两次合并均无文本冲突（后端只改 `domains/pm`、平台与契约，前端只改 `web/`、`docs/screenshots`、根 `package.json`），但前后端契约与集成缺口较多，按「以契约为准、适配层消化、不改后端业务状态机」的原则修正：
+
+| # | 差异 | 契约口径（`pm.yaml`） | 修正 |
+| --- | --- | --- | --- |
+| 1 | 项目请求字段 | `ProjectRequest` 为 `projectType/plannedStart/plannedEnd/customerName/managerName` | `backend.js` 由视图 `type/startDate/endDate/customer/manager` 映射；项目类型 `IMPLEMENTATION/RND/OPS/CONSULTING→CUSTOMER`、`INTERNAL→INTERNAL`，回读按 `CUSTOMER→IMPLEMENTATION`、`RESEARCH→RND` 反解 |
+| 2 | 项目详情聚合 | `GET /projects/{id}` 只返回 `Project`，任务/里程碑/基线/资源/预算为独立子资源 | `api.js` 真实模式并行拉取 6 个子资源合成详情 bundle（契约无嵌套接口，属适配层职责） |
+| 3 | 项目列表汇总 | `ProjectPage` 只有 `statusCounts`，无 `summary`，无进度/任务数/健康度 | 汇总由 `statusCounts` 与当前页金额推导；进度由任务进度均值计算；健康度缺省 `GREEN`；列表「任务数/完成数」随详情聚合才有值 |
+| 4 | 章程字段 | `CharterRequest.deliverables/successCriteria` 为单段文本，字段名 `objectives`，且无客户/经理/团队 | 适配层把视图「交付物清单（每行一项）」拼为换行文本、验收标准映射 `successCriteria`；客户/经理回退项目主档；章程未创建（404）时返回空章程而非报错 |
+| 5 | 任务字段与状态 | `TaskRequest` 用 `assigneeName/plannedStart/plannedEnd/estimatedHours`；状态 `TODO/IN_PROGRESS/BLOCKED/DONE`，进度 0-100 整数 | 任务适配层双向映射；视图「待验收」在契约无对应状态，推进时折叠为 `DONE`（否则看板列不可达）；`BLOCKED` 展示为「进行中」 |
+| 6 | 任务更新路由 | 表单修改用 `PUT /tasks/{id}`（`name` 必填），看板推进/进度用 `POST /tasks/{id}/status` | `updateTask` 按入参分流：带 `name` 走 PUT，仅状态/进度走 `/status`（原实现统一 PUT 会因缺 `name` 返回 400 且状态被进度推导覆盖） |
+| 7 | 里程碑 | `MilestoneRequest` 为 `plannedDate/weight(0-1)/revenueAmount`，状态 `PLANNED/REACHED/DELAYED`，达成走 `POST /milestones/{id}/reach` | 新建请求改走 `plannedDate/revenueAmount`，权重百分比→小数；视图状态映射 `PLANNED→未开始`、`REACHED→已达成`；补「达成」按钮调用 reach 接口（原前端仅有 mock，无达成入口） |
+| 8 | 基线 | `BaselineRequest.name` 必填；状态仅 `DRAFT/APPROVED`；无 `createdBy/changeCount/startDate/endDate` | 前端「冻结新基线」自动补 `基线 {日期}` 名称；适配层 `APPROVED→当前基线`、`DRAFT→历史基线`，预算取 `totalCost`、范围取 `description`，创建人取 `approvedBy` |
+| 9 | 资源计划 | 仅 `POST /resources`（单条新增），无 PUT 批量覆盖 | 「保存资源计划」仅提交未落库的新行，已存在行不重复提交（契约无更新接口） |
+| 10 | 项目预算 | `GET/POST /budgets`（科目维度数组），无 PUT | 视图四项预算按 `LABOR/EXPENSE/PURCHASE/OTHER` 逐科目 POST，已存在科目 409 保持原值；读取按科目聚合回四项 |
+| 11 | 工时 | `TimesheetRequest` 为周口径 `{projectId, weekStart, entries[]}`，单条 0.5-24 小时；`Timesheet` 状态与 `entries` 明细分离，无 `workType` | 前端单条填报自动换算 `weekStart=周一`、包装为 `entries[{taskId,workDate,hours,workContent,billable}]`；列表把工时单展开为「明细行 + sheetId」，审批动作仍指向工时单 id；`workType` 契约无对应字段（说明写入 `workContent`） |
+| 12 | 问题与风险 | `IssueRequest` 用 `itemType/severity`，状态 `OPEN/IN_PROGRESS/RESOLVED/CLOSED`，状态变更走 `POST /issues/{id}/status` | 适配层 `type→itemType`、`level→severity`、`TRACKING→IN_PROGRESS`；原 PUT `/issues/{id}` 改为 `/status`；契约无「影响/应对」字段，影响入 `description`、应对取 `resolution` |
+| 13 | 变更请求 | 路径 `/change-requests`；创建为 `DRAFT`，需 `POST /change-requests/{id}/submit` 才进入审批；`impactCost/impactDays` | 路径对齐 `change-requests`；创建后自动提交（对应界面「提交变更」语义）；`reason→description`、`scopeImpact→impactScope`、`budgetDelta→impactCost`（契约 minimum 0，负数由适配层截断为 0）；状态 `SUBMITTED→待审批` |
+| 14 | 成本 | `CostRequest` 为 `costType/amount/incurredOn/vendor/description`，手工类型仅 `EXPENSE/PURCHASE/OTHER`；`category` 字段不存在 | `type→costType`（`PROCUREMENT→PURCHASE`）、`date→incurredOn`；成本类别写入 `vendor` 并回读为「类别」；登记弹窗隐藏「人工成本」选项（人工由工时审批归集） |
+| 15 | 收入确认 | `RevenueRequest` 为 `method/milestoneId/percent(0-1)/amount/recognizedOn/remark`；方式必须与项目约定一致，里程碑须已达成 | `period/note/recognizedAt` 映射为 `recognizedOn/remark`；比率百分比→小数；无里程碑名称字段，列表按确认日期归月展示 |
+| 16 | 开票计划 | 路径 `/invoice-plans`，开票走 `POST /invoice-plans/{id}/issue`（`invoiceNo` 必填），状态仅 `PLANNED/INVOICED/CANCELLED`，无收款登记 | 路径与开票动作对齐，发票号按 `INV-YYYYMMDD-####` 生成；「确认收款」在真实模式提示契约缺口；补「新增开票计划」表单（原前端仅 mock 种子数据，无创建入口） |
+| 17 | 项目损益 | `ProfitLoss` 为扁平字段 + `budgets` 数组，无 `costByType/revenueByMethod/billing/monthly` 聚合 | 适配层由四类成本字段推导成本结构占比、由 `invoicedAmount` 推导开票、`budgetConsumed=总成本/预算`、`recognitionRate=已确认/合同额`；月度趋势无接口按空态展示 |
+| 18 | 权限点 | IAM `V22__pm_permissions.sql` 无 `pm:project:baseline`（基线冻结复用 `pm:project:write`） | 前端常量保留视图语义，基线按钮实际以 `pm:project:write` 判定；`pm:task:read`、`pm:cost:read`、`pm:revenue:read` 由 `pm:project:read` 承担（后端读接口均判 `pm:project:read`） |
+| 19 | 审批请求体 | `ActionRequest{comment, reason}`，驳回原因必填 | `toApprovalRequest` 由视图 `{decision, comment}` 拆为 `comment`（通过）与 `reason`（驳回），并路由 `/approve`、`/reject` |
+| 20 | 集成交付 | — | `deploy/postgres/init.sql` 增加 `fl_pm`；`docker-compose.yml` 增加 `fl-biz-pm` 与网关 `FL_PM_URI`；`start-local.sh` 增加项目域前端 5184（`FL_PM_APP_PORT` 可覆盖）；`.env.example` 增加 `FL_PM_URI`、`VITE_PM_APP_URL`、`VITE_PM_MOCK` |
+
+补充说明（本次新增的界面动作，均为契约已有能力、原前端只有 mock 或无入口）：
+
+- **基线审批**：契约 `POST /baselines/{id}/approve`，原前端只有「冻结新基线」且 mock 直接置 `CURRENT`；真实模式冻结出来是 `DRAFT`，因此基线行补「审批」动作，审批后映射为「当前基线」。
+- **里程碑达成**：契约 `POST /milestones/{id}/reach`，原前端无入口；补「达成」按钮，达成后才允许里程碑方式确认收入（后端强校验）。
+- **开票计划创建**：契约 `POST /invoice-plans`，原前端只有 mock 种子数据；补「新增开票计划」表单。
+- **项目默认小时费率**：契约 `ProjectRequest.defaultHourlyRate`，原表单未采集，导致工时审批归集的人工成本恒为 0；补字段并以 200 元/小时参与联调。
+- **权限别名**：前端细粒度读权限点（`pm:task:read`/`pm:cost:read`/`pm:revenue:read`/`pm:project:baseline`）在 IAM V22 未单独下发，`permissions.js` 增加别名回落到 `pm:project:read`/`pm:project:write`，否则任务、成本、收入三个模块对所有人不可见。
+
+合并与冲突：两次合并（`pm-backend` → `pm-frontend`）均无文本冲突，后端只动 `domains/pm`、契约、IAM、部署与网关，前端只动 `web/`、`docs/screenshots` 与根 `package.json`；唯一的语义冲突是 `scripts/smoke-test.py` 中工作台订阅应用数断言（P29 新增三个项目域应用后由 24 变 27），已在合入时修正。
+
+验证结果（本机 Debian 13 / JDK 21 / Node 20 / PostgreSQL 17）：
+
+| 验证项 | 结果 |
+| --- | --- |
+| `mvn -B test` | 20 个模块全部 `BUILD SUCCESS`，337 个用例通过（含 `fl-biz-pm` 24 个） |
+| `npm install` + `npm run build` | 依赖安装成功，12 个前端应用（工作台/管理端/10 个微应用）构建成功 |
+| `npm test -w @fl/workbench` | 5 个测试文件、35 个用例通过 |
+| `npm test -w @fl/pm-app` | 4 个测试文件、26 个用例通过 |
+| `python3 scripts/smoke-test.py`（H2） | 283 项断言全部通过；8087/8088 被本机既有进程占用，按 README 用 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖 |
+| `SPRING_PROFILES_ACTIVE=postgres` + 全量 smoke | 283 项断言全部通过；`fl_pm` Flyway `V1/V2/V3/V100` 成功，17 条 RLS 策略生效（非超级用户 `fenglin`，`max_connections=600`） |
+| 浏览器真实模式联调（工作台 `/apps/pm`） | 15 步全链路通过，257 次 `/api/pm/**` 请求，除首次章程 `GET` 返回 404（尚未创建，按空章程渲染）外全部 200/正常业务码 |
+
+真实模式联调链路（`http://localhost:5173` → 租户管理员 → `/apps/pm`，无 mock）：
+
+1. 新建项目（合同 80 万 / 预算 56 万 / 默认 200 元每小时）→ 草稿
+2. 项目章程（目标、范围、四项交付物、验收标准）保存
+3. 台账「提交」→「审批」通过 → 已立项
+4. 里程碑「一期上线验收」（权重 50%）→ 达成
+5. WBS 三个任务（需求调研/底座搭建/上线验收，预估 160/240/120 小时）
+6. 预算四科目（人工 30 万、费用 8 万、采购 12 万、预备费 6 万）保存 → 冻结基线 → 基线审批生效
+7. 任务看板推进：待开始 → 进行中 → 已完成（走 `/tasks/{id}/status` 状态机）
+8. 工时填报 8 小时 → 提交 → 审批通过（自动归集人工成本 1,600 元）
+9. 成本归集：差旅费 20,000 元
+10. 收入确认：里程碑方式 400,000 元
+11. 开票计划：一期上线验收开票 400,000 元 → 开票（生成发票号）
+12. 项目损益：已确认收入 ¥40.00 万、成本合计 ¥2.16 万、项目毛利 ¥37.84 万、毛利率 94.6%、预算执行 3.9%
+
+已知限制与后续项：
+
+- 工时列表接口 `entries` 返回 `null`，适配层对当前页逐单补详情（页大小 10 内可接受），建议契约增加 `includeEntries` 或列表直接带明细。
+- 详情页按 6 个子资源并行拉取、且每次写操作后整体刷新，单页可达 30+ 次 GET，建议后续提供 `/projects/{id}/summary` 聚合端点。
+- 项目健康度、项目进度、任务数/完成数、月度成本趋势无契约字段，分别按固定健康、任务进度均值、当前页统计、空态展示。
+- 资源计划：契约仅 `POST`（单条新增）、视图无新增行入口，真实模式只读。
+- 开票「确认收款」无契约接口（仅 `/issue`），点击会提示到财务应收模块登记；开票计划创建后不可修改。
+- 预算科目重复保存返回 409（无更新接口），界面保持原值。
+- 成本类别、工时类型无契约字段：成本类别写入 `vendor` 回读展示，工时类型不落库（说明写入 `workContent`）。
+- `web/pm-app` 产物为微前端 ESM（`dist/pm-app.js`），5184 端口只托管该模块，需经工作台 `/apps/pm` 访问，无独立 `index.html`。
+
+## 4. 目录结构
 
 
 ```
@@ -946,6 +1029,7 @@ fenglin-cloud-hub/
 │   └── eam/                         # 资产域：固定资产台账、折旧计提、盘点（FL-EAM-01）
 │   └── scm/                         # 供应链域：供应商准入与绩效、请购/询价/订单/收货退货、库存/盘点/预警（P25）
 │   └── crm/                         # 客户域：客户 360、线索与商机、报价与销售合同（P27）
+│   └── pm/                          # 项目域：立项与计划、执行与工时、成本与收入（P29）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
@@ -958,6 +1042,7 @@ fenglin-cloud-hub/
 │   ├── oac-app/                     # 协同办公微应用
 │   └── scm-app/                     # 供应链微应用（供应商/采购/库存，经 /apps/scm?tab= 装载）
 │   └── crm-app/                     # 客户域微应用（客户 360/线索与商机/报价与销售合同，经 /apps/crm?tab= 装载）
+│   └── pm-app/                     # 项目域微应用（立项与计划/执行与工时/成本与收入，经 /apps/pm?tab= 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -1136,6 +1221,9 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 客户·客户 360 | `fl-crm` / `/apps/crm?tab=account` | `domains/crm`（`CrmAccountService/CrmAccount360Service`） | `web/crm-app`（客户/联系人/标签/时间线/360） | **本次并入，真实接口联调通过（P27）** |
 | 客户·线索与商机 | `fl-crm` / `/apps/crm?tab=lead` | `domains/crm`（`CrmLeadService/CrmOpportunityService`） | `web/crm-app`（线索池/转客户/商机看板） | **本次并入，真实接口联调通过（P27）** |
 | 客户·报价与销售合同 | `fl-crm` / `/apps/crm?tab=quote` | `domains/crm`（`CrmQuoteService/CrmContractService`） | `web/crm-app`（报价版本/折扣审批/合同签署） | **本次并入，真实接口联调通过（P27）** |
+| 项目·立项与计划 | `fl-pm` / `/apps/pm` | `domains/pm`（`PmProjectService`） | `web/pm-app`（台账/章程/WBS/甘特/基线） | **本次并入，真实接口联调通过（P29）** |
+| 项目·执行与工时 | `fl-pm` / `/apps/pm?tab=execution` | `domains/pm`（`PmExecutionService/PmTimesheetService`） | `web/pm-app`（任务看板/工时填报与审批/问题风险/变更） | **本次并入，真实接口联调通过（P29）** |
+| 项目·成本与收入 | `fl-pm` / `/apps/pm?tab=finance` | `domains/pm`（`PmFinanceService`） | `web/pm-app`（成本/收入/开票/损益） | **本次并入，真实接口联调通过（P29）** |
 
 P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），客户域三单元走真实 `/api/crm/**`（`VITE_CRM_MOCK=0` / `?crmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 24，应用总数由 16 → 26，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`、`fl-crm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水；客户域线索转客户同事务建档客户与资格商机，报价审批通过后转销售合同并回写 `convertedContractId`，签署后发布 `fl.crm.contract.signed.v1`，客户 360 实时聚合商机/报价/合同/发票与活动时间线。
 
@@ -1174,6 +1262,11 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全
 | 29 | 企业所得税预缴只有 `citBase/citRate/citAmount`，无营业收入/成本口径 | 所得税页「营业收入/利润总额」以预缴基数展示，收入成本为 0 | P2 接入利润表累计数或申报表接口 |
 | 30 | 预算看板/差异页按版本逐次拉取差异报告（模型数 × 1 次请求） | 模型较多时首次加载请求数线性增加 | P2 增加服务端聚合与缓存 |
 | 31 | 契约没有新建会计期间接口（仅列表/关账/反关账），缴款凭证按缴款单登记日期取期间 | 演示账套只启用 2026 年期间，跨年缴款需先补期间；本次已把演示缴款日期修正到 2026-12-31 | P2 增加期间批量生成（按年初始化）并把缴款日期纳入确认请求 |
+| 32 | 项目域契约无「项目预算更新/删除」接口，仅按科目新增 | 已存在的预算科目再次保存返回 409，界面保持原值，预算调整需走变更请求 | P1 增加 `PUT /projects/{id}/budgets/{category}` 与科目删除 |
+| 33 | 项目域契约无「开票收款登记」与「开票计划更新」接口（仅 `/issue`） | 真实模式「确认收款」不可用，收款需在财务应收模块登记；开票计划名称/金额创建后不可改 | P1 增加 `POST /invoice-plans/{id}/receipt` 与 `PUT /invoice-plans/{id}` |
+| 34 | 项目域契约无项目级聚合字段（进度、任务数、健康度、成本/收入汇总、月度成本） | 项目台账进度按任务均值计算、健康度固定绿色、列表成本/毛利列为 0，月度趋势空态 | P2 增加 `/projects/{id}/summary` 聚合端点与项目健康度规则 |
+| 35 | 项目域契约无资源计划更新接口，且视图无「新增资源行」入口 | 真实模式资源计划只可读；本次仅让「保存资源计划」提交未落库行，避免重复写入 | P1 增加资源行编辑表单与 `PUT /resources/{id}` |
+| 36 | 任务契约无「待验收（REVIEW）」状态，工时契约无「工时类型」字段 | 看板「待验收」推进折叠为已完成；工时类型不落库（说明写入 `workContent`） | 与产品确认后扩展任务状态机与工时类型枚举 |
 
 ---
 
@@ -1442,4 +1535,48 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全
 3. 商机推进提交视图阶段 `PROPOSAL`，后端仅接受 `SOLUTION` → 补阶段映射。
 4. 活动类型下拉含 `OPPORTUNITY/QUOTE/CONTRACT`，后端仅接受 `CALL/VISIT/EMAIL/MEETING/NOTE` → 表单与筛选收敛。
 5. `AccountRequest/LeadRequest.scale` 契约可选但后端按必填校验，导致不填企业规模无法建档 → 新增 `optionalEnumValue`。
+
+### 12.12 P29 项目域三单元（真实接口 `/api/pm/**`，无 mock）
+
+界面预览（本次联调实拍，工作台嵌入已登录 `tnt_demo`，右上角为「真实接口」模式）：
+
+| 项目台账（新建 → 提交 → 审批通过） | WBS 与任务树（三个任务节点） |
+| --- | --- |
+| ![项目台账](docs/screenshots/pm-real-project-list.png) | ![WBS](docs/screenshots/pm-real-wbs.png) |
+
+| 工时填报与审批（已审批，人工成本 1,600 元） | 收入确认（里程碑 400,000 元） |
+| --- | --- |
+| ![工时](docs/screenshots/pm-real-timesheet.png) | ![收入确认](docs/screenshots/pm-real-revenue.png) |
+
+| 开票计划（已开票） | 项目损益（毛利率 94.6%） |
+| --- | --- |
+| ![开票计划](docs/screenshots/pm-real-billing.png) | ![项目损益](docs/screenshots/pm-real-profit.png) |
+
+真实模式联调（PostgreSQL `postgres` profile，8087/8088 被占用改用 18087/18088；浏览器 `http://localhost:5173` → 租户管理员 → `/apps/pm`）：
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 立项 | `/apps/pm?tab=project` → 新建项目（合同 80 万 / 预算 56 万 / 默认 200 元每小时） | `POST /api/pm/projects` 返回 `PRJ-2026-00xx`、状态 DRAFT；项目类型 `实施交付` 映射契约 `CUSTOMER` |
+| 章程 | 详情 → 项目章程 → 填目标/范围/四项交付物/验收标准 → 保存章程 | `PUT /projects/{id}/charter` 200，交付物清单按行拼接为契约文本字段，版本递增 |
+| 审批 | 台账「提交」→ 状态待立项审批 → 「审批」填意见 → 通过审批 | `POST .../submit` → PENDING；`POST .../approve` → APPROVED，审批人与意见回写 |
+| 里程碑 | 详情 → 里程碑与甘特 → 新增「一期上线验收」（2027-03-31 / 权重 50%） | `POST .../milestones` 200，权重按 0.5 落库；后续「达成」调 `POST .../milestones/{id}/reach` |
+| WBS | WBS 与任务树 → 新增三个任务（预估 160/240/120 小时） | `POST .../tasks` ×3，任务编号 `task_*`，任务树与甘特按计划周期渲染 |
+| 基线 | 基线与资源预算 → 四科目预算 → 保存预算 → 冻结新基线 → 基线「审批」 | `POST .../budgets` ×4（LABOR 30 万/EXPENSE 8 万/PURCHASE 12 万/OTHER 6 万）；`POST .../baselines` 生成 V1.0；`POST /baselines/{id}/approve` 后置「当前基线」 |
+| 任务推进 | 执行与工时 → 任务看板 → 「推进」两次 | `POST /tasks/{id}/status` 两次：`TODO→IN_PROGRESS→DONE`，看板列随状态迁移 |
+| 工时 | 工时填报与审批 → 填报 8 小时 → 提交 → 通过 | `POST /timesheets`（周工时单 + entries）→ `submit` → `approve`，人工成本 8×200=1,600 元，任务实际工时回写 |
+| 成本 | 成本与收入 → 成本归集 → 登记差旅费 20,000 元 | `POST .../costs` 200，与工时归集的人工成本合并为成本合计 ¥2.16 万 |
+| 收入 | 里程碑达成后 → 收入确认（里程碑方式 400,000 元） | `POST .../revenues` 200，确认率 50%，损益「已确认收入 ¥40.00 万」 |
+| 开票 | 开票计划 → 新增节点（400,000 元）→ 开票 | `POST .../invoice-plans` 200；`POST /invoice-plans/{id}/issue` 生成 `INV-<日期>-<序号>`，状态 PLANNED→INVOICED |
+| 损益 | 项目损益 | 已确认收入 ¥40.00 万、成本合计 ¥2.16 万（人工 0.16 + 费用 2.00）、项目毛利 ¥37.84 万、毛利率 94.6%、预算执行 3.9% |
+
+联调中修复的真实缺陷（均为契约/前端适配，不改变后端状态机）：
+
+1. 请求体沿用视图字段（`type/startDate/endDate/customer`），后端 Jackson 静默丢字段 → 适配层统一 `projectType/plannedStart/plannedEnd/customerName`。
+2. 项目详情只返回主档，任务/里程碑/基线/资源/预算各有独立接口 → 详情按 6 个子资源并行聚合，否则 WBS、甘特、基线页全空。
+3. 任务编辑统一走 `PUT /tasks/{id}`（`name` 必填）且状态由进度推导，看板推进全部 400 → 带 `name` 走 PUT、状态与进度走 `POST /tasks/{id}/status`。
+4. 工时按单条提交 `{date,hours}`，契约要求周口径 `{weekStart,entries[]}` 且单条 0.5-24 小时 → 适配层换算周一并包装 entries。
+5. 变更请求路径 `/changes` 与「创建即待审批」假设不符：契约是 `/change-requests`，创建为 DRAFT 需再 `submit` → 路径与两步动作对齐。
+6. 问题状态更新走 `PUT /issues/{id}`，契约只有 `POST /issues/{id}/status` → 改走状态接口并映射 `TRACKING→IN_PROGRESS`。
+7. 开票计划路径 `/billing-plans`、开票 `PUT` 与契约 `/invoice-plans` + `/issue` 不符 → 路径与动作对齐，发票号前端生成。
+8. 前端读权限点 `pm:task:read`/`pm:cost:read`/`pm:revenue:read` 在 IAM 未下发，任务、成本、收入三个模块对所有人隐藏 → 增加别名回落到 `pm:project:read`。
 

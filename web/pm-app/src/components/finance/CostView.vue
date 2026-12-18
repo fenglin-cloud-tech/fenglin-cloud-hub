@@ -32,17 +32,20 @@ const form = reactive({
 })
 
 const totals = computed(() => {
-  const byType = { LABOR: 0, EXPENSE: 0, PROCUREMENT: 0 }
+  const byType = { LABOR: 0, EXPENSE: 0, PROCUREMENT: 0, OTHER: 0 }
   props.costs.forEach(item => {
     byType[item.type] = (byType[item.type] || 0) + Number(item.amount || 0)
   })
   return {
     ...byType,
-    total: byType.LABOR + byType.EXPENSE + byType.PROCUREMENT,
+    total: byType.LABOR + byType.EXPENSE + byType.PROCUREMENT + byType.OTHER,
     pending: props.costs.filter(item => item.status === 'PENDING')
       .reduce((total, item) => total + Number(item.amount || 0), 0)
   }
 })
+
+// 契约仅允许手工录入 EXPENSE/PURCHASE/OTHER，人工成本由工时审批自动归集
+const manualTypes = computed(() => COST_TYPES.filter(item => item.value !== 'LABOR'))
 
 const categories = computed(() => (form.type === 'PROCUREMENT'
   ? (props.meta.procurementCategories || [])
@@ -168,7 +171,7 @@ function submitForm() {
             <label class="pm-field">
               <span class="pm-field-label">成本类型</span>
               <select v-model="form.type" class="pm-select" aria-label="成本类型">
-                <option v-for="item in COST_TYPES" :key="item.value" :value="item.value">{{ item.label }}</option>
+                <option v-for="item in manualTypes" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </label>
             <label class="pm-field">

@@ -300,6 +300,19 @@ async function createMilestone(body) {
   }
 }
 
+async function reachMilestone(milestone) {
+  saving.milestone = true
+  try {
+    await client.value.reachMilestone(activeProjectId.value, milestone.id, {})
+    showToast(`里程碑「${milestone.name}」已达成`)
+    await loadBundle(activeProjectId.value)
+  } catch (error) {
+    showToast(`里程碑达成失败：${error.message}`)
+  } finally {
+    saving.milestone = false
+  }
+}
+
 async function createBaseline() {
   saving.baseline = true
   try {
@@ -308,6 +321,19 @@ async function createBaseline() {
     await loadBundle(activeProjectId.value)
   } catch (error) {
     showToast(`基线冻结失败：${error.message}`)
+  } finally {
+    saving.baseline = false
+  }
+}
+
+async function approveBaseline(baseline) {
+  saving.baseline = true
+  try {
+    await client.value.approveBaseline(activeProjectId.value, baseline.id)
+    showToast(`基线 ${baseline.version} 已审批生效`)
+    await loadBundle(activeProjectId.value)
+  } catch (error) {
+    showToast(`基线审批失败：${error.message}`)
   } finally {
     saving.baseline = false
   }
@@ -476,6 +502,7 @@ onMounted(() => {
         :saving="saving.milestone"
         @retry="retryBundle"
         @create-milestone="createMilestone"
+        @reach-milestone="reachMilestone"
       />
 
       <BaselineView
@@ -493,6 +520,7 @@ onMounted(() => {
         :permission-set="permissionSet"
         @retry="retryBundle"
         @create-baseline="createBaseline"
+        @approve-baseline="approveBaseline"
         @save-budget="saveBudget"
         @save-resources="saveResources"
       />

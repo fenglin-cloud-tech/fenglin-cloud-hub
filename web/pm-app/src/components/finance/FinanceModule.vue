@@ -162,6 +162,19 @@ async function createRevenue(body) {
   }
 }
 
+async function createBilling(body) {
+  saving.billing = true
+  try {
+    await client.value.createBillingPlan(activeProjectId.value, body)
+    showToast('开票计划已创建')
+    await Promise.all([loadBilling(), loadFinance()])
+  } catch (error) {
+    showToast(`开票计划创建失败：${error.message}`)
+  } finally {
+    saving.billing = false
+  }
+}
+
 async function updateBilling(plan, status) {
   saving.billing = true
   try {
@@ -258,6 +271,7 @@ onMounted(loadSub)
       :permission-set="permissionSet"
       @retry="loadSub"
       @update="updateBilling"
+      @create="createBilling"
     />
 
     <ProfitView

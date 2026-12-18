@@ -14,7 +14,7 @@ const props = defineProps({
   saving: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['retry', 'create-milestone'])
+const emit = defineEmits(['retry', 'create-milestone', 'reach-milestone'])
 
 const showForm = ref(false)
 const form = reactive({ name: '', dueDate: today(), weight: 10, amount: 0 })
@@ -119,7 +119,16 @@ function submitMilestone() {
               <strong>{{ item.name }}</strong>
               <span class="pm-cell-sub">{{ dateText(item.dueDate) }} · 权重 {{ item.weight }}% · 确认金额 {{ item.amount ? `¥${Number(item.amount).toLocaleString()}` : '—' }}</span>
             </div>
-            <StatusBadge kind="milestone" :value="item.status" />
+            <div class="pm-actions">
+              <button
+                v-if="canWrite && item.status !== 'DONE'"
+                class="pm-link-btn"
+                type="button"
+                :disabled="saving"
+                @click="emit('reach-milestone', item)"
+              >达成</button>
+              <StatusBadge kind="milestone" :value="item.status" />
+            </div>
           </div>
           <p v-if="!milestones.length" class="pm-muted">尚未设置里程碑。</p>
         </div>

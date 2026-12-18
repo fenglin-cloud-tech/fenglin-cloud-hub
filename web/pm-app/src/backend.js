@@ -1,10 +1,10 @@
 // 真实接口适配层：/api/pm/** 响应 → 微应用视图模型
-// 契约文件 ecosystem/contracts/openapi/pm.yaml 由后端产出；未就绪前按 REST 约定实现，
-// 所有字段差异（camelCase / snake_case、金额单位、嵌套结构）只在此文件消化，组件层不感知。
+// 契约文件 ecosystem/contracts/openapi/pm.yaml（P28 后端 9d94f7b 产出）。视图侧沿用 P28 前端的
+// 字典与交互，所有差异（枚举、字段名、嵌套结构、单复数路径）只在此文件与 api.js 的真实分支消化。
 
 function pick(source, keys, fallback = undefined) {
   for (const key of keys) {
-    if (source && source[key] !== undefined && source[key] !== null) {
+    if (source && source[key] !== undefined && source[key] !== null && source[key] !== '') {
       return source[key]
     }
   }
@@ -48,137 +48,189 @@ function mapEnum(table, value, fallback = '') {
   return table[String(value).toUpperCase()] || String(value)
 }
 
-// ---------------------------------------------------------------- 枚举映射
-const PROJECT_STATUS_TO_VIEW = {
-  DRAFT: 'DRAFT',
-  INITIATION: 'DRAFT',
-  PENDING: 'PENDING_APPROVAL',
-  PENDING_APPROVAL: 'PENDING_APPROVAL',
-  SUBMITTED: 'PENDING_APPROVAL',
-  APPROVED: 'APPROVED',
-  ACTIVE: 'ACTIVE',
-  EXECUTING: 'ACTIVE',
-  IN_PROGRESS: 'ACTIVE',
-  ON_HOLD: 'ON_HOLD',
-  SUSPENDED: 'ON_HOLD',
-  REJECTED: 'REJECTED',
-  CLOSED: 'CLOSED',
-  COMPLETED: 'CLOSED'
+function mapItems(payload, mapper) {
+  return listOf(payload).map(mapper)
 }
 
+// ---------------------------------------------------------------- 枚举映射
+// 契约枚举（pm.yaml）↔ 视图枚举（constants.js）：单一方向转换集中在此，组件不感知。
+const PROJECT_STATUS_TO_VIEW = {
+  DRAFT: 'DRAFT',
+  PENDING: 'PENDING_APPROVAL',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED'
+}
+
+const PROJECT_TYPE_FROM_CONTRACT = {
+  CUSTOMER: 'IMPLEMENTATION',
+  INTERNAL: 'INTERNAL',
+  RESEARCH: 'RND'
+}
+
+const PROJECT_TYPE_TO_CONTRACT = {
+  IMPLEMENTATION: 'CUSTOMER',
+  RND: 'RESEARCH',
+  OPS: 'CUSTOMER',
+  CONSULTING: 'CUSTOMER',
+  INTERNAL: 'INTERNAL'
+}
+
+// BLOCKED 在视图侧并入「进行中」（视图无受阻列，契约无待验收态）
 const TASK_STATUS_TO_VIEW = {
   TODO: 'TODO',
-  OPEN: 'TODO',
-  NEW: 'TODO',
-  DOING: 'DOING',
   IN_PROGRESS: 'DOING',
-  PROCESSING: 'DOING',
-  REVIEW: 'REVIEW',
-  TESTING: 'REVIEW',
-  UAT: 'REVIEW',
-  DONE: 'DONE',
-  COMPLETED: 'DONE'
+  BLOCKED: 'DOING',
+  DONE: 'DONE'
+}
+
+// 视图「待验收」在契约中无对应状态，推进时折叠为 DONE，避免出现不可达列
+const TASK_STATUS_TO_CONTRACT = {
+  TODO: 'TODO',
+  DOING: 'IN_PROGRESS',
+  REVIEW: 'DONE',
+  DONE: 'DONE'
+}
+
+const MILESTONE_STATUS_TO_VIEW = {
+  PLANNED: 'PENDING',
+  REACHED: 'DONE',
+  DELAYED: 'DELAYED'
+}
+
+const ISSUE_STATUS_TO_VIEW = {
+  OPEN: 'OPEN',
+  IN_PROGRESS: 'TRACKING',
+  RESOLVED: 'RESOLVED',
+  CLOSED: 'CLOSED'
+}
+
+const CHANGE_STATUS_TO_VIEW = {
+  DRAFT: 'DRAFT',
+  SUBMITTED: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED'
 }
 
 const COST_TYPE_TO_VIEW = {
   LABOR: 'LABOR',
-  MANPOWER: 'LABOR',
   EXPENSE: 'EXPENSE',
-  EXPENSE_COST: 'EXPENSE',
-  PROCUREMENT: 'PROCUREMENT',
-  PURCHASE: 'PROCUREMENT'
+  PURCHASE: 'PROCUREMENT',
+  OTHER: 'OTHER'
+}
+
+const COST_TYPE_TO_CONTRACT = {
+  LABOR: 'LABOR',
+  EXPENSE: 'EXPENSE',
+  PROCUREMENT: 'PURCHASE',
+  OTHER: 'OTHER'
 }
 
 const REVENUE_METHOD_TO_VIEW = {
   MILESTONE: 'MILESTONE',
-  PERCENTAGE: 'PERCENTAGE',
-  PERCENT_OF_COMPLETION: 'PERCENTAGE',
-  COMPLETION: 'PERCENTAGE'
+  PERCENTAGE: 'PERCENTAGE'
 }
 
-function mapItems(payload, mapper) {
-  return listOf(payload).map(mapper)
+const BUDGET_CATEGORY_TO_KEY = {
+  LABOR: 'labor',
+  EXPENSE: 'expense',
+  PURCHASE: 'procurement',
+  OTHER: 'contingency'
+}
+
+const BUDGET_KEY_TO_CATEGORY = {
+  labor: 'LABOR',
+  expense: 'EXPENSE',
+  procurement: 'PURCHASE',
+  contingency: 'OTHER'
 }
 
 // ---------------------------------------------------------------- 项目
 export function toProject(payload = {}) {
   const raw = payload.project || payload
-  const budget = payload.budget || raw.budget || {}
   const approval = raw.approval || {}
-  const deliverables = pick(raw, ['deliverables', 'deliverableList'], [])
-  const members = pick(raw, ['members', 'team', 'memberships'], [])
-  const budgetTotal = num(pick(raw, ['budgetTotal', 'budget_total', 'budgetAmount', 'budget_amount'],
-    num(budget.labor) + num(budget.expense) + num(budget.procurement) + num(budget.contingency)))
+  const tasks = (raw.tasks || []).map(toTask)
+  const milestones = (raw.milestones || []).map(toMilestone)
+  const budget = toBudget(raw.budget || raw.budgets || {})
+  const taskProgress = tasks.length
+    ? tasks.reduce((total, task) => total + task.progress, 0) / tasks.length
+    : 0
   return {
-    id: text(pick(raw, ['id', 'projectId', 'project_id'])),
-    no: text(pick(raw, ['no', 'code', 'projectNo', 'project_no'])),
-    code: text(pick(raw, ['code', 'projectCode', 'project_code'])),
-    name: text(pick(raw, ['name', 'projectName', 'project_name'])),
-    type: pick(raw, ['type', 'projectType', 'project_type'], 'IMPLEMENTATION'),
-    customer: text(pick(raw, ['customer', 'customerName', 'customer_name', 'clientName', 'client_name'])),
-    manager: text(pick(raw, ['manager', 'managerName', 'manager_name', 'ownerName', 'owner_name'])),
-    department: text(pick(raw, ['department', 'deptName', 'dept_name'])),
+    id: text(pick(raw, ['id', 'projectId'])),
+    no: text(pick(raw, ['projectNo', 'no'])),
+    code: text(pick(raw, ['projectNo', 'code'])),
+    name: text(pick(raw, ['name'])),
+    type: mapEnum(PROJECT_TYPE_FROM_CONTRACT, pick(raw, ['projectType', 'type'], 'CUSTOMER'),
+      'IMPLEMENTATION'),
+    customer: text(pick(raw, ['customerName', 'customer'])),
+    manager: text(pick(raw, ['managerName', 'manager'])),
+    department: text(pick(raw, ['department'])),
     status: mapEnum(PROJECT_STATUS_TO_VIEW, pick(raw, ['status'], 'DRAFT'), 'DRAFT'),
     priority: pick(raw, ['priority'], 'MEDIUM'),
-    health: pick(raw, ['health', 'healthStatus', 'health_status'], 'GREEN'),
-    startDate: pick(raw, ['startDate', 'start_date', 'plannedStartDate', 'planned_start_date'], ''),
-    endDate: pick(raw, ['endDate', 'end_date', 'plannedEndDate', 'planned_end_date'], ''),
-    progress: Math.round(ratioOf(pick(raw, ['progress', 'progressRate', 'progress_rate'], 0)) * 100),
-    contractAmount: num(pick(raw, ['contractAmount', 'contract_amount', 'amount'], 0)),
-    budgetAmount: budgetTotal,
-    description: text(pick(raw, ['description', 'remark'])),
-    objective: text(pick(raw, ['objective', 'goal'])),
-    scope: text(pick(raw, ['scope', 'scopeDescription', 'scope_description'])),
-    deliverables: deliverables.map(item => (typeof item === 'string' ? item : item?.name)).filter(Boolean),
-    acceptance: text(pick(raw, ['acceptance', 'acceptanceCriteria', 'acceptance_criteria'])),
-    members: members.map(item => ({
-      name: text(pick(item, ['name', 'memberName', 'member_name', 'userName', 'user_name'])),
-      role: text(pick(item, ['role', 'roleName', 'role_name'])),
-      allocation: ratioOf(pick(item, ['allocation', 'allocationRate', 'allocation_rate'], 1))
-    })),
-    approver: text(pick(raw, ['approver', 'approverName', 'approver_name'])),
+    // 契约无项目健康度字段，视图按默认健康展示
+    health: pick(raw, ['health'], 'GREEN'),
+    startDate: pick(raw, ['plannedStart', 'startDate'], ''),
+    endDate: pick(raw, ['plannedEnd', 'endDate'], ''),
+    progress: raw.progress === undefined ? Math.round(taskProgress) : Math.round(ratioOf(raw.progress) * 100),
+    contractAmount: num(pick(raw, ['contractAmount'], 0)),
+    budgetAmount: num(pick(raw, ['budgetAmount'], 0)),
+    defaultHourlyRate: num(pick(raw, ['defaultHourlyRate'], 0)),
+    revenueMethod: pick(raw, ['revenueMethod'], 'MILESTONE'),
+    description: text(pick(raw, ['description'])),
+    objective: '',
+    scope: '',
+    // 交付物/验收标准属于章程（CharterRequest.deliverables/successCriteria 为文本）
+    deliverables: [],
+    acceptance: '',
+    members: [],
+    approver: text(pick(raw, ['approvedBy', 'approver'])),
     approval: {
-      at: pick(approval, ['at', 'approvedAt', 'approved_at'], ''),
-      comment: text(pick(approval, ['comment', 'opinion']))
+      at: pick(approval, ['at', 'approvedAt'], ''),
+      comment: text(pick(approval, ['comment', 'approvalNote']))
     },
-    tags: (pick(raw, ['tags'], []) || []).map(item => (typeof item === 'string' ? item : item?.name)).filter(Boolean),
-    taskCount: num(pick(raw, ['taskCount', 'task_count'], 0)),
-    doneTaskCount: num(pick(raw, ['doneTaskCount', 'done_task_count'], 0)),
-    openIssueCount: num(pick(raw, ['openIssueCount', 'open_issue_count'], 0)),
-    highRiskCount: num(pick(raw, ['highRiskCount', 'high_risk_count'], 0)),
-    costTotal: num(pick(raw, ['costTotal', 'cost_total'], 0)),
-    budgetTotal,
-    budgetConsumed: ratioOf(pick(raw, ['budgetConsumed', 'budget_consumed',
-      'budgetUsageRate', 'budget_usage_rate'], 0)),
-    recognizedRevenue: num(pick(raw, ['recognizedRevenue', 'recognized_revenue'], 0)),
-    grossProfit: num(pick(raw, ['grossProfit', 'gross_profit'], 0)),
-    grossMargin: ratioOf(pick(raw, ['grossMargin', 'gross_margin'], 0)),
-    createdAt: pick(raw, ['createdAt', 'created_at'], ''),
-    updatedAt: pick(raw, ['updatedAt', 'updated_at'], ''),
-    tasks: (raw.tasks || []).map(toTask),
-    milestones: (raw.milestones || []).map(toMilestone),
+    rejectReason: text(pick(raw, ['rejectReason'])),
+    tags: [],
+    taskCount: tasks.length,
+    doneTaskCount: tasks.filter(task => task.status === 'DONE').length,
+    openIssueCount: 0,
+    highRiskCount: 0,
+    costTotal: 0,
+    budgetTotal: num(pick(raw, ['budgetAmount'], 0)),
+    budgetConsumed: 0,
+    recognizedRevenue: 0,
+    grossProfit: 0,
+    grossMargin: 0,
+    createdAt: pick(raw, ['createdAt'], ''),
+    updatedAt: pick(raw, ['updatedAt'], ''),
+    tasks,
+    milestones,
     baselines: (raw.baselines || []).map(toBaseline),
     resources: (raw.resources || []).map(toResource),
-    budget: toBudget(raw.budget || {})
+    budget
   }
 }
 
 export function toProjectPage(payload = {}) {
   const items = mapItems(payload, toProject)
-  const summary = payload.summary || {}
+  const counts = payload.statusCounts || {}
+  const contractAmount = items.reduce((total, item) => total + item.contractAmount, 0)
+  const budgetAmount = items.reduce((total, item) => total + item.budgetAmount, 0)
+  const avgProgress = items.length
+    ? items.reduce((total, item) => total + item.progress, 0) / items.length
+    : 0
   return {
     items,
-    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
-    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
-    size: num(pick(payload, ['size', 'pageSize', 'page_size'], items.length)) || items.length,
+    total: num(pick(payload, ['total', 'totalElements'], items.length)),
+    page: num(pick(payload, ['page', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize'], items.length)) || items.length,
+    // 契约只返回 statusCounts + 当前页明细：汇总按状态计数与当前页金额推导
     summary: {
-      total: num(summary.total),
-      active: num(summary.active),
-      pendingApproval: num(pick(summary, ['pendingApproval', 'pending_approval'], 0)),
-      atRisk: num(pick(summary, ['atRisk', 'at_risk'], 0)),
-      contractAmount: num(pick(summary, ['contractAmount', 'contract_amount'], 0)),
-      budgetAmount: num(pick(summary, ['budgetAmount', 'budget_amount'], 0)),
-      avgProgress: Math.round(ratioOf(pick(summary, ['avgProgress', 'avg_progress'], 0)) * 100)
+      total: num(pick(payload, ['total'], items.length)),
+      active: num(pick(counts, ['APPROVED'], 0)),
+      pendingApproval: num(pick(counts, ['PENDING'], 0)),
+      atRisk: num(pick(counts, ['REJECTED'], 0)),
+      contractAmount,
+      budgetAmount,
+      avgProgress: Math.round(avgProgress)
     }
   }
 }
@@ -186,261 +238,301 @@ export function toProjectPage(payload = {}) {
 // ---------------------------------------------------------------- 任务 / 里程碑 / 基线 / 资源 / 预算
 export function toTask(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'taskId', 'task_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    parentId: text(pick(payload, ['parentId', 'parent_id'])),
-    wbs: text(pick(payload, ['wbs', 'wbsCode', 'wbs_code'])),
-    name: text(pick(payload, ['name', 'taskName', 'task_name', 'title'])),
-    owner: text(pick(payload, ['owner', 'ownerName', 'owner_name', 'assignee'])),
+    id: text(pick(payload, ['id', 'taskId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    parentId: text(payload.parentId),
+    wbs: text(pick(payload, ['taskNo', 'wbs', 'code'])),
+    name: text(pick(payload, ['name'])),
+    owner: text(pick(payload, ['assigneeName', 'owner'])),
+    ownerId: text(pick(payload, ['assigneeId'])),
     status: mapEnum(TASK_STATUS_TO_VIEW, pick(payload, ['status'], 'TODO'), 'TODO'),
     priority: pick(payload, ['priority'], 'MEDIUM'),
-    startDate: pick(payload, ['startDate', 'start_date', 'planStartDate', 'plan_start_date'], ''),
-    endDate: pick(payload, ['endDate', 'end_date', 'planEndDate', 'plan_end_date'], ''),
-    progress: Math.round(ratioOf(pick(payload, ['progress', 'progressRate', 'progress_rate'], 0)) * 100),
-    estimateHours: num(pick(payload, ['estimateHours', 'estimate_hours', 'plannedHours', 'planned_hours'], 0)),
-    actualHours: num(pick(payload, ['actualHours', 'actual_hours'], 0)),
-    milestoneId: text(pick(payload, ['milestoneId', 'milestone_id'])),
-    milestoneName: text(pick(payload, ['milestoneName', 'milestone_name'])),
-    dependsOn: pick(payload, ['dependsOn', 'depends_on', 'predecessorIds', 'predecessor_ids'], []) || [],
-    dependsOnText: text(pick(payload, ['dependsOnText', 'depends_on_text'])),
-    projectName: text(pick(payload, ['projectName', 'project_name']))
+    startDate: pick(payload, ['plannedStart', 'startDate'], ''),
+    endDate: pick(payload, ['plannedEnd', 'endDate'], ''),
+    progress: Math.round(ratioOf(pick(payload, ['progress'], 0)) * 100),
+    estimateHours: num(pick(payload, ['estimatedHours', 'estimateHours'], 0)),
+    actualHours: num(pick(payload, ['actualHours'], 0)),
+    milestoneId: text(payload.milestoneId),
+    milestoneName: text(payload.milestoneName),
+    dependsOn: payload.dependsOn || [],
+    dependsOnText: text(payload.dependsOnText),
+    projectName: text(payload.projectName)
   }
 }
 
 export function toMilestone(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'milestoneId', 'milestone_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    name: text(pick(payload, ['name', 'milestoneName', 'milestone_name'])),
-    dueDate: pick(payload, ['dueDate', 'due_date', 'plannedDate', 'planned_date'], ''),
-    status: pick(payload, ['status'], 'PENDING'),
-    weight: num(pick(payload, ['weight'], 0)),
-    amount: num(pick(payload, ['amount'], 0)),
-    owner: text(pick(payload, ['owner', 'ownerName', 'owner_name']))
+    id: text(pick(payload, ['id', 'milestoneId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    name: text(pick(payload, ['name'])),
+    dueDate: pick(payload, ['plannedDate', 'dueDate'], ''),
+    actualDate: pick(payload, ['actualDate'], ''),
+    status: mapEnum(MILESTONE_STATUS_TO_VIEW, pick(payload, ['status'], 'PLANNED'), 'PENDING'),
+    // 契约 weight 为 0-1 小数，视图按百分比展示
+    weight: Math.round(ratioOf(pick(payload, ['weight'], 0)) * 100),
+    amount: num(pick(payload, ['revenueAmount', 'amount'], 0)),
+    description: text(pick(payload, ['description'])),
+    owner: text(pick(payload, ['reachedBy']))
   }
 }
 
 export function toBaseline(payload = {}) {
+  const status = pick(payload, ['status'], 'DRAFT')
   return {
-    id: text(pick(payload, ['id', 'baselineId', 'baseline_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    version: text(pick(payload, ['version', 'baselineVersion', 'baseline_version'])),
-    name: text(pick(payload, ['name', 'baselineName', 'baseline_name'])),
-    status: pick(payload, ['status'], 'CURRENT'),
-    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
-    createdBy: text(pick(payload, ['createdBy', 'created_by', 'creator'])),
-    startDate: pick(payload, ['startDate', 'start_date'], ''),
-    endDate: pick(payload, ['endDate', 'end_date'], ''),
-    budget: num(pick(payload, ['budget', 'budgetAmount', 'budget_amount'], 0)),
-    scope: text(pick(payload, ['scope', 'description'])),
-    changeCount: num(pick(payload, ['changeCount', 'change_count'], 0))
+    id: text(pick(payload, ['id', 'baselineId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    version: text(pick(payload, ['version'], '')),
+    name: text(pick(payload, ['name'])),
+    // 视图只有「当前基线 / 历史基线」两态：APPROVED → CURRENT，其余 → HISTORY
+    status: status === 'APPROVED' ? 'CURRENT' : 'HISTORY',
+    rawStatus: status,
+    createdAt: pick(payload, ['baselineDate', 'createdAt'], ''),
+    createdBy: text(pick(payload, ['approvedBy', 'createdBy'])),
+    startDate: pick(payload, ['baselineDate'], ''),
+    endDate: '',
+    budget: num(pick(payload, ['totalCost', 'budget'], 0)),
+    hours: num(pick(payload, ['totalHours'], 0)),
+    scope: text(pick(payload, ['description'])),
+    changeCount: 0,
+    items: payload.items || []
   }
 }
 
 export function toResource(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'resourceId', 'resource_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    role: text(pick(payload, ['role', 'roleName', 'role_name'])),
-    name: text(pick(payload, ['name', 'memberName', 'member_name', 'userName', 'user_name'])),
-    headcount: num(pick(payload, ['headcount'], 1)),
-    allocation: ratioOf(pick(payload, ['allocation', 'allocationRate', 'allocation_rate'], 1)),
-    startDate: pick(payload, ['startDate', 'start_date'], ''),
-    endDate: pick(payload, ['endDate', 'end_date'], ''),
-    monthlyRate: num(pick(payload, ['monthlyRate', 'monthly_rate', 'rate'], 0)),
-    cost: num(pick(payload, ['cost', 'costAmount', 'cost_amount'], 0))
+    id: text(pick(payload, ['id', 'resourceId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    role: text(pick(payload, ['roleName', 'role'])),
+    name: text(pick(payload, ['userName', 'name'])),
+    userId: text(pick(payload, ['userId'])),
+    headcount: 1,
+    allocation: 1,
+    startDate: pick(payload, ['startDate'], ''),
+    endDate: pick(payload, ['endDate'], ''),
+    // 契约只有小时费率，视图「月单价」列按同值展示
+    monthlyRate: num(pick(payload, ['hourlyRate', 'monthlyRate'], 0)),
+    hours: num(pick(payload, ['plannedHours'], 0)),
+    cost: num(pick(payload, ['plannedCost', 'cost'], 0)),
+    remark: text(pick(payload, ['remark']))
   }
 }
 
+/** 预算：契约按科目返回数组，视图按人工/费用/采购/预备费四项建模 */
 export function toBudget(payload = {}) {
+  const rows = Array.isArray(payload)
+    ? payload
+    : listOf(payload, ['items', 'budgets', 'data'])
+  if (rows.length) {
+    const result = { labor: 0, expense: 0, procurement: 0, contingency: 0 }
+    rows.forEach(row => {
+      const key = BUDGET_CATEGORY_TO_KEY[String(pick(row, ['category'], '')).toUpperCase()]
+      if (key) {
+        result[key] = num(row.budgetAmount)
+      }
+    })
+    return result
+  }
+  const source = Array.isArray(payload) ? {} : payload
   return {
-    labor: num(pick(payload, ['labor', 'laborBudget', 'labor_budget'], 0)),
-    expense: num(pick(payload, ['expense', 'expenseBudget', 'expense_budget'], 0)),
-    procurement: num(pick(payload, ['procurement', 'procurementBudget', 'procurement_budget'], 0)),
-    contingency: num(pick(payload, ['contingency', 'contingencyBudget', 'contingency_budget'], 0))
+    labor: num(pick(source, ['labor'], 0)),
+    expense: num(pick(source, ['expense'], 0)),
+    procurement: num(pick(source, ['procurement'], 0)),
+    contingency: num(pick(source, ['contingency'], 0))
   }
 }
 
-export function toCharter(payload = {}) {
-  const project = payload.project || {}
-  const deliverables = pick(payload, ['deliverables'], project.deliverables || [])
+export function toCharter(payload = {}, project = null) {
+  const raw = payload || {}
+  // 契约 deliverables/successCriteria 为单段文本，视图为「每行一项 + 验收标准」
+  const deliverables = String(pick(raw, ['deliverables'], ''))
+    .split(/\r?\n/)
+    .map(item => item.trim())
+    .filter(Boolean)
   return {
-    projectId: text(pick(payload, ['projectId', 'project_id'], project.id)),
-    objective: text(pick(payload, ['objective'], project.objective)),
-    scope: text(pick(payload, ['scope'], project.scope)),
-    deliverables: (deliverables || []).map(item => (typeof item === 'string' ? item : item?.name)).filter(Boolean),
-    acceptance: text(pick(payload, ['acceptance'], project.acceptance)),
-    customer: text(pick(payload, ['customer'], project.customer)),
-    manager: text(pick(payload, ['manager'], project.manager)),
-    members: (pick(payload, ['members'], project.members || []) || []).map(item => ({
-      name: text(pick(item, ['name', 'userName', 'user_name'])),
-      role: text(pick(item, ['role', 'roleName', 'role_name'])),
-      allocation: ratioOf(pick(item, ['allocation', 'allocationRate', 'allocation_rate'], 1))
-    })),
-    updatedAt: pick(payload, ['updatedAt', 'updated_at'], project.updatedAt || '')
+    id: text(pick(raw, ['id'], '')),
+    projectId: text(pick(raw, ['projectId', 'project', 'id'], '')),
+    version: num(pick(raw, ['version'], 0)),
+    background: text(pick(raw, ['background'], '')),
+    objective: text(pick(raw, ['objectives'], '')),
+    scope: text(pick(raw, ['scope'], '')),
+    deliverables,
+    acceptance: text(pick(raw, ['successCriteria'], '')),
+    assumptions: text(pick(raw, ['assumptions'], '')),
+    constraints: text(pick(raw, ['constraints'], '')),
+    status: pick(raw, ['status'], 'DRAFT'),
+    customer: text(project?.customer || ''),
+    manager: text(project?.manager || ''),
+    members: project?.members || [],
+    confirmedBy: text(pick(raw, ['confirmedBy'], '')),
+    confirmedAt: pick(raw, ['confirmedAt'], ''),
+    updatedAt: pick(raw, ['updatedAt', 'createdAt'], '')
   }
 }
 
 // ---------------------------------------------------------------- 工时
+/** 单条工时（api.js 已将周工时单展开为「明细行 + sheetId」） */
 export function toTimesheet(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'timesheetId', 'timesheet_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    taskId: text(pick(payload, ['taskId', 'task_id'])),
-    taskName: text(pick(payload, ['taskName', 'task_name'])),
-    user: text(pick(payload, ['user', 'userName', 'user_name', 'employeeName', 'employee_name'])),
-    date: pick(payload, ['date', 'workDate', 'work_date'], ''),
-    hours: num(pick(payload, ['hours', 'workHours', 'work_hours'], 0)),
-    workType: pick(payload, ['workType', 'work_type'], 'NORMAL'),
-    note: text(pick(payload, ['note', 'remark', 'description'])),
+    id: text(pick(payload, ['id'], '')),
+    sheetId: text(pick(payload, ['sheetId'], '')),
+    timesheetNo: text(pick(payload, ['timesheetNo'], '')),
+    projectId: text(pick(payload, ['projectId'], '')),
+    projectName: text(pick(payload, ['projectName'], '')),
+    taskId: text(pick(payload, ['taskId'], '')),
+    taskName: text(pick(payload, ['taskName'], '')),
+    user: text(pick(payload, ['userName', 'user'], '')),
+    date: pick(payload, ['workDate', 'weekStart', 'date'], ''),
+    weekStart: pick(payload, ['weekStart'], ''),
+    weekEnd: pick(payload, ['weekEnd'], ''),
+    hours: num(pick(payload, ['hours', 'totalHours'], 0)),
+    workType: text(pick(payload, ['workType'], '')),
+    note: text(pick(payload, ['workContent', 'remark'])),
     status: pick(payload, ['status'], 'DRAFT'),
-    approver: text(pick(payload, ['approver', 'approverName', 'approver_name'])),
-    approvedAt: pick(payload, ['approvedAt', 'approved_at'], ''),
-    submittedAt: pick(payload, ['submittedAt', 'submitted_at'], ''),
-    approveComment: text(pick(payload, ['approveComment', 'approve_comment', 'comment']))
+    approver: text(pick(payload, ['approver'], '')),
+    approvedAt: pick(payload, ['approvedAt'], ''),
+    submittedAt: pick(payload, ['submittedAt'], ''),
+    approveComment: text(pick(payload, ['rejectReason'], ''))
   }
 }
 
 // ---------------------------------------------------------------- 问题 / 变更
 export function toIssue(payload = {}) {
-  const type = String(pick(payload, ['type'], 'ISSUE')).toUpperCase()
+  const type = String(pick(payload, ['itemType', 'type'], 'ISSUE')).toUpperCase()
   return {
-    id: text(pick(payload, ['id', 'issueId', 'issue_id', 'riskId', 'risk_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    no: text(pick(payload, ['no', 'code', 'issueNo', 'issue_no'])),
+    id: text(pick(payload, ['id', 'issueId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    projectName: text(pick(payload, ['projectName'])),
+    no: text(pick(payload, ['issueNo', 'no'])),
     type: type === 'RISK' ? 'RISK' : 'ISSUE',
-    title: text(pick(payload, ['title', 'name', 'subject'])),
-    level: pick(payload, ['level', 'severity', 'riskLevel', 'risk_level'], 'MEDIUM'),
-    status: pick(payload, ['status'], 'OPEN'),
-    owner: text(pick(payload, ['owner', 'ownerName', 'owner_name'])),
-    raisedAt: pick(payload, ['raisedAt', 'raised_at', 'createdAt', 'created_at'], ''),
-    dueDate: pick(payload, ['dueDate', 'due_date', 'targetDate', 'target_date'], ''),
-    impact: text(pick(payload, ['impact', 'impactDescription', 'impact_description'])),
-    action: text(pick(payload, ['action', 'mitigation', 'responsePlan', 'response_plan']))
+    title: text(pick(payload, ['title'])),
+    level: pick(payload, ['severity', 'level'], 'MEDIUM'),
+    status: mapEnum(ISSUE_STATUS_TO_VIEW, pick(payload, ['status'], 'OPEN'), 'OPEN'),
+    owner: text(pick(payload, ['ownerName', 'owner'])),
+    raisedAt: pick(payload, ['raisedOn', 'raisedAt'], ''),
+    dueDate: pick(payload, ['dueDate'], ''),
+    // 契约只有 description/resolution：「影响」取描述，「应对」取处理结果
+    impact: text(pick(payload, ['description', 'impact'])),
+    action: text(pick(payload, ['resolution', 'action']))
   }
 }
 
 export function toChange(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'changeId', 'change_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    no: text(pick(payload, ['no', 'code', 'changeNo', 'change_no'])),
-    title: text(pick(payload, ['title', 'name', 'subject'])),
-    reason: text(pick(payload, ['reason', 'description'])),
-    scopeImpact: text(pick(payload, ['scopeImpact', 'scope_impact', 'impact'])),
-    budgetDelta: num(pick(payload, ['budgetDelta', 'budget_delta', 'budgetImpact', 'budget_impact'], 0)),
-    scheduleDeltaDays: num(pick(payload, ['scheduleDeltaDays', 'schedule_delta_days',
-      'scheduleImpactDays', 'schedule_impact_days'], 0)),
-    status: pick(payload, ['status'], 'PENDING'),
-    requester: text(pick(payload, ['requester', 'requesterName', 'requester_name', 'createdBy', 'created_by'])),
-    approver: text(pick(payload, ['approver', 'approverName', 'approver_name'])),
-    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
-    decidedAt: pick(payload, ['decidedAt', 'decided_at', 'approvedAt', 'approved_at'], ''),
-    comment: text(pick(payload, ['comment', 'opinion']))
+    id: text(pick(payload, ['id', 'changeId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    projectName: text(pick(payload, ['projectName'])),
+    no: text(pick(payload, ['crNo', 'no'])),
+    title: text(pick(payload, ['title'])),
+    reason: text(pick(payload, ['description', 'reason'])),
+    scopeImpact: text(pick(payload, ['impactScope', 'scopeImpact'])),
+    budgetDelta: num(pick(payload, ['impactCost', 'budgetDelta'], 0)),
+    scheduleDeltaDays: num(pick(payload, ['impactDays', 'scheduleDeltaDays'], 0)),
+    status: mapEnum(CHANGE_STATUS_TO_VIEW, pick(payload, ['status'], 'DRAFT'), 'DRAFT'),
+    requester: text(pick(payload, ['requesterName', 'requester'])),
+    approver: text(pick(payload, ['approver'])),
+    createdAt: pick(payload, ['createdAt'], ''),
+    decidedAt: pick(payload, ['decidedAt'], ''),
+    comment: text(pick(payload, ['decisionNote', 'comment']))
   }
 }
 
 // ---------------------------------------------------------------- 成本 / 收入 / 开票 / 损益
 export function toCost(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'costId', 'cost_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    no: text(pick(payload, ['no', 'code', 'costNo', 'cost_no'])),
-    type: mapEnum(COST_TYPE_TO_VIEW, pick(payload, ['type', 'costType', 'cost_type'], 'EXPENSE'), 'EXPENSE'),
-    typeLabel: text(pick(payload, ['typeLabel', 'type_label'])),
-    category: text(pick(payload, ['category', 'categoryName', 'category_name'])),
-    description: text(pick(payload, ['description', 'remark'])),
-    amount: num(pick(payload, ['amount', 'costAmount', 'cost_amount'], 0)),
-    date: pick(payload, ['date', 'costDate', 'cost_date', 'occurredAt', 'occurred_at'], ''),
-    source: text(pick(payload, ['source', 'sourceType', 'source_type'])),
-    status: pick(payload, ['status'], 'CONFIRMED')
+    id: text(pick(payload, ['id', 'costId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    projectName: text(pick(payload, ['projectName'])),
+    no: text(pick(payload, ['costNo', 'no'])),
+    type: mapEnum(COST_TYPE_TO_VIEW, pick(payload, ['costType', 'type'], 'EXPENSE'), 'EXPENSE'),
+    typeLabel: text(pick(payload, ['costTypeLabel'], '')),
+    // 契约无成本类别字段：录入时类别写入 vendor，回读映射为「类别」列
+    category: text(pick(payload, ['vendor', 'category'])),
+    description: text(pick(payload, ['description'])),
+    amount: num(pick(payload, ['amount'], 0)),
+    hours: num(pick(payload, ['hours'], 0)),
+    date: pick(payload, ['incurredOn', 'date'], ''),
+    source: text(pick(payload, ['sourceType', 'source'], '')),
+    status: 'CONFIRMED'
   }
 }
 
 export function toRevenue(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'revenueId', 'revenue_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    no: text(pick(payload, ['no', 'code', 'revenueNo', 'revenue_no'])),
-    method: mapEnum(REVENUE_METHOD_TO_VIEW, pick(payload, ['method', 'recognitionMethod',
-      'recognition_method'], 'MILESTONE'), 'MILESTONE'),
-    milestoneId: text(pick(payload, ['milestoneId', 'milestone_id'])),
-    milestoneName: text(pick(payload, ['milestoneName', 'milestone_name'])),
-    period: text(pick(payload, ['period', 'accountingPeriod', 'accounting_period'])),
-    amount: num(pick(payload, ['amount', 'recognizedAmount', 'recognized_amount'], 0)),
-    percent: ratioOf(pick(payload, ['percent', 'percentage', 'progress'], 0)),
-    recognizedAt: pick(payload, ['recognizedAt', 'recognized_at', 'date'], ''),
-    status: pick(payload, ['status'], 'RECOGNIZED'),
-    note: text(pick(payload, ['note', 'remark']))
+    id: text(pick(payload, ['id', 'revenueId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    no: text(pick(payload, ['revenueNo', 'no'])),
+    method: mapEnum(REVENUE_METHOD_TO_VIEW, pick(payload, ['method'], 'MILESTONE'), 'MILESTONE'),
+    milestoneId: text(pick(payload, ['milestoneId'], '')),
+    milestoneName: text(pick(payload, ['milestoneName'], '')),
+    // 契约收入记录无会计期间，按确认日期归月
+    period: String(pick(payload, ['recognizedOn', 'period'], '')).slice(0, 7),
+    amount: num(pick(payload, ['amount'], 0)),
+    percent: ratioOf(pick(payload, ['percent'], 0)),
+    recognizedAt: pick(payload, ['recognizedOn', 'recognizedAt'], ''),
+    status: 'RECOGNIZED',
+    note: text(pick(payload, ['remark', 'note']))
   }
 }
 
 export function toBillingPlan(payload = {}) {
   return {
-    id: text(pick(payload, ['id', 'billingPlanId', 'billing_plan_id'])),
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    no: text(pick(payload, ['no', 'code', 'billingNo', 'billing_no'])),
-    name: text(pick(payload, ['name', 'planName', 'plan_name', 'title'])),
-    milestoneId: text(pick(payload, ['milestoneId', 'milestone_id'])),
-    milestoneName: text(pick(payload, ['milestoneName', 'milestone_name'])),
-    amount: num(pick(payload, ['amount', 'planAmount', 'plan_amount'], 0)),
-    plannedDate: pick(payload, ['plannedDate', 'planned_date'], ''),
-    invoicedDate: pick(payload, ['invoicedDate', 'invoiced_date'], ''),
-    receivedDate: pick(payload, ['receivedDate', 'received_date'], ''),
-    invoiceNo: text(pick(payload, ['invoiceNo', 'invoice_no'])),
+    id: text(pick(payload, ['id', 'planId'])),
+    projectId: text(pick(payload, ['projectId'])),
+    projectName: text(pick(payload, ['projectName'])),
+    no: `INV-${String(num(pick(payload, ['seqNo'], 0))).padStart(4, '0')}`,
+    seqNo: num(pick(payload, ['seqNo'], 0)),
+    name: text(pick(payload, ['name'])),
+    milestoneId: text(pick(payload, ['milestoneId'], '')),
+    milestoneName: text(pick(payload, ['milestoneName'], '')),
+    amount: num(pick(payload, ['amount'], 0)),
+    plannedDate: pick(payload, ['planDate', 'plannedDate'], ''),
+    invoicedDate: pick(payload, ['invoicedAt'], ''),
+    receivedDate: '',
+    invoiceNo: text(pick(payload, ['invoiceNo'], '')),
     status: pick(payload, ['status'], 'PLANNED')
   }
 }
 
+/** 项目损益（ProfitLoss）→ 视图财务模型：成本结构、收入结构、开票与预算执行按契约字段推导 */
 export function toFinance(payload = {}) {
-  const costByType = pick(payload, ['costByType', 'cost_by_type'], []) || []
-  const revenueByMethod = pick(payload, ['revenueByMethod', 'revenue_by_method'], []) || []
-  const billing = payload.billing || {}
-  const totalCost = num(pick(payload, ['totalCost', 'total_cost'], 0))
+  const totalCost = num(pick(payload, ['totalCost'], 0))
+  const recognizedRevenue = num(pick(payload, ['recognizedRevenue'], 0))
+  const contractAmount = num(pick(payload, ['contractAmount'], 0))
+  const budgetAmount = num(pick(payload, ['budgetAmount'], 0))
+  const costRows = [
+    { type: 'LABOR', label: '人工成本', amount: num(pick(payload, ['laborCost'], 0)) },
+    { type: 'EXPENSE', label: '费用成本', amount: num(pick(payload, ['expenseCost'], 0)) },
+    { type: 'PROCUREMENT', label: '采购成本', amount: num(pick(payload, ['purchaseCost'], 0)) },
+    { type: 'OTHER', label: '其他成本', amount: num(pick(payload, ['otherCost'], 0)) }
+  ].map(item => ({ ...item, ratio: totalCost > 0 ? item.amount / totalCost : 0 }))
   return {
-    projectId: text(pick(payload, ['projectId', 'project_id'])),
-    projectName: text(pick(payload, ['projectName', 'project_name'])),
-    contractAmount: num(pick(payload, ['contractAmount', 'contract_amount'], 0)),
-    budgetAmount: num(pick(payload, ['budgetAmount', 'budget_amount'], 0)),
-    recognizedRevenue: num(pick(payload, ['recognizedRevenue', 'recognized_revenue'], 0)),
-    recognitionRate: ratioOf(pick(payload, ['recognitionRate', 'recognition_rate'], 0)),
+    projectId: text(pick(payload, ['projectId'], '')),
+    projectNo: text(pick(payload, ['projectNo'], '')),
+    projectName: text(pick(payload, ['name', 'projectName'], '')),
+    contractAmount,
+    budgetAmount,
+    recognizedRevenue,
+    recognitionRate: contractAmount > 0 ? recognizedRevenue / contractAmount : 0,
     totalCost,
-    pendingCost: num(pick(payload, ['pendingCost', 'pending_cost'], 0)),
-    grossProfit: num(pick(payload, ['grossProfit', 'gross_profit'], 0)),
-    grossMargin: ratioOf(pick(payload, ['grossMargin', 'gross_margin'], 0)),
-    budgetConsumed: ratioOf(pick(payload, ['budgetConsumed', 'budget_consumed'], 0)),
-    costByType: costByType.map(item => ({
-      type: mapEnum(COST_TYPE_TO_VIEW, pick(item, ['type'], 'EXPENSE'), 'EXPENSE'),
-      label: text(pick(item, ['label'], '')),
-      amount: num(pick(item, ['amount'], 0)),
-      ratio: ratioOf(pick(item, ['ratio'], 0))
-    })),
-    revenueByMethod: revenueByMethod.map(item => ({
-      method: mapEnum(REVENUE_METHOD_TO_VIEW, pick(item, ['method'], 'MILESTONE'), 'MILESTONE'),
-      label: text(pick(item, ['label'], '')),
-      amount: num(pick(item, ['amount'], 0)),
-      ratio: ratioOf(pick(item, ['ratio'], 0))
-    })),
+    pendingCost: 0,
+    grossProfit: num(pick(payload, ['grossProfit'], recognizedRevenue - totalCost)),
+    grossMargin: ratioOf(pick(payload, ['grossMargin'], 0)),
+    budgetConsumed: budgetAmount > 0 ? totalCost / budgetAmount : 0,
+    budgetVariance: num(pick(payload, ['budgetVariance'], budgetAmount - totalCost)),
+    costByType: costRows,
+    revenueByMethod: recognizedRevenue > 0
+      ? [{ method: 'MILESTONE', label: '已确认收入', amount: recognizedRevenue, ratio: 1 }]
+      : [],
     billing: {
-      planned: num(pick(billing, ['planned'], 0)),
-      invoiced: num(pick(billing, ['invoiced'], 0)),
-      received: num(pick(billing, ['received'], 0)),
-      overdue: num(pick(billing, ['overdue'], 0)),
-      overdueCount: num(pick(billing, ['overdueCount', 'overdue_count'], 0))
+      planned: 0,
+      invoiced: num(pick(payload, ['invoicedAmount'], 0)),
+      received: 0,
+      overdue: 0,
+      overdueCount: 0
     },
-    budgetBreakdown: toBudget(payload.budgetBreakdown || payload.budget_breakdown || {}),
-    monthly: (payload.monthly || []).map(item => ({
-      period: text(pick(item, ['period', 'month'])),
-      labor: num(pick(item, ['labor'], 0)),
-      expense: num(pick(item, ['expense'], 0)),
-      procurement: num(pick(item, ['procurement'], 0)),
-      total: num(pick(item, ['total'], 0))
-    }))
+    budgetBreakdown: toBudget(payload.budgets || []),
+    // 契约无月度成本聚合，趋势表按空态展示
+    monthly: []
   }
 }
 
@@ -448,9 +540,18 @@ export function toFinance(payload = {}) {
 export function toProjectQuery(params = {}) {
   return {
     keyword: params.keyword || undefined,
-    status: params.status && params.status !== 'ALL' ? params.status : undefined,
-    type: params.type && params.type !== 'ALL' ? params.type : undefined,
-    managerName: params.manager && params.manager !== 'ALL' ? params.manager : undefined,
+    status: params.status && params.status !== 'ALL'
+      ? mapEnum({
+        DRAFT: 'DRAFT',
+        PENDING_APPROVAL: 'PENDING',
+        APPROVED: 'APPROVED',
+        REJECTED: 'REJECTED',
+        ACTIVE: 'APPROVED',
+        ON_HOLD: 'APPROVED',
+        CLOSED: 'APPROVED'
+      }, params.status, '') || undefined
+      : undefined,
+    managerName: undefined,
     page: params.page,
     size: params.size
   }
@@ -459,70 +560,80 @@ export function toProjectQuery(params = {}) {
 export function toProjectRequest(body = {}) {
   return {
     name: body.name,
-    code: body.code,
-    type: body.type,
-    customerName: body.customer,
-    managerName: body.manager,
-    department: body.department,
-    priority: body.priority,
-    startDate: body.startDate,
-    endDate: body.endDate,
-    contractAmount: body.contractAmount,
-    budgetAmount: body.budgetAmount,
-    description: body.description,
-    objective: body.objective,
-    scope: body.scope,
-    deliverables: body.deliverables,
-    acceptance: body.acceptance,
-    members: body.members,
-    tags: body.tags,
-    budget: body.budget
+    projectType: PROJECT_TYPE_TO_CONTRACT[String(body.type || '').toUpperCase()] || 'CUSTOMER',
+    customerName: body.customer || null,
+    managerName: body.manager || null,
+    department: body.department || null,
+    priority: body.priority || 'MEDIUM',
+    plannedStart: body.startDate || null,
+    plannedEnd: body.endDate || null,
+    contractAmount: body.contractAmount === '' ? 0 : num(body.contractAmount),
+    budgetAmount: body.budgetAmount === '' ? 0 : num(body.budgetAmount),
+    defaultHourlyRate: body.defaultHourlyRate === undefined ? undefined : num(body.defaultHourlyRate),
+    revenueMethod: body.revenueMethod || undefined,
+    description: body.description || null
   }
 }
 
 export function toCharterRequest(body = {}) {
+  const deliverables = Array.isArray(body.deliverables)
+    ? body.deliverables.filter(Boolean).join('\n')
+    : text(body.deliverables)
   return {
-    objective: body.objective,
-    scope: body.scope,
-    deliverables: body.deliverables,
-    acceptance: body.acceptance,
-    customerName: body.customer,
-    managerName: body.manager,
-    members: (body.members || []).map(item => ({
-      name: item.name,
-      role: item.role,
-      allocation: item.allocation
-    }))
+    objectives: body.objective || null,
+    scope: body.scope || null,
+    deliverables: deliverables || null,
+    successCriteria: body.acceptance || null,
+    status: body.status || 'DRAFT'
   }
 }
 
 export function toTaskRequest(body = {}) {
   return {
-    parentId: body.parentId || undefined,
-    wbs: body.wbs,
+    wbsId: body.wbsId || undefined,
     name: body.name,
-    ownerName: body.owner,
-    status: body.status,
-    priority: body.priority,
-    startDate: body.startDate,
-    endDate: body.endDate,
+    assigneeName: body.owner || null,
+    priority: body.priority || 'MEDIUM',
     progress: body.progress === undefined ? undefined : Math.round(ratioOf(body.progress) * 100),
-    estimateHours: body.estimateHours,
-    actualHours: body.actualHours,
-    milestoneId: body.milestoneId || undefined,
-    dependsOn: body.dependsOn
+    plannedStart: body.startDate || null,
+    plannedEnd: body.endDate || null,
+    estimatedHours: body.estimateHours === undefined ? 0 : num(body.estimateHours),
+    description: body.description || null
+  }
+}
+
+export function toTaskStatusRequest(body = {}) {
+  const status = mapEnum(TASK_STATUS_TO_CONTRACT, body.status, '')
+  return {
+    status: status || 'IN_PROGRESS',
+    progress: body.progress === undefined ? undefined : Math.round(ratioOf(body.progress) * 100),
+    comment: body.comment || null
+  }
+}
+
+export function toMilestoneRequest(body = {}) {
+  return {
+    name: body.name,
+    plannedDate: body.dueDate || null,
+    // 视图填百分比，契约要求 0-1 小数
+    weight: ratioOf(body.weight),
+    revenueAmount: body.amount === '' ? 0 : num(body.amount),
+    description: body.description || null
   }
 }
 
 export function toTimesheetRequest(body = {}) {
   return {
     projectId: body.projectId,
-    taskId: body.taskId,
-    workDate: body.date,
-    hours: body.hours,
-    workType: body.workType,
-    note: body.note,
-    submit: Boolean(body.submit)
+    weekStart: body.weekStart,
+    remark: body.remark || null,
+    entries: [{
+      taskId: body.taskId || null,
+      workDate: body.date,
+      hours: num(body.hours),
+      workContent: body.note || null,
+      billable: true
+    }]
   }
 }
 
@@ -530,63 +641,76 @@ export function toTimesheetQuery(params = {}) {
   return {
     projectId: params.projectId || undefined,
     status: params.status && params.status !== 'ALL' ? params.status : undefined,
-    user: params.user || undefined,
-    from: params.from || undefined,
-    to: params.to || undefined
+    page: params.page,
+    size: params.size
   }
 }
 
 export function toIssueRequest(body = {}) {
   return {
-    type: body.type,
+    itemType: body.type === 'RISK' ? 'RISK' : 'ISSUE',
     title: body.title,
-    level: body.level,
-    ownerName: body.owner,
-    dueDate: body.dueDate,
-    impact: body.impact,
-    action: body.action,
-    status: body.status
+    severity: body.level || 'MEDIUM',
+    ownerName: body.owner || null,
+    dueDate: body.dueDate || null,
+    // 契约无「影响/应对」独立字段：影响入描述，应对在解决时作为处理结果
+    description: body.impact || body.action || null
+  }
+}
+
+export function toIssueStatusRequest(body = {}) {
+  return {
+    status: mapEnum({
+      OPEN: 'OPEN',
+      TRACKING: 'IN_PROGRESS',
+      IN_PROGRESS: 'IN_PROGRESS',
+      RESOLVED: 'RESOLVED',
+      CLOSED: 'CLOSED'
+    }, body.status, 'RESOLVED'),
+    resolution: body.resolution || null
   }
 }
 
 export function toChangeRequest(body = {}) {
   return {
     title: body.title,
-    reason: body.reason,
-    scopeImpact: body.scopeImpact,
-    budgetDelta: body.budgetDelta,
-    scheduleDeltaDays: body.scheduleDeltaDays
+    description: body.reason || null,
+    impactScope: body.scopeImpact || null,
+    impactCost: Math.max(0, num(body.budgetDelta)),
+    impactDays: Math.max(0, Math.round(num(body.scheduleDeltaDays)))
   }
 }
 
 export function toCostRequest(body = {}) {
   return {
-    type: body.type,
-    category: body.category,
-    description: body.description,
-    amount: body.amount,
-    costDate: body.date,
-    source: body.source,
-    status: body.status
+    costType: COST_TYPE_TO_CONTRACT[String(body.type || 'EXPENSE').toUpperCase()] || 'EXPENSE',
+    amount: num(body.amount),
+    incurredOn: body.date || null,
+    // 契约无成本类别字段，类别写入 vendor 便于回读展示
+    vendor: body.category || null,
+    description: body.description || null
   }
 }
 
 export function toRevenueRequest(body = {}) {
   return {
-    method: body.method,
+    method: body.method || 'MILESTONE',
     milestoneId: body.milestoneId || undefined,
-    period: body.period,
-    amount: body.amount,
-    percent: body.percent,
-    recognizedAt: body.recognizedAt,
-    note: body.note,
-    status: body.status
+    percent: body.percent === undefined || body.percent === 0
+      ? undefined
+      : ratioOf(body.percent),
+    amount: num(body.amount) > 0 ? num(body.amount) : undefined,
+    recognizedOn: body.recognizedAt || null,
+    remark: body.note || null
   }
 }
 
 export function toApprovalRequest(body = {}) {
+  const rejected = String(body.decision || 'APPROVE').toUpperCase().startsWith('REJECT')
   return {
-    decision: String(body.decision || 'APPROVE').toUpperCase().startsWith('REJECT') ? 'REJECT' : 'APPROVE',
-    comment: body.comment || ''
+    comment: rejected ? null : (body.comment || ''),
+    reason: rejected ? (body.comment || '审批驳回') : null
   }
 }
+
+export { BUDGET_KEY_TO_CATEGORY }

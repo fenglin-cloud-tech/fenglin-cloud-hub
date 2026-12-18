@@ -1,10 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import StatusState from '../StatusState.vue'
 import StatusBadge from '../StatusBadge.vue'
 import PermissionNote from '../PermissionNote.vue'
 import { PM_PERMISSIONS } from '../../constants'
-import { compactCurrency, currency, dateText } from '../../format'
+import { compactCurrency, currency, dateText, today } from '../../format'
 import { missingPermissionNotes } from '../../permissions'
 
 const props = defineProps({
@@ -18,7 +18,10 @@ const props = defineProps({
   permissionSet: { type: Object, required: true }
 })
 
-const emit = defineEmits(['retry', 'update'])
+const emit = defineEmits(['retry', 'update', 'create'])
+
+const showForm = ref(false)
+const form = reactive({ name: '', amount: 0, plannedDate: today(), error: '' })
 
 const totals = computed(() => {
   const sum = statuses => props.plans
@@ -34,6 +37,26 @@ const totals = computed(() => {
 
 const planTotal = computed(() => props.plans.reduce((total, item) => total + Number(item.amount || 0), 0))
 const permissionNotes = computed(() => missingPermissionNotes(props.permissionSet, [PM_PERMISSIONS.REVENUE_WRITE]))
+
+function submitForm() {
+  if (!form.name.trim()) {
+    form.error = '请填写开票节点名称'
+    return
+  }
+  if (!(Number(form.amount) > 0)) {
+    form.error = '开票金额必须大于 0'
+    return
+  }
+  emit('create', {
+    name: form.name.trim(),
+    amount: Number(form.amount),
+    plannedDate: form.plannedDate
+  })
+  form.name = ''
+  form.amount = 0
+  form.error = ''
+  showForm.value = false
+}
 </script>
 
 <template>
@@ -66,6 +89,23 @@ const permissionNotes = computed(() => missingPermissionNotes(props.permissionSe
       title="开票与收款操作已按权限收起"
       description="当前角色可查看开票计划，以下操作已隐藏或禁用："
     />
+
+    <div class="pm-toolbar">
+      <span class="pm-muted" style="font-size: 11.5px;">按合同约定登记预付款与里程碑开票节点，开票后可在下方登记发票号。</span>
+      <button v-if="canWrite" class="pm-btn copper small" type="button" @click="showForm = !showForm">
+        {{ showForm ? '收起' : '+ 新增开票计划' }}
+      </button>
+    </div>
+
+    <div v-if="showForm" class="pm-card">
+      <div class="pm-inline-form">
+        <input v-model="form.name" class="pm-input" placeholder="开票节点名称" aria-label="开票节点名称" />
+        <input v-model.number="form.amount" class="pm-input" type="number" min="0" placeholder="开票金额" aria-label="开票金额" />
+        <input v-model="form.plannedDate" class="pm-input" type="date" aria-label="计划开票日期" />
+        <button class="pm-btn primary small" type="button" :disabled="saving" @click="submitForm">保存</button>
+      </div>
+      <p v-if="form.error" class="pm-error" style="padding: 0 16px 12px;">{{ form.error }}</p>
+    </div>
 
     <StatusState v-if="loading" state="loading" title="正在加载开票计划…" />
     <StatusState

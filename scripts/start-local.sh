@@ -186,6 +186,8 @@ start_web fl-oac-app "$ROOT/web/oac-app/dist" 5181 ""
 start_web fl-scm-app "$ROOT/web/scm-app/dist" 5182 ""
 CRM_APP_PORT="${FL_CRM_APP_PORT:-5183}"
 start_web fl-crm-app "$ROOT/web/crm-app/dist" "$CRM_APP_PORT" ""
+PM_APP_PORT="${FL_PM_APP_PORT:-5184}"
+start_web fl-pm-app "$ROOT/web/pm-app/dist" "$PM_APP_PORT" ""
 sleep 1
 
 cat <<EOF
@@ -202,6 +204,7 @@ cat <<EOF
   协同办公微应用     http://localhost:5181
   供应链微应用       http://localhost:5182
   客户域微应用       http://localhost:${CRM_APP_PORT}
+  项目域微应用       http://localhost:${PM_APP_PORT}
   项目域服务         http://localhost:${PM_PORT}
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
