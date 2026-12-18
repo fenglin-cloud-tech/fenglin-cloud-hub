@@ -1,4 +1,4 @@
-# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备）
+# 丰麟云枢（Fenglin Cloud Hub）P1 平台底座 + P1 统一工作台 + P3 组织人事 + P5 组织人事×费用联动 + P7 财务会计 + P8 考勤与排班 + P9 固定资产 + P13 合同全生命周期 + P15 薪酬与个税 + P16 协同办公 + P17 招聘与人才 / 绩效与目标 + P21 应收与收入 / 应付与结算 + P23 全面预算 / 税务与发票 + P25 供应链三单元 + P27 客户域三单元（P0 八单元收口，丰麟云人力五单元齐备，P1 财务域五单元齐备：总账、应收、应付、预算、税务；供应链域供应商/采购/库存三单元齐备；客户域客户 360/线索与商机/报价与销售合同三单元齐备）
 
 > 企业综合管理操作系统 / 企业数字化中枢
 > 架构基线：微服务中台 + 业务域产品矩阵 + 开放 API 生态
@@ -17,6 +17,7 @@
 > P21 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·应收与收入」（FL-FIN-01）与「丰麟云财务·应付与结算」（FL-FIN-02）：往来单位主数据、销售发票与收入确认、收款登记与核销、应收账龄与信用额度、催收提醒；采购发票登记、付款与核销、预付款、应付账龄；自动凭证复用 P7 总账（1122/1123/2202/6001/2221/1002），发布 `fl.fin.ar.invoice.issued`、`fl.fin.ar.receipt.registered`、`fl.fin.ap.invoice.registered`、`fl.fin.ap.payment.completed` 四类事件；应用中心新增 `fl-fin-ar`「应收与收入」`/apps/fin?tab=ar`、`fl-fin-ap`「应付与结算」`/apps/fin?tab=ap`，P1 财务往来闭环（费用 → 总账 → 应收应付）打通，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 partners/ar/ap 部分。
 > P23 在 `domains/fin` + `web/fin-app` 补齐「丰麟云财务·全面预算」（FL-FIN-04）与「丰麟云财务·税务与发票」（FL-FIN-05）：预算模型与版本（年度/季度/月度，法人/部门/成本中心/项目/科目维度，`DRAFT→SUBMITTED→APPROVED→LOCKED` 状态机）、按期间预算项编制、占用（COMMITTED）/实际（ACTUAL）执行数、差异分析、阈值预警与预算检查（可配置强控）；税率税码、销项/进项发票池、发票查验、增值税汇总（销项−进项 + 留抵）、附加税、企业所得税预缴、纳税申报、税款缴纳与税务台账；申报与缴款自动生成总账凭证（6403/6801/2221/1002），发布 `fl.fin.budget.approved.v1`、`fl.fin.budget.alert.v1`、`fl.fin.tax.filed.v1`；应用中心新增 `fl-fin-budget`「全面预算」`/apps/fin?tab=budget`、`fl-fin-tax`「税务与发票」`/apps/fin?tab=tax`，**P1 财务域五个单元（总账、应收、应付、预算、税务）自此齐备**，契约见 `ecosystem/contracts/openapi/fin.yaml` 的 budget/tax 部分。
 > P25 在 `domains/scm` + `web/scm-app` 交付「丰麟云供应链」三单元：供应商管理（档案、分类/等级、准入审核、资质元数据、冻结/黑名单、季度绩效评分与 A+/A/B/C/D 评级）、采购管理（请购单→审批→询价比价→定标生成采购订单→订单审批→收货→退货）、库存管理（多仓/库位/批次、收货入库、出库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）；统一入口 `/apps/scm?tab=supplier|purchase|inventory`，真实接口 `/api/scm/**`，契约见 `ecosystem/contracts/openapi/scm.yaml`，发布 `fl.scm.supplier.approved.v1`、`fl.scm.purchase.order.approved.v1`、`fl.scm.inventory.stock.changed.v1` 等事件。
+> P27 在 `domains/crm` + `web/crm-app` 交付「丰麟云客户」三单元：客户 360（客户主数据、联系人、标签、活动时间线，聚合商机/报价/合同与 FIN 应收发票、SCM 订单只读快照）、线索与商机（来源/状态、线索转客户同事务建客户与商机、商机阶段推进与赢率预测、赢输原因与竞争对手）、报价与销售合同（多版本报价、行项目、折扣审批、转销售合同，合同条款/金额/分期/签署/履约/终止）；统一入口 `/apps/crm?tab=account|lead|quote`，真实接口 `/api/crm/**`，契约见 `ecosystem/contracts/openapi/crm.yaml`，发布 `fl.crm.account.created.v1`、`fl.crm.lead.converted.v1`、`fl.crm.opportunity.won.v1`、`fl.crm.quote.approved.v1`、`fl.crm.contract.signed.v1`。
 
 ---
 
@@ -82,7 +83,12 @@
 | 库存管理（P25 / FL-SCM-03） | 独立入口 `/apps/scm?tab=inventory`：多仓库/库位、物料与安全库存、实时库存与移动加权平均成本、收货入库、出库、调拨、预留/释放、盘点计划（录入→完成→差异调整）、安全库存预警与库存估值 |
 | 供应链服务与契约（P25） | `domains/scm` 独立服务（8094）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__scm_rls.sql`）；状态机 `DRAFT/PENDING/APPROVED/REJECTED/CLOSED` 等，非法跳转 409；契约 `scm.yaml` 覆盖供应商/采购/库存 52 个路径与 60+ schema |
 | 供应链权限点（P25） | `scm:supplier:read/write/approve`、`scm:purchase:read/write/approve`、`scm:inventory:read/write/adjust`（IAM `V20__scm_permissions.sql`，平台管理员/租户管理员/采购经理/采购员/仓管员/财务按职责授予） |
-| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）与 P17 两个入口同为中心已订阅项（订阅 21 / 总数 23），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
+| 客户 360（P27 / FL-CRM-01） | 独立入口 `/apps/crm?tab=account`：客户档案（编码自动生成、等级 KA/A/B/C、状态 ACTIVE/INACTIVE、标签、联系人、上级集团）、客户列表筛选分页、客户详情与 360 聚合（商机管道金额/加权预测、报价、合同、应收发票与订单只读快照、最近活动）、联系人新增、标签维护、活动时间线（按客户与全局聚合） |
+| 线索与商机（P27 / FL-CRM-02） | 独立入口 `/apps/crm?tab=lead`：线索池（来源/状态/负责人筛选）、新建与编辑、线索确认、线索作废（须填原因）、线索转客户（同事务建档客户 + 资格阶段商机 + 首要联系人 + 发布 `fl.crm.lead.converted.v1`）；商机看板（阶段列与金额汇总）、商机详情、逐级推进 `QUALIFICATION→SOLUTION→NEGOTIATION`、赢单（仅谈判阶段，记录赢单原因）/输单、赢率与预测金额刷新、竞争对手登记 |
+| 报价与销售合同（P27 / FL-CRM-03） | 独立入口 `/apps/crm?tab=quote`：报价单多版本（`quoteNo` 版本递增、历史版本保留审批痕迹）、行项目（编码/名称/规格/单位/数量/标准价/成交单价）、折扣审批（≤10% 提交自动审批，>10% 须 `crm:quote:approve` 审批，驳回须填原因）、报价转销售合同；合同列表/详情、条款与分期、提交签署→签署→履约→完成/终止 |
+| 客户域服务与契约（P27） | `domains/crm` 独立服务（8095）与独立库（Flyway `V1__init.sql`/`V2__outbox.sql`/`V3__seed.sql` + PostgreSQL `V100__crm_rls.sql`）；状态机 `NEW→QUALIFIED→CONVERTED`、`QUALIFICATION→SOLUTION→NEGOTIATION→WON/LOST`、`DRAFT→PENDING→APPROVED/REJECTED`、`DRAFT→PENDING→SIGNED→PERFORMING→COMPLETED/TERMINATED`，非法跳转 409；契约 `crm.yaml` 覆盖 33 个路径、30+ schema 与 5 个事件 schema |
+| 客户域权限点（P27） | `crm:account:read/write`、`crm:lead:read/write`、`crm:opportunity:read/write`、`crm:quote:read/write/approve`、`crm:contract:read/write`（IAM `V21__crm_permissions.sql`，平台管理员/租户管理员全量，销售经理含审批，销售代表不含审批） |
+| P0 八单元收口 | 应用中心八个单元 `fl-exp`、`fl-hcm`、`fl-hcm-att`、`fl-fin`、`fl-asset`、`fl-ctr`、`fl-pay`、`fl-oa` 均为 `SUBSCRIBED + READY` 并可 `launch`；`fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`（三单元入口 `fl-scm-supplier/purchase/inventory`）、`fl-crm`（三单元入口 `fl-crm-account/lead/quote`）与 P17 两个入口同为中心已订阅项（订阅 24 / 总数 26），冒烟脚本逐单元断言可用性与入口，浏览器逐一打开无 404/降级 |
 | 管理端 | 独立前端、独立网关、独立客户端 `fl-admin`，仅平台管理员可登录 |
 | 数据库迁移 | Flyway 版本化迁移；H2 本地测试与 PostgreSQL 共用可移植 DDL，PG 专属 RLS 单独迁移目录 |
 | 限流 | 网关按租户令牌桶限流（默认关闭），超限 429 + `Retry-After` |
@@ -150,6 +156,8 @@ scripts/stop-local.sh
 | 协同办公服务 | http://localhost:8093 | `/api/oac/**`（端口被占用时用 `FL_OAC_PORT=18093` 覆盖，脚本会同步设置网关 `FL_OAC_URI`） |
 | 供应链微应用（独立） | http://localhost:5182 | 独立构建的 ESM 模块，由工作台 `/apps/scm` 动态装载，`tab=supplier` / `purchase` / `inventory` |
 | 供应链服务 | http://localhost:8094 | `/api/scm/**`（端口被占用时用 `FL_SCM_PORT=18094` 覆盖，脚本会同步设置网关 `FL_SCM_URI`） |
+| 客户域微应用（独立） | http://localhost:5183 | 独立构建的 ESM 模块，由工作台 `/apps/crm` 动态装载，`tab=account` / `lead` / `quote`（端口占用时用 `FL_CRM_APP_PORT` 覆盖） |
+| 客户域服务 | http://localhost:8095 | `/api/crm/**`（端口被占用时用 `FL_CRM_PORT=18095` 覆盖，脚本会同步设置网关 `FL_CRM_URI`） |
 
 ### 2.3 演示账号
 
@@ -183,6 +191,7 @@ scripts/stop-local.sh
 12. 合同全生命周期（真实 `/api/grc/**`）：`tenantadmin` 登录 → 应用中心 →「合同全生命周期」→ 合同看板核对总数/执行中/待审批/待签署/到期 → 合同列表「起草合同」选择类型、相对方、负责人与起止日期保存草稿 → 详情「提交审批」→「审批」通过 →「签署」→「变更」金额/到期日 →「续签」生成新合同 → 对新合同再次提交/审批/签署后「终止」→「归档」；在「到期提醒」点击「扫描到期提醒」后查看清单。全流程请求均为真实 `/api/grc/**`，可通过浏览器 Network 面板确认无 mock。
 13. 薪酬与个税（真实 `/api/pay/**`）：`hradmin`（或 `tenantadmin`）登录 → 应用中心 →「丰麟云人力·薪酬与个税」→ 薪酬看板核对本期应发/实发/个税/社保与部门分布 → 员工薪资档案检索并编辑基本工资、津贴、绩效、社保基数与工资卡 → 薪资项目与社保配置核对 → 算薪向导（2026-12）执行试算 → 提交审批 → 审批通过 → 锁定本期（同时发放工资条、生成银行代发文件）→ 工资表逐人明细 → 工资条与个税明细 → 「银行代发」下载 `代发工资-2026-12.csv`。`zhangsan` 登录进入同一应用只能看到「我的工资条」且仅 1 条本人记录；`caiwu` 登录财务会计「凭证」可看到来源为薪酬的工资凭证（借 660207 职工薪酬 / 贷 2212、2213、2222、1002）。全流程请求均为真实 `/api/pay/**`，无 mock。
 14. 协同办公（真实 `/api/oac/**`）：`tenantadmin`（或 OA 管理员）登录 → 应用中心 →「协同办公」→ 协同首页核对未读公告/今日会议/待办/进行中任务/文档总量 → 公告中心「发布公告」（标题+正文+类别+置顶）→ 列表出现「已发布」记录 → 打开详情「标记已读」→ 已读回执区出现本人回执（重复阅读不重复计数）→ 文档库新建文档 → 「上传版本」填写变更说明，版本号 v1 → v2，版本历史两条 → 会议室与预约选择会议室与时段预约成功，再用同一会议室同一时段预约应提示「会议室在该时段已被占用」→ 保存会议纪要 → 任务看板新建任务，按「开始处理 → 提交验收 → 验收通过」流转到已完成（已完成不可回退）。全流程请求均为真实 `/api/oac/**`，页面右上角显示「真实接口」且无「演示数据」标记。
+15. 客户域（真实 `/api/crm/**`）：`tenantadmin` 登录 → 应用中心 →「丰麟云客户·线索与商机」→ 线索池新建线索 → 详情「转客户」填写客户名称（自动建档客户 + 资格阶段商机）→ 商机看板打开商机 → 依次推进「需求确认 → 方案报价 → 商务谈判」→ 详情「赢单判定」记录赢单原因 → 切到「报价与销售合同」→ 新建报价单（行项目与折扣）→ 提交审批 → 审批通过（折扣 >10% 时须 `crm:quote:approve`）→ 转销售合同 → 合同详情「提交签署流程」→「确认签署」→ 回到「客户 360」查看该客户 360 聚合（在谈金额、报价、合同、发票快照与活动时间线）。全流程命中 `/api/crm/**`，无 mock。
 
 也可直接运行：
 
@@ -257,16 +266,18 @@ npm test -w @fl/oac-app
 # 供应链微应用组件、适配层与 mock 接口测试
 npm test -w @fl/scm-app
 
+# 客户域微应用组件、适配层与 mock 接口测试
+npm test -w @fl/crm-app
+
 # 全链路冒烟（需服务已启动）
 python3 scripts/smoke-test.py
 
-# 本机 8087/8088 被预览代理占用时（本次联调环境即如此），按 README 变量覆盖端口
+# 本机 8087/8088 被预览代理占用时（本次联调环境即如此），按 README 变量覆盖端口；客户域前端 5183、服务 8095 可分别用 FL_CRM_APP_PORT / FL_CRM_PORT 覆盖
 FL_HCM_PORT=18087 FL_FIN_PORT=18088 \
 FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
 scripts/start-local.sh --no-build
 FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
 python3 scripts/smoke-test.py
-
 # PostgreSQL 全量冒烟（需本地 PostgreSQL，建库见 deploy/postgres/init.sql）
 FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD=fenglin_p0 \
 SPRING_PROFILES_ACTIVE=postgres scripts/start-local.sh --no-build
@@ -871,7 +882,45 @@ python3 scripts/smoke-test.py
 | 采购真实联调 | 浏览器 `/apps/scm?tab=purchase` | 请购 PR-202612-0005 → 审批 → 询价 → 报价 6,400 → 定标 PO-202612-0005 → 审批 → 收货 5 → 退货 2，收货数回写 3/5 |
 | 库存真实联调 | 浏览器 `/apps/scm?tab=inventory` | 收货入库 → 出库 1 → 调拨 1（目标仓 +1）→ 盘点差异 -1 → 实盘 3、账面 3，移动加权成本与库存金额一致；预警显示工业交换机 4/10、缺口 6 |
 
-> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL`；供应链服务保持 8094、前端 5182。PostgreSQL 预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac/fl_scm` 十二个库，服务连接池叠加需将 `max_connections` 提升到 600 以上。
+> 端口说明：本机 8087（HCM 默认）与 8088（FIN 默认）被预览代理占用，联调统一使用 `FL_HCM_PORT=18087`、`FL_FIN_PORT=18088`，并同步 `FL_HCM_HEALTH_URL` / `FL_FIN_HEALTH_URL`；供应链服务保持 8094、前端 5182，客户域服务 8095、前端 5183。PostgreSQL 预建 `fl_iam/fl_tenant/fl_audit/fl_expense/fl_workbench/fl_hcm/fl_fin/fl_eam/fl_grc/fl_pay/fl_oac/fl_scm/fl_crm` 十三个库，服务连接池叠加需将 `max_connections` 提升到 600 以上。
+
+### 3.12 P27 客户域三单元集成说明（`crm-integration`）
+
+分支来源：客户域三单元后端 `7b7cf1f` + 前端 `0de8afd` 并入 P25 基线 `7c8856d`。两次 `--no-ff` 合并均无文本冲突（后端与前端改动文件不相交），但存在前后端契约与集成缺口，按“以契约为准、适配层消化、不改业务状态机”的原则修正：
+
+| # | 差异 | 契约口径 | 修正 |
+| --- | --- | --- | --- |
+| 1 | 请求体命名 | `crm.yaml` 请求体为 camelCase（`ownerName`、`contactPhone`、`expectedCloseDate`…） | 前端 `backend.js` 请求适配器由 snake_case 改为 camelCase；原先后端会静默丢弃字段（Jackson 忽略未知字段），导致负责人/联系人/预计成交日期为空 |
+| 2 | 客户状态与等级 | 状态仅 `ACTIVE/INACTIVE`；等级 `KA/A/B/C` | 视图枚举在适配层双向映射（`POTENTIAL→ACTIVE`、`CHURNED→INACTIVE`；`A/B/C/D↔KA/A/B/C`），筛选参数同步转换，避免 400 |
+| 3 | 线索状态与来源 | `NEW/QUALIFIED/CONVERTED/INVALID`；来源 `WEBSITE/PHONE/EXHIBITION/REFERRAL/PARTNER/ADVERTISEMENT/OTHER` | 适配层映射 `LOST↔INVALID`、`WEB↔WEBSITE`、`AD↔ADVERTISEMENT`、`OUTBOUND→OTHER`；视图补充“电话来源/其他来源”选项 |
+| 4 | 商机阶段与动作 | 阶段 `QUALIFICATION/SOLUTION/NEGOTIATION/WON/LOST`；赢输为 `POST /win`、`POST /lose`；赢率 0–100 整数 | 阶段推进补 `PROPOSAL→SOLUTION`、`QUALIFY→QUALIFICATION`；概率小数与整数互转；`/close` 按结果路由到 `/win`（`winReason`）或 `/lose`（`lossReason`）；竞争对手改写入商机 `competitor` 文本（契约无独立端点） |
+| 5 | 报价字段与审批 | 行项目必填 `productCode/productName/listPrice/unitPrice`；版本升级无请求体；审批为 `/approve`、`/reject`；转合同以 `convertedContractId` 标识 | 报价行补编码与标准价，行折扣折算为整单 `discountRate`；版本升级不再提交编辑体（后端复制上一版）；审批按钮 `APPROVE/REJECT` 路由到对应动作；`convertedContractId` 推导“已转合同”；总额/未税/折扣直接取 `subtotalAmount/totalAmount/discountRate` |
+| 6 | 合同状态与签署 | `DRAFT/PENDING/SIGNED/PERFORMING/COMPLETED/TERMINATED`；签署仅接收备注 | 状态映射 `PENDING→PENDING_SIGN`、`PERFORMING→ACTIVE`、`COMPLETED/TERMINATED→CLOSED`；关闭合同先 `/complete`，409 时回退 `/terminate`；客户签署人以签署备注留痕（契约无 `clientSigner` 字段，界面显示 “—”） |
+| 7 | 客户 360 与时间线 | `/accounts/{id}/360` 返回 `stats`，活动在 `/accounts/{id}/activities` | 360 `stats` 映射为管道/报价/合同/发票汇总并计算加权预测；时间线改调 `/activities`；契约无全局活动接口，`/activities` 由前端逐客户聚合；契约无 `/meta`，真实模式直接使用标准选项 |
+| 8 | 活动类型 | 仅 `CALL/VISIT/EMAIL/MEETING/NOTE` | 活动录入与筛选收敛为五种契约类型（原 `OPPORTUNITY/QUOTE/CONTRACT` 会导致 400），展示字典保留聚合类型 |
+| 9 | 权限点 | IAM 仅 `crm:lead:write`、`crm:opportunity:write`、`crm:contract:write` | 前端 `crm:lead:convert`、`crm:opportunity:close`、`crm:contract:sign` 三个不存在的权限点改为复用对应 `*:write`（否则租户管理员也看不到转客户/赢单/签署按钮） |
+| 10 | 后端可选字段 | `AccountRequest.scale`、`LeadRequest.scale` 均可选 | 新增 `CrmSupport.optionalEnumValue`，缺省返回 null，修复“不填企业规模即 400”的阻塞 |
+| 11 | 集成交付 | — | `deploy/postgres/init.sql` 增加 `fl_crm`；`docker-compose.yml` 增加 `fl-biz-crm` 与网关 `FL_CRM_URI`；`start-local.sh` 增加客户域前端 5183（`FL_CRM_APP_PORT` 可覆盖） |
+| 12 | 冒烟脚本 | 应用清单新增 3 个客户域订阅（24/26） | 更新工作台统计断言并补 4 个客户域入口校验 |
+
+集成验证结果（本机真实运行，2026-12-18）：
+
+| 项 | 命令 / 方式 | 结果 |
+| --- | --- | --- |
+| 后端测试 | `mvn -B test` | 19 个模块（17 个含测试）313 个用例，0 失败 / 0 错误 / 0 跳过；客户域 25 个用例覆盖客户 360、线索转客户、阶段与赢输、报价审批、合同签署、权限、租户隔离、RLS、事件幂等 |
+| 前端依赖与构建 | `npm install`、`npm run build` | 11 个前端产物全部构建通过（新增 `crm-app`） |
+| 工作台测试 | `npm test -w @fl/workbench` | 5 个文件 / 32 个用例通过 |
+| 客户域测试 | `npm test -w @fl/crm-app` | 5 个文件 / 28 个用例通过 |
+| H2 全链路冒烟 | `python3 scripts/smoke-test.py` | 249 项断言全部通过（新增客户域 4 个入口校验） |
+| PostgreSQL 全量冒烟 | `SPRING_PROFILES_ACTIVE=postgres` + 同上 | 249 项断言全部通过；`fl_crm` 迁移 `V1/V2/V3/V100` 成功，12 条 RLS 策略生效（非超级用户 `fenglin`，fail-closed） |
+| 客户域真实联调 | 浏览器 `/apps/crm?tab=lead` → `quote` → `account` | 新建线索 LEAD-2026-0006 → 转客户（建档 ACC-2026-0006 + 资格商机）→ 推进至方案报价/商务谈判 → 赢单 → 报价 QT-2026-0006 V1/V2/V3（15% 折扣提交审批）→ 审批通过 → 转合同 CT-2026-0005 → 提交签署 → 签署（我方 `u_tadmin`）→ 客户 360 展示 1 商机 / 1 报价 ¥204,000 / 1 合同 ¥204,000 / 活动时间线 2 条（客户内与全局聚合一致），全部命中 `/api/crm/**`，页面标识“真实接口”且无 mock 数据 |
+
+已知限制（未在本分支扩展契约或状态机）：
+
+- 报价“新建版本”对话框中的行项目/折扣编辑不会被后端采纳（`POST /quotes/{id}/versions` 无请求体，后端按上一版复制）；界面已保留只读回显，后续需要契约增加版本请求体或 `PUT /quotes/{id}`。
+- 契约无 `clientSigner`、`paymentTerms`、税率字段，合同“客户签署人/付款条件”、报价税额在真实模式显示 “—/0”；客户签署人通过签署备注留痕。
+- 契约无客户级健康度、客户列表逐行聚合与全局活动接口：列表健康度/商机/合同列为 0，360 视图与活动时间线正常；客户“来源”按后端枚举直出（如 `EXHIBITION`）。
+- 线索转客户按契约只创建客户与商机，不自动创建联系人（转客户弹窗提示的联系人沉淀未实现）；创建商机时选择的阶段被忽略（后端固定 `QUALIFICATION`，需再推进）。
 
 ## 4. 目录结构
 
@@ -880,7 +929,7 @@ python3 scripts/smoke-test.py
 ```
 fenglin-cloud-hub/
 ├── pom.xml                          # Maven 父工程（Java 21 / Spring Boot 3.3.5）
-├── package.json                     # npm workspaces（十个前端应用）
+├── package.json                     # npm workspaces（十一个前端应用）
 ├── platform/
 │   ├── common/                      # 租户上下文、JWT、权限拦截、审计事件模型、统一响应
 │   ├── rls/                         # PostgreSQL RLS 会话变量注入（fl-rls）
@@ -896,6 +945,7 @@ fenglin-cloud-hub/
 │   └── hcm/                         # 人力业务域：组织人事 + 考勤与排班（班次/排班/打卡/请假加班/异常/月结）
 │   └── eam/                         # 资产域：固定资产台账、折旧计提、盘点（FL-EAM-01）
 │   └── scm/                         # 供应链域：供应商准入与绩效、请购/询价/订单/收货退货、库存/盘点/预警（P25）
+│   └── crm/                         # 客户域：客户 360、线索与商机、报价与销售合同（P27）
 ├── web/
 │   ├── workbench/                   # 用户端统一工作台（Vue 3 + Vite，含 P1 待办/消息/应用中心）
 │   ├── admin/                       # 管理端（独立构建）
@@ -907,6 +957,7 @@ fenglin-cloud-hub/
 │   ├── fin-app/                     # 财务微应用（总账/应收/应付/预算/税务）
 │   ├── oac-app/                     # 协同办公微应用
 │   └── scm-app/                     # 供应链微应用（供应商/采购/库存，经 /apps/scm?tab= 装载）
+│   └── crm-app/                     # 客户域微应用（客户 360/线索与商机/报价与销售合同，经 /apps/crm?tab= 装载）
 ├── ecosystem/
 │   ├── contracts/openapi/           # OpenAPI 3.1 契约基线（platform/expense/workbench/hcm）
 │   ├── contracts/events/            # 事件信封与业务事件 JSON Schema
@@ -1082,8 +1133,11 @@ P0 决策（Vue 3 + ESM、HS256、受信头、双网关同制品等）继续有�
 | 供应链·供应商管理 | `fl-scm` / `/apps/scm?tab=supplier` | `domains/scm`（`ScmSupplierService`） | `web/scm-app`（档案/准入/绩效） | **本次并入，真实接口联调通过（P25）** |
 | 供应链·采购管理 | `fl-scm` / `/apps/scm?tab=purchase` | `domains/scm`（`ScmPurchaseService`） | `web/scm-app`（请购/询价/订单/收货/退货） | **本次并入，真实接口联调通过（P25）** |
 | 供应链·库存管理 | `fl-scm` / `/apps/scm?tab=inventory` | `domains/scm`（`ScmInventoryService`） | `web/scm-app`（库存/调拨/盘点/预警） | **本次并入，真实接口联调通过（P25）** |
+| 客户·客户 360 | `fl-crm` / `/apps/crm?tab=account` | `domains/crm`（`CrmAccountService/CrmAccount360Service`） | `web/crm-app`（客户/联系人/标签/时间线/360） | **本次并入，真实接口联调通过（P27）** |
+| 客户·线索与商机 | `fl-crm` / `/apps/crm?tab=lead` | `domains/crm`（`CrmLeadService/CrmOpportunityService`） | `web/crm-app`（线索池/转客户/商机看板） | **本次并入，真实接口联调通过（P27）** |
+| 客户·报价与销售合同 | `fl-crm` / `/apps/crm?tab=quote` | `domains/crm`（`CrmQuoteService/CrmContractService`） | `web/crm-app`（报价版本/折扣审批/合同签署） | **本次并入，真实接口联调通过（P27）** |
 
-P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 21，应用总数由 16 → 23，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水。
+P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全面预算与税务发票均走真实 `/api/fin/**`，供应链三单元走真实 `/api/scm/**`（`VITE_SCM_MOCK=0` / `?scmMock=0`），客户域三单元走真实 `/api/crm/**`（`VITE_CRM_MOCK=0` / `?crmMock=0`），无 mock 开关；工作台应用中心订阅数由 14 → 24，应用总数由 16 → 26，`scripts/smoke-test.py` 已同步断言（含 `fl-fin-ar`、`fl-fin-ap`、`fl-fin-budget`、`fl-fin-tax`、`fl-scm`、`fl-crm` 入口）。招聘→转员工会写入 `hcm_employee`、生成 `iam` 账号并把需求到岗数 +1；绩效关闭周期会写入 `perf_result` 并输出等级分布；应收应付开具/登记/付款、预算申报与税款缴纳均生成借贷平衡的总账凭证，并可在财务端凭证列表按来源 `AR_INVOICE/AR_RECEIPT/AP_INVOICE/AP_PAYMENT/TAX_SUMMARY/TAX_PAYMENT` 追溯；供应链收货确认后库存数量/移动加权成本与订单收货数回写，退货与盘点调整反向冲减并保留库存流水；客户域线索转客户同事务建档客户与资格商机，报价审批通过后转销售合同并回写 `convertedContractId`，签署后发布 `fl.crm.contract.signed.v1`，客户 360 实时聚合商机/报价/合同/发票与活动时间线。
 
 ### 9.2 架构缺口与待办（按优先级）
 
@@ -1353,3 +1407,39 @@ P1 收口口径：招聘与绩效均走真实 `/api/hcm/**`，应收应付、全
 1. 版本编制保存时只回传 `id/templateId/budget/memo`，真实接口要求 `accountCode + 维度 + periodNo`，导致保存与提交报「预算科目不能为空」。已在 `BudgetPreparation.buildPayload` 补齐字段。
 2. 税务台账默认税种 `ALL` 被原样透传给 `/tax/ledger`，后端按枚举校验返回 422「税种取值非法：ALL」。已在 `createApi.taxLedger` 过滤 `ALL`。
 3. 演示缴款单日期 `2027-01-10` 超出演示账套启用的 2026 年期间，缴纳确认时无法解析凭证期间；已修正种子为 `2026-12-31`（详见 3.10 与 9.2 第 31 条）。
+
+### 12.11 P27 客户域三单元（真实接口 `/api/crm/**`，无 mock）
+
+界面预览（本次联调实拍，工作台嵌入已登录 `tnt_demo`，右侧「真实接口」模式）：
+
+| 线索池（新建 → 转客户） | 商机看板（阶段推进与赢单） |
+| --- | --- |
+| ![线索池](docs/screenshots/crm-lead-pool.png) | ![商机看板](docs/screenshots/crm-opportunity-board.png) |
+
+| 报价详情（V3 · 15% 折扣 · 审批通过） | 销售合同（已签署） |
+| --- | --- |
+| ![报价详情](docs/screenshots/crm-quote-detail.png) | ![合同详情](docs/screenshots/crm-contract-detail.png) |
+
+| 客户 360 聚合（商机 / 报价 / 合同 / 发票） | 客户列表与标签 |
+| --- | --- |
+| ![客户 360](docs/screenshots/crm-account-360.png) | ![客户列表](docs/screenshots/crm-account-list.png) |
+
+真实模式联调（H2 本地实例，8087/8088 被占用改用 18087/18088；浏览器 `http://localhost:5173` 工作台 → 应用中心「丰麟云客户」）：
+
+| 链路 | 操作 | 真实结果 |
+| --- | --- | --- |
+| 线索 | `/apps/crm?tab=lead` → 新建线索（云海智能 / 陈联调 / 行业展会） | `POST /api/crm/leads` 返回 `LEAD-2026-0006`，列表状态「新线索」，来源「行业展会」 |
+| 转客户 | 行内「转客户」→ 客户名称改为「P27联调 · 云海智能科技有限公司」→ 确认 | `POST /leads/{id}/convert` 同事务生成 `ACC-2026-0006` 与资格阶段商机 `OPP-2026-0006`，线索转「已转客户」 |
+| 商机 | 商机看板 → 推进至方案报价 → 推进至商务谈判 → 详情赢单（方案匹配度） | `POST /opportunities/{id}/advance` 两次，阶段 `QUALIFICATION→SOLUTION→NEGOTIATION`；`POST .../win` 后阶段「赢单」、赢率 100% |
+| 报价 | `/apps/crm?tab=quote` → 新建报价（2 × ¥120,000，行折扣 15%）→ 详情「新建版本」V2/V3 → 提交审批 → 审批通过 | `POST /quotes` 总额 ¥204,000、折扣 15%；`POST /quotes/{id}/versions` 生成 V2/V3；`POST .../submit` 转 PENDING；`POST .../approve` 转 APPROVED，审批人 `u_tadmin`，审批意见回写 |
+| 合同 | 报价详情「转销售合同」→ 销售合同列表 → 详情「提交签署流程」→「确认签署」 | `POST /quotes/{id}/convert` 生成 `CT-2026-0005`（DRAFT，金额 ¥204,000）；`POST .../submit` 转 PENDING；`POST .../sign` 转 SIGNED，签署时间与我方签署人 `u_tadmin` 回写，报价置「已转合同」 |
+| 客户 360 | `/apps/crm?tab=account` → 客户列表「360 视图」→ 记录活动（会议沟通/电话沟通） | `/accounts/{id}/360` 聚合商机 1、报价 1（¥204,000）、合同 1（¥204,000）、发票 0；活动时间线 2 条，全局活动时间线按客户聚合 6 条且倒序一致 |
+
+联调中修复的真实缺陷（均为契约/前端适配或后端可选字段，不改变业务状态机）：
+
+1. 请求体字段为 snake_case，后端 Jackson 静默忽略，负责人/联系人/预计成交日期/报价行全部丢失 → 适配层统一 camelCase。
+2. 报价审批按钮 `decision=APPROVE/REJECT` 被适配层按 `APPROVED` 比较，导致「审批通过」实际调用 `/reject` → 修正判定。
+3. 商机推进提交视图阶段 `PROPOSAL`，后端仅接受 `SOLUTION` → 补阶段映射。
+4. 活动类型下拉含 `OPPORTUNITY/QUOTE/CONTRACT`，后端仅接受 `CALL/VISIT/EMAIL/MEETING/NOTE` → 表单与筛选收敛。
+5. `AccountRequest/LeadRequest.scale` 契约可选但后端按必填校验，导致不填企业规模无法建档 → 新增 `optionalEnumValue`。
+

@@ -176,6 +176,8 @@ start_web fl-grc-app "$ROOT/web/grc-app/dist" 5179 ""
 start_web fl-pay-app "$ROOT/web/pay-app/dist" 5180 ""
 start_web fl-oac-app "$ROOT/web/oac-app/dist" 5181 ""
 start_web fl-scm-app "$ROOT/web/scm-app/dist" 5182 ""
+CRM_APP_PORT="${FL_CRM_APP_PORT:-5183}"
+start_web fl-crm-app "$ROOT/web/crm-app/dist" "$CRM_APP_PORT" ""
 sleep 1
 
 cat <<EOF
@@ -191,6 +193,7 @@ cat <<EOF
   薪酬与个税微应用   http://localhost:5180
   协同办公微应用     http://localhost:5181
   供应链微应用       http://localhost:5182
+  客户域微应用       http://localhost:${CRM_APP_PORT}
   用户端网关         http://localhost:8080
   管理端网关         http://localhost:8090
   工作台聚合服务     http://localhost:8086

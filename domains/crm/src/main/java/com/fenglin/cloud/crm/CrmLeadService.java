@@ -111,8 +111,8 @@ public class CrmLeadService {
         String name = CrmSupport.requireText(request.name(), "线索名称");
         String source = CrmSupport.enumValue(request.source(), CrmSupport.LEAD_SOURCES, "线索来源",
                 "OTHER");
-        String scale = CrmSupport.enumValue(request.scale(), CrmSupport.ACCOUNT_SCALES, "企业规模",
-                null);
+        String scale = CrmSupport.optionalEnumValue(request.scale(), CrmSupport.ACCOUNT_SCALES,
+                "企业规模");
         BigDecimal estimated = CrmSupport.amount(request.estimatedAmount());
         if (estimated.signum() < 0) {
             throw ApiException.badRequest("预计金额不能为负数");

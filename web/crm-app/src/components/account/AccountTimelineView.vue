@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import StatusBadge from '../StatusBadge.vue'
 import StatusState from '../StatusState.vue'
-import { TIMELINE_TYPES } from '../../constants'
+import { ACTIVITY_TYPES, TIMELINE_TYPES } from '../../constants'
 import { timeText } from '../../format'
 
 const props = defineProps({
@@ -60,7 +60,7 @@ function toneOf(item) {
           <span class="crm-field-label">活动类型</span>
           <select v-model="type" class="crm-select" aria-label="活动类型">
             <option value="ALL">全部类型</option>
-            <option v-for="item in TIMELINE_TYPES" :key="item.value" :value="item.value">{{ item.label }}</option>
+            <option v-for="item in ACTIVITY_TYPES" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
         </label>
       </div>

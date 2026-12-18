@@ -4,22 +4,30 @@ import { createMockTransport } from './mock/transport'
 import {
   toAccount,
   toAccountPage,
+  toAccountQuery,
   toAccountRequest,
+  toActivityRequest,
+  toAdvanceRequest,
   toAggregate,
   toContact,
   toContactRequest,
   toContract,
   toContractPage,
+  toContractQuery,
   toContractRequest,
+  toConvertRequest,
   toLead,
   toLeadPage,
+  toLeadQuery,
   toLeadRequest,
   toMeta,
   toOpportunity,
   toOpportunityPage,
+  toOpportunityQuery,
   toOpportunityRequest,
   toQuote,
   toQuotePage,
+  toQuoteQuery,
   toQuoteRequest,
   toTimeline
 } from './backend'
@@ -187,25 +195,50 @@ export function createApi({
     }
   }
 
+  // 真实模式：契约无全局活动接口，按客户列表聚合最近活动
+  async function realActivities({ limit = 60, type } = {}) {
+    const page = toAccountPage(await request(withQuery('/api/crm/accounts', { size: 100 })))
+    const batches = await Promise.all(page.items.map(item =>
+      request(withQuery(`/api/crm/accounts/${item.id}/activities`, { limit: 20 }))
+        .then(payload => toTimeline(payload).map(entry => ({ ...entry, accountName: item.name })))
+        .catch(() => [])))
+    return batches.flat()
+      .filter(entry => !type || type === 'ALL' || entry.type === type)
+      .sort((left, right) => String(right.at).localeCompare(String(left.at)))
+      .slice(0, limit)
+  }
+
   return {
     mock,
 
     meta: () => (mock
       ? call('/api/crm/meta', {}, toMeta)
-      : request('/api/crm/meta').then(toMeta).catch(() => REAL_META)),
+      // 契约未提供 /meta：真实模式直接使用与契约枚举一致的兜底选项
+      : Promise.resolve(REAL_META)),
 
     // 客户 360
     accounts: params => call(
-      withQuery('/api/crm/accounts', params),
+      withQuery('/api/crm/accounts', mock ? params : toAccountQuery(params)),
       {},
       toAccountPage
     ),
     account: id => call(`/api/crm/accounts/${id}`, {}, toAccount),
-    createAccount: body => call(
-      '/api/crm/accounts',
-      { method: 'POST', body: mock ? body : toAccountRequest(body) },
-      toAccount
-    ),
+    createAccount: async body => {
+      if (mock) {
+        return call('/api/crm/accounts', { method: 'POST', body }, toAccount)
+      }
+      const created = toAccount(await request('/api/crm/accounts', {
+        method: 'POST', body: toAccountRequest(body)
+      }))
+      // 契约 AccountRequest 不含联系人，建档后按联系人列表补建
+      if (created.id && Array.isArray(body.contacts) && body.contacts.length) {
+        await Promise.all(body.contacts.map(contact =>
+          request(`/api/crm/accounts/${created.id}/contacts`, {
+            method: 'POST', body: toContactRequest(contact)
+          }).catch(() => null)))
+      }
+      return created
+    },
     updateAccount: (id, body) => call(
       `/api/crm/accounts/${id}`,
       { method: 'PUT', body: mock ? body : toAccountRequest(body) },
@@ -221,33 +254,29 @@ export function createApi({
       { method: 'POST', body: mock ? body : toContactRequest(body) },
       toContact
     ),
-    updateTags: (accountId, tags) => call(
-      `/api/crm/accounts/${accountId}/tags`,
-      { method: 'PUT', body: { tags } },
-      payload => payload || tags
-    ),
+    updateTags: (accountId, tags) => (mock
+      ? call(`/api/crm/accounts/${accountId}/tags`, { method: 'PUT', body: { tags } },
+        payload => payload || tags)
+      : call(`/api/crm/accounts/${accountId}`, { method: 'PUT', body: { tags } }, toAccount)
+        .then(account => account.tags || tags)),
     createActivity: (accountId, body) => call(
       `/api/crm/accounts/${accountId}/activities`,
-      { method: 'POST', body },
+      { method: 'POST', body: mock ? body : toActivityRequest(body) },
       payload => payload
     ),
-    timeline: accountId => call(
-      `/api/crm/accounts/${accountId}/timeline`,
-      {},
-      toTimeline
-    ),
+    timeline: accountId => (mock
+      ? call(`/api/crm/accounts/${accountId}/timeline`, {}, toTimeline)
+      : call(withQuery(`/api/crm/accounts/${accountId}/activities`, { limit: 50 }), {}, toTimeline)),
     account360: accountId => (mock
       ? call(`/api/crm/accounts/${accountId}/360`, {}, toAggregate)
       : realAggregate(accountId)),
-    activities: params => call(
-      withQuery('/api/crm/activities', params),
-      {},
-      toTimeline
-    ),
+    activities: params => (mock
+      ? call(withQuery('/api/crm/activities', params), {}, toTimeline)
+      : realActivities(params)),
 
     // 线索与商机
     leads: params => call(
-      withQuery('/api/crm/leads', params),
+      withQuery('/api/crm/leads', mock ? params : toLeadQuery(params)),
       {},
       toLeadPage
     ),
@@ -264,19 +293,27 @@ export function createApi({
     ),
     convertLead: (id, body) => call(
       `/api/crm/leads/${id}/convert`,
-      { method: 'POST', body },
-      payload => ({
-        lead: toLead(payload.lead || {}),
-        account: toAccount(payload.account || {})
-      })
+      { method: 'POST', body: mock ? body : toConvertRequest(body) },
+      payload => (payload.lead
+        ? { lead: toLead(payload.lead), account: toAccount(payload.account || {}) }
+        : {
+            // 契约 Conversion：{ leadId, leadNo, leadStatus, account, opportunity }
+            lead: toLead({
+              id: payload.leadId,
+              leadNo: payload.leadNo,
+              status: payload.leadStatus
+            }),
+            account: toAccount(payload.account || {}),
+            opportunity: toOpportunity(payload.opportunity || {})
+          })
     ),
     closeLead: (id, body) => call(
-      `/api/crm/leads/${id}/close`,
+      mock ? `/api/crm/leads/${id}/close` : `/api/crm/leads/${id}/invalid`,
       { method: 'POST', body },
       toLead
     ),
     opportunities: params => call(
-      withQuery('/api/crm/opportunities', params),
+      withQuery('/api/crm/opportunities', mock ? params : toOpportunityQuery(params)),
       {},
       toOpportunityPage
     ),
@@ -293,23 +330,35 @@ export function createApi({
     ),
     advanceOpportunity: (id, body) => call(
       `/api/crm/opportunities/${id}/advance`,
-      { method: 'POST', body },
+      { method: 'POST', body: mock ? body : toAdvanceRequest(body?.stage) },
       toOpportunity
     ),
-    closeOpportunity: (id, body) => call(
-      `/api/crm/opportunities/${id}/close`,
-      { method: 'POST', body },
-      toOpportunity
-    ),
-    addCompetitor: (id, body) => call(
-      `/api/crm/opportunities/${id}/competitors`,
-      { method: 'POST', body },
-      toOpportunity
-    ),
+    closeOpportunity: (id, body) => {
+      if (mock) {
+        return call(`/api/crm/opportunities/${id}/close`, { method: 'POST', body }, toOpportunity)
+      }
+      // 契约以 win / lose 两个动作接口记录赢输原因
+      const win = body?.result === 'WON'
+      return call(
+        `/api/crm/opportunities/${id}/${win ? 'win' : 'lose'}`,
+        { method: 'POST', body: win ? { winReason: body.reason } : { lossReason: body.reason } },
+        toOpportunity
+      )
+    },
+    addCompetitor: (id, body) => {
+      if (mock) {
+        return call(`/api/crm/opportunities/${id}/competitors`, { method: 'POST', body }, toOpportunity)
+      }
+      // 契约仅提供商机 competitor 文本字段，按「名称（威胁）：备注」合并写入
+      const text = [body?.name, body?.threat ? `威胁 ${body.threat}` : '', body?.note]
+        .filter(Boolean).join(' · ')
+      return call(`/api/crm/opportunities/${id}`, { method: 'PUT', body: { competitor: text } },
+        toOpportunity)
+    },
 
     // 报价与销售合同
     quotes: params => call(
-      withQuery('/api/crm/quotes', params),
+      withQuery('/api/crm/quotes', mock ? params : toQuoteQuery(params)),
       {},
       toQuotePage
     ),
@@ -321,7 +370,7 @@ export function createApi({
     ),
     createQuoteVersion: (id, body) => call(
       `/api/crm/quotes/${id}/versions`,
-      { method: 'POST', body: mock ? body : toQuoteRequest(body) },
+      { method: 'POST', body: mock ? body : undefined },
       toQuote
     ),
     submitQuote: id => call(
@@ -329,18 +378,25 @@ export function createApi({
       { method: 'POST', body: {} },
       toQuote
     ),
-    approveQuote: (id, body) => call(
-      `/api/crm/quotes/${id}/approve`,
-      { method: 'POST', body },
-      toQuote
-    ),
+    approveQuote: (id, body) => {
+      if (mock) {
+        return call(`/api/crm/quotes/${id}/approve`, { method: 'POST', body }, toQuote)
+      }
+      // 契约以 approve / reject 两个动作接口表达审批结论（视图 decision 为 APPROVE/REJECT）
+      const approved = !String(body?.decision || 'APPROVE').toUpperCase().startsWith('REJECT')
+      return call(
+        `/api/crm/quotes/${id}/${approved ? 'approve' : 'reject'}`,
+        { method: 'POST', body: approved ? { comment: body?.comment } : { reason: body?.comment } },
+        toQuote
+      )
+    },
     convertQuote: (id, body) => call(
       `/api/crm/quotes/${id}/convert`,
-      { method: 'POST', body },
+      { method: 'POST', body: mock ? body : toContractRequest(body) },
       toContract
     ),
     contracts: params => call(
-      withQuery('/api/crm/contracts', params),
+      withQuery('/api/crm/contracts', mock ? params : toContractQuery(params)),
       {},
       toContractPage
     ),
@@ -357,14 +413,28 @@ export function createApi({
     ),
     signContract: (id, body) => call(
       `/api/crm/contracts/${id}/sign`,
-      { method: 'POST', body },
+      {
+        method: 'POST',
+        // 契约签署仅接收备注；客户签署人作为备注内容留痕
+        body: mock ? body : (body?.clientSigner ? { comment: `客户签署人：${body.clientSigner}` } : {})
+      },
       toContract
     ),
-    closeContract: id => call(
-      `/api/crm/contracts/${id}/close`,
-      { method: 'POST', body: {} },
-      toContract
-    )
+    closeContract: id => {
+      if (mock) {
+        return call(`/api/crm/contracts/${id}/close`, { method: 'POST', body: {} }, toContract)
+      }
+      // 契约以 complete（履约完成）/ terminate（提前终止）表达关闭
+      return call(`/api/crm/contracts/${id}/complete`, { method: 'POST', body: {} }, toContract)
+        .catch(error => {
+          if (error.status !== 409) {
+            throw error
+          }
+          return call(`/api/crm/contracts/${id}/terminate`, {
+            method: 'POST', body: { reason: '手动关闭合同' }
+          }, toContract)
+        })
+    }
   }
 }
 

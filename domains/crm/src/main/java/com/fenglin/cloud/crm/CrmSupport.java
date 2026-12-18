@@ -175,6 +175,15 @@ final class CrmSupport {
         return resolved;
     }
 
+    /** 可空枚举：缺省返回 null，其余口径与 {@link #enumValue} 一致。 */
+    static String optionalEnumValue(String value, Set<String> allowed, String field) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return null;
+        }
+        return enumValue(trimmed, allowed, field, null);
+    }
+
     static int intValue(Integer value, int fallback, String field, int min, int max) {
         int resolved = value == null ? fallback : value;
         if (resolved < min || resolved > max) {

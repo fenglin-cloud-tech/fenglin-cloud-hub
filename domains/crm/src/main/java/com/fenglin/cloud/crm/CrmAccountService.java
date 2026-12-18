@@ -95,8 +95,8 @@ public class CrmAccountService {
         String name = CrmSupport.requireText(request.name(), "客户名称");
         String level = CrmSupport.enumValue(request.level(), CrmSupport.ACCOUNT_LEVELS, "客户等级",
                 "B");
-        String scale = CrmSupport.enumValue(request.scale(), CrmSupport.ACCOUNT_SCALES, "企业规模",
-                null);
+        String scale = CrmSupport.optionalEnumValue(request.scale(), CrmSupport.ACCOUNT_SCALES,
+                "企业规模");
         String status = CrmSupport.enumValue(request.status(), CrmSupport.ACCOUNT_STATUSES,
                 "客户状态", "ACTIVE");
         AccountRow parent = resolveParent(tenantId, request.parentAccountId(), null);

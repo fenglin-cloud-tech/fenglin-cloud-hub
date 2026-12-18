@@ -52,6 +52,12 @@ describe('客户域权限视图', () => {
   })
 
   it('线索转客户按状态与权限双重判定', () => {
+    const reader = createPermissionSet([CRM_PERMISSIONS.LEAD_READ])
+    const hidden = leadActionStates({ status: 'NEW' }, { permissionSet: reader })
+    expect(hidden.convert.visible).toBe(false)
+    expect(hidden.edit.visible).toBe(false)
+
+    // 契约仅提供 crm:lead:write，转客户与编辑共用同一权限点
     const permissionSet = createPermissionSet([
       CRM_PERMISSIONS.LEAD_READ,
       CRM_PERMISSIONS.LEAD_CONVERT
@@ -59,7 +65,7 @@ describe('客户域权限视图', () => {
     const newLead = leadActionStates({ status: 'NEW' }, { permissionSet })
     expect(newLead.convert.visible).toBe(true)
     expect(newLead.convert.allowed).toBe(true)
-    expect(newLead.edit.visible).toBe(false)
+    expect(newLead.edit.visible).toBe(true)
 
     const converted = leadActionStates({ status: 'CONVERTED' }, { permissionSet })
     expect(converted.convert.visible).toBe(true)
@@ -67,20 +73,23 @@ describe('客户域权限视图', () => {
     expect(converted.convert.reason).toContain('仅新线索')
   })
 
-  it('商机赢输判定仅对进行中商机且需 crm:opportunity:close', () => {
+  it('商机赢输判定仅对进行中商机且需 crm:opportunity:write', () => {
+    const reader = createPermissionSet([CRM_PERMISSIONS.OPPORTUNITY_READ])
+    const hidden = opportunityActionStates({ stage: 'PROPOSAL' }, { permissionSet: reader })
+    expect(hidden.close.visible).toBe(false)
+    expect(hidden.advance.visible).toBe(false)
+
+    // 契约仅提供 crm:opportunity:write，阶段推进与赢输判定共用同一权限点
     const permissionSet = createPermissionSet([
       CRM_PERMISSIONS.OPPORTUNITY_READ,
       CRM_PERMISSIONS.OPPORTUNITY_WRITE
     ])
     const open = opportunityActionStates({ stage: 'PROPOSAL' }, { permissionSet })
     expect(open.advance.allowed).toBe(true)
-    expect(open.close.visible).toBe(false)
+    expect(open.close.visible).toBe(true)
+    expect(open.close.allowed).toBe(true)
 
-    const closer = createPermissionSet([
-      CRM_PERMISSIONS.OPPORTUNITY_READ,
-      CRM_PERMISSIONS.OPPORTUNITY_CLOSE
-    ])
-    const won = opportunityActionStates({ stage: 'WON' }, { permissionSet: closer })
+    const won = opportunityActionStates({ stage: 'WON' }, { permissionSet })
     expect(won.close.visible).toBe(true)
     expect(won.close.allowed).toBe(false)
   })
@@ -102,15 +111,13 @@ describe('客户域权限视图', () => {
     expect(pending.newVersion.allowed).toBe(false)
   })
 
-  it('合同签署需 crm:contract:sign 且仅待签署状态可用', () => {
-    const permissionSet = createPermissionSet([
-      CRM_PERMISSIONS.CONTRACT_READ,
-      CRM_PERMISSIONS.CONTRACT_WRITE
-    ])
-    const states = contractActionStates({ status: 'PENDING_SIGN' }, { permissionSet })
-    expect(states.sign.visible).toBe(false)
-    expect(states.submit.allowed).toBe(false)
+  it('合同签署需 crm:contract:write 且仅待签署状态可用', () => {
+    const reader = createPermissionSet([CRM_PERMISSIONS.CONTRACT_READ])
+    const hidden = contractActionStates({ status: 'PENDING_SIGN' }, { permissionSet: reader })
+    expect(hidden.sign.visible).toBe(false)
+    expect(hidden.submit.visible).toBe(false)
 
+    // 契约仅提供 crm:contract:write，签署与提交共用同一权限点
     const signer = createPermissionSet([
       CRM_PERMISSIONS.CONTRACT_READ,
       CRM_PERMISSIONS.CONTRACT_SIGN
@@ -118,6 +125,7 @@ describe('客户域权限视图', () => {
     const signable = contractActionStates({ status: 'PENDING_SIGN' }, { permissionSet: signer })
     expect(signable.sign.visible).toBe(true)
     expect(signable.sign.allowed).toBe(true)
+    expect(signable.submit.allowed).toBe(false)
   })
 
   it('权限说明条列出缺失的可写权限及中文说明', () => {

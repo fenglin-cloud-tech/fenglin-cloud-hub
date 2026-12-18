@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import StatusBadge from '../StatusBadge.vue'
 import StatusState from '../StatusState.vue'
-import { INDUSTRIES, TIMELINE_TYPES, metaOf } from '../../constants'
+import { ACTIVITY_TYPES, INDUSTRIES, TIMELINE_TYPES, metaOf } from '../../constants'
 import { compactCurrency, currency, dateText, percent, quantity, timeText } from '../../format'
 
 const props = defineProps({
@@ -337,7 +337,7 @@ function toneOf(type) {
               <label class="crm-field">
                 <span class="crm-field-label">活动类型</span>
                 <select v-model="activityForm.type" class="crm-select" aria-label="活动类型">
-                  <option v-for="item in TIMELINE_TYPES.filter(t => t.value !== 'INVOICE')" :key="item.value" :value="item.value">
+                  <option v-for="item in ACTIVITY_TYPES" :key="item.value" :value="item.value">
                     {{ item.label }}
                   </option>
                 </select>

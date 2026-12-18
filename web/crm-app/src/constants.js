@@ -6,33 +6,33 @@ export const CRM_PERMISSIONS = {
   ACCOUNT_WRITE: 'crm:account:write',
   LEAD_READ: 'crm:lead:read',
   LEAD_WRITE: 'crm:lead:write',
-  LEAD_CONVERT: 'crm:lead:convert',
+  // 契约仅提供 crm:lead:write，线索转客户复用写权限
+  LEAD_CONVERT: 'crm:lead:write',
   OPPORTUNITY_READ: 'crm:opportunity:read',
   OPPORTUNITY_WRITE: 'crm:opportunity:write',
-  OPPORTUNITY_CLOSE: 'crm:opportunity:close',
+  // 契约仅提供 crm:opportunity:write，赢/输判定复用写权限
+  OPPORTUNITY_CLOSE: 'crm:opportunity:write',
   QUOTE_READ: 'crm:quote:read',
   QUOTE_WRITE: 'crm:quote:write',
   QUOTE_APPROVE: 'crm:quote:approve',
   CONTRACT_READ: 'crm:contract:read',
   CONTRACT_WRITE: 'crm:contract:write',
-  CONTRACT_SIGN: 'crm:contract:sign'
+  // 契约仅提供 crm:contract:write，签署复用写权限
+  CONTRACT_SIGN: 'crm:contract:write'
 }
 
 export const PERMISSION_LABELS = {
   'crm:account:read': '查看客户档案与 360',
   'crm:account:write': '维护客户、联系人与标签',
   'crm:lead:read': '查看线索池',
-  'crm:lead:write': '维护线索',
-  'crm:lead:convert': '线索转客户',
+  'crm:lead:write': '维护线索与线索转客户',
   'crm:opportunity:read': '查看商机与预测',
-  'crm:opportunity:write': '维护商机与阶段推进',
-  'crm:opportunity:close': '商机赢单/输单判定',
+  'crm:opportunity:write': '维护商机、阶段推进与赢输判定',
   'crm:quote:read': '查看报价单',
   'crm:quote:write': '创建报价与版本',
   'crm:quote:approve': '报价审批',
   'crm:contract:read': '查看销售合同',
-  'crm:contract:write': '维护销售合同',
-  'crm:contract:sign': '销售合同签署'
+  'crm:contract:write': '维护销售合同与签署'
 }
 
 // 顶层页签即工作台三个入口：客户 360 / 线索与商机 / 报价与销售合同
@@ -109,6 +109,7 @@ export const INDUSTRIES = [
 
 export const TIMELINE_TYPES = [
   { value: 'CALL', label: '电话沟通', tone: 'info' },
+  { value: 'VISIT', label: '上门拜访', tone: 'copper' },
   { value: 'EMAIL', label: '邮件往来', tone: 'gray' },
   { value: 'MEETING', label: '客户拜访', tone: 'copper' },
   { value: 'NOTE', label: '内部备注', tone: 'gray' },
@@ -116,6 +117,15 @@ export const TIMELINE_TYPES = [
   { value: 'QUOTE', label: '报价流转', tone: 'warn' },
   { value: 'CONTRACT', label: '合同签署', tone: 'ok' },
   { value: 'INVOICE', label: '开票收款', tone: 'ok' }
+]
+
+// 契约 crm.yaml 活动类型仅允许 CALL/VISIT/EMAIL/MEETING/NOTE
+export const ACTIVITY_TYPES = [
+  { value: 'CALL', label: '电话沟通' },
+  { value: 'VISIT', label: '上门拜访' },
+  { value: 'EMAIL', label: '邮件往来' },
+  { value: 'MEETING', label: '会议沟通' },
+  { value: 'NOTE', label: '内部备注' }
 ]
 
 export const LEAD_STATUSES = [
@@ -132,7 +142,9 @@ export const LEAD_SOURCES = [
   { value: 'REFERRAL', label: '客户转介绍' },
   { value: 'OUTBOUND', label: '主动拓展' },
   { value: 'AD', label: '广告投放' },
-  { value: 'PARTNER', label: '渠道伙伴' }
+  { value: 'PARTNER', label: '渠道伙伴' },
+  { value: 'PHONE', label: '电话来源' },
+  { value: 'OTHER', label: '其他来源' }
 ]
 
 export const OPPORTUNITY_STAGES = [
