@@ -1,5 +1,6 @@
 // 固定资产演示数据：分类、地点、资产台账、折旧批次与盘点计划
 // 数值按购置日期与年限动态计算，保证总览、明细与折旧预览口径一致
+import { createFacilitySeed } from './facility'
 
 export const CATEGORIES = [
   {
@@ -845,6 +846,8 @@ export function createSeed(now = new Date()) {
     assets,
     depreciationRuns,
     inventoryPlans,
+    // 设施与空间：楼宇工位、会议室、门禁、访客、能耗与物业工单
+    facility: createFacilitySeed(now),
     meta: {
       statuses: [
         { value: 'IDLE', label: '在库' },

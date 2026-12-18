@@ -1,6 +1,9 @@
 // 本地 mock 传输层：与 /api/eam/** 的请求/响应结构同形
 // 通过 VITE_EAM_MOCK、?eamMock=、localStorage fl.eam.mock 或界面开关显式切换
 import { buildAssetRecord, createSeed } from './data'
+import { createFacilitySeed } from './facility'
+import { findBookingConflicts, workOrderOverdue } from '../facility'
+import { WORK_ORDER_SLA_HOURS } from '../constants'
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -45,6 +48,14 @@ function todayText() {
 
 function nowText() {
   return new Date().toISOString().slice(0, 19)
+}
+
+function nowLocalText() {
+  const now = new Date()
+  return `${todayText()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(
+    2,
+    '0'
+  )}:${String(now.getSeconds()).padStart(2, '0')}`
 }
 
 function currentPeriod() {
@@ -809,6 +820,512 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     return clone(planSummary(plan))
   }
 
+  function facilityState() {
+    if (!state.facility) {
+      state.facility = createFacilitySeed()
+    }
+    return state.facility
+  }
+
+  function recountRooms() {
+    const facility = facilityState()
+    facility.buildings.forEach(building => {
+      building.floors.forEach(floor => {
+        floor.rooms.forEach(room => {
+          const seats = facility.seats.filter(seat => seat.roomId === room.id)
+          room.seatTotal = seats.length
+          room.seatOccupied = seats.filter(seat => seat.status === 'OCCUPIED').length
+          room.seatVacant = seats.filter(seat => seat.status === 'VACANT').length
+          room.seatReserved = seats.filter(seat => seat.status === 'RESERVED').length
+          room.seatMaintenance = seats.filter(seat => seat.status === 'MAINTENANCE').length
+        })
+      })
+    })
+  }
+
+  function requireSeat(id) {
+    const seat = facilityState().seats.find(item => item.id === id)
+    if (!seat) {
+      throw fail(404, 'FL300404', '工位不存在或已删除')
+    }
+    return seat
+  }
+
+  function requireBooking(id) {
+    const booking = facilityState().bookings.find(item => item.id === id)
+    if (!booking) {
+      throw fail(404, 'FL300404', '会议室预约不存在')
+    }
+    return booking
+  }
+
+  function requireVisitor(id) {
+    const visitor = facilityState().visitors.find(item => item.id === id)
+    if (!visitor) {
+      throw fail(404, 'FL300404', '访客预约不存在')
+    }
+    return visitor
+  }
+
+  function requireMeter(id) {
+    const meter = facilityState().meters.find(item => item.id === id)
+    if (!meter) {
+      throw fail(404, 'FL300404', '能耗表计不存在')
+    }
+    return meter
+  }
+
+  function requireWorkOrder(id) {
+    const order = facilityState().workOrders.find(item => item.id === id)
+    if (!order) {
+      throw fail(404, 'FL300404', '物业工单不存在')
+    }
+    return order
+  }
+
+  function facilityOverview() {
+    const facility = facilityState()
+    const seats = facility.seats
+    const today = todayText()
+    const seatCount = status => seats.filter(seat => seat.status === status).length
+    const todayBookings = facility.bookings.filter(
+      item => item.date === today && item.status !== 'CANCELLED'
+    )
+    const conflicts = findBookingConflicts(todayBookings)
+    const visitors = facility.visitors
+    const openOrders = facility.workOrders.filter(item => item.status !== 'COMPLETED')
+    const period = facility.energyPeriod || currentPeriod()
+    const allocations = facility.allocations.filter(item => item.period === period)
+    return {
+      updatedAt: nowLocalText(),
+      buildings: facility.buildings.length,
+      floors: facility.buildings.reduce((sum, item) => sum + item.floors.length, 0),
+      rooms: facility.buildings.reduce(
+        (sum, item) => sum + item.floors.reduce((floorSum, floor) => floorSum + floor.rooms.length, 0),
+        0
+      ),
+      seats: {
+        total: seats.length,
+        occupied: seatCount('OCCUPIED'),
+        vacant: seatCount('VACANT'),
+        reserved: seatCount('RESERVED'),
+        maintenance: seatCount('MAINTENANCE'),
+        occupancyRate: seats.length ? seatCount('OCCUPIED') / seats.length : 0
+      },
+      meeting: {
+        roomCount: facility.rooms.length,
+        todayBookingCount: todayBookings.length,
+        conflictCount: conflicts.length
+      },
+      access: {
+        permissionCount: facility.accessPermissions.filter(item => item.status === 'ACTIVE').length,
+        todayRecordCount: facility.accessRecords.length,
+        deniedCount: facility.accessRecords.filter(item => item.result === 'DENIED').length
+      },
+      visitors: {
+        total: visitors.length,
+        pending: visitors.filter(item => item.status === 'PENDING').length,
+        approved: visitors.filter(item => item.status === 'APPROVED').length,
+        onSite: visitors.filter(item => item.status === 'CHECKED_IN').length,
+        finished: visitors.filter(item => item.status === 'CHECKED_OUT').length
+      },
+      energy: {
+        period,
+        meterCount: facility.meters.length,
+        pendingMeterCount: facility.meters.filter(item => item.status === 'PENDING').length,
+        usage: sum(facility.meters, item => item.periodUsage),
+        amount: sum(allocations, item => item.amount)
+      },
+      workOrders: {
+        total: facility.workOrders.length,
+        pending: facility.workOrders.filter(item => item.status === 'PENDING').length,
+        active: openOrders.length,
+        completed: facility.workOrders.filter(item => item.status === 'COMPLETED').length,
+        overdue: openOrders.filter(item => workOrderOverdue(item)).length
+      }
+    }
+  }
+
+  function listSeats(query) {
+    const facility = facilityState()
+    const keyword = (query.keyword || '').trim().toLowerCase()
+    let items = facility.seats.slice()
+    if (query.buildingId) {
+      items = items.filter(item => item.buildingId === query.buildingId)
+    }
+    if (query.floorId) {
+      items = items.filter(item => item.floorId === query.floorId)
+    }
+    if (query.roomId) {
+      items = items.filter(item => item.roomId === query.roomId)
+    }
+    if (query.status && query.status !== 'ALL') {
+      items = items.filter(item => item.status === query.status)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        [item.code, item.roomName, item.assignee, item.employeeNo, item.department]
+          .join(' ')
+          .toLowerCase()
+          .includes(keyword)
+      )
+    }
+    return {
+      items: clone(items),
+      total: items.length,
+      summary: {
+        total: items.length,
+        occupied: items.filter(item => item.status === 'OCCUPIED').length,
+        vacant: items.filter(item => item.status === 'VACANT').length
+      }
+    }
+  }
+
+  function assignSeat(id, payload) {
+    const seat = requireSeat(id)
+    if (seat.status === 'MAINTENANCE') {
+      throw fail(409, 'FL300409', '工位维修停用中，暂不可分配')
+    }
+    if (seat.status === 'OCCUPIED') {
+      throw fail(409, 'FL300409', '工位已分配，请先释放后再分配')
+    }
+    const assignee = requireText(payload.assignee, '请填写使用人')
+    seat.status = 'OCCUPIED'
+    seat.assignee = assignee
+    seat.employeeNo = payload.employeeNo || ''
+    seat.department = payload.department || ''
+    seat.assignedAt = payload.assignedAt || todayText()
+    seat.remark = payload.remark || ''
+    recountRooms()
+    return clone(seat)
+  }
+
+  function releaseSeat(id, payload) {
+    const seat = requireSeat(id)
+    if (seat.status !== 'OCCUPIED') {
+      throw fail(409, 'FL300409', '仅已分配工位可释放')
+    }
+    seat.status = 'VACANT'
+    seat.assignee = ''
+    seat.employeeNo = ''
+    seat.department = ''
+    seat.assignedAt = ''
+    seat.remark = payload.remark || '工位释放，转为空闲'
+    recountRooms()
+    return clone(seat)
+  }
+
+  function listBookings(query) {
+    const facility = facilityState()
+    const date = query.date || todayText()
+    let items = facility.bookings.filter(item => item.date === date)
+    if (query.roomId) {
+      items = items.filter(item => item.roomId === query.roomId)
+    }
+    if (query.status && query.status !== 'ALL') {
+      items = items.filter(item => item.status === query.status)
+    }
+    items.sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)))
+    return { items: clone(items), total: items.length, date }
+  }
+
+  function createBooking(payload) {
+    const facility = facilityState()
+    const room = facility.rooms.find(item => item.id === payload.roomId)
+    if (!room) {
+      throw fail(400, 'FL300400', '请选择会议室')
+    }
+    const title = requireText(payload.title, '请填写会议主题')
+    const date = requireText(payload.date, '请选择预约日期')
+    const startTime = requireText(payload.startTime, '请选择开始时间')
+    const endTime = requireText(payload.endTime, '请选择结束时间')
+    if (endTime <= startTime) {
+      throw fail(400, 'FL300400', '结束时间需晚于开始时间')
+    }
+    if (startTime < '08:00' || endTime > '20:00') {
+      throw fail(400, 'FL300400', '会议室开放时间为 08:00–20:00')
+    }
+    const conflict = facility.bookings.find(
+      item =>
+        item.roomId === room.id &&
+        item.date === date &&
+        ['CONFIRMED', 'PENDING'].includes(item.status) &&
+        startTime < item.endTime &&
+        item.startTime < endTime
+    )
+    if (conflict) {
+      throw fail(
+        409,
+        'FL300409',
+        `该时段与「${conflict.title}」（${conflict.startTime}-${conflict.endTime}）冲突`
+      )
+    }
+    const booking = {
+      id: nextId('booking'),
+      roomId: room.id,
+      roomName: room.name,
+      buildingId: room.buildingId,
+      buildingName: room.buildingName,
+      floorName: room.floorName,
+      date,
+      startTime,
+      endTime,
+      title,
+      organizer: payload.organizer || '当前用户',
+      department: payload.department || '',
+      attendees: Number(payload.attendees) || 1,
+      status: 'CONFIRMED',
+      remark: payload.remark || '',
+      createdAt: nowLocalText()
+    }
+    facility.bookings.push(booking)
+    return clone(booking)
+  }
+
+  function cancelBooking(id, payload) {
+    const booking = requireBooking(id)
+    if (booking.status === 'CANCELLED') {
+      throw fail(409, 'FL300409', '预约已取消')
+    }
+    booking.status = 'CANCELLED'
+    booking.remark = payload.remark || booking.remark || '已取消预约'
+    return clone(booking)
+  }
+
+  function listVisitors(query) {
+    const facility = facilityState()
+    const keyword = (query.keyword || '').trim().toLowerCase()
+    let items = facility.visitors.slice()
+    if (query.status && query.status !== 'ALL') {
+      items = items.filter(item => item.status === query.status)
+    }
+    if (query.date) {
+      items = items.filter(item => item.visitDate === query.date)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        [item.name, item.company, item.host, item.phone, item.badgeNo]
+          .join(' ')
+          .toLowerCase()
+          .includes(keyword)
+      )
+    }
+    items.sort((a, b) => String(a.visitTime).localeCompare(String(b.visitTime)))
+    return { items: clone(items), total: items.length }
+  }
+
+  function createVisitor(payload) {
+    const facility = facilityState()
+    const name = requireText(payload.name, '请填写访客姓名')
+    const company = requireText(payload.company, '请填写访客单位')
+    const host = requireText(payload.host, '请填写接待人')
+    const visitDate = requireText(payload.visitDate, '请选择来访日期')
+    const visitTime = requireText(payload.visitTime, '请选择来访时间')
+    const visitor = {
+      id: nextId('visitor'),
+      name,
+      company,
+      phone: payload.phone || '',
+      host,
+      hostDept: payload.hostDept || '',
+      purpose: payload.purpose || '业务来访',
+      visitDate,
+      visitTime,
+      gate: payload.gate || '1F 访客通道',
+      badgeNo: '',
+      companions: Number(payload.companions) || 0,
+      status: 'PENDING',
+      registeredBy: payload.operator || '前台',
+      registeredAt: nowLocalText(),
+      approvedBy: '',
+      approvedAt: '',
+      checkInAt: '',
+      checkOutAt: '',
+      remark: payload.remark || ''
+    }
+    facility.visitors.unshift(visitor)
+    return clone(visitor)
+  }
+
+  function visitorAction(id, action, payload) {
+    const facility = facilityState()
+    const visitor = requireVisitor(id)
+    const today = todayText()
+    if (action === 'approve') {
+      if (visitor.status !== 'PENDING') {
+        throw fail(409, 'FL300409', '仅待审批访客可通过')
+      }
+      const seq = facility.visitors.filter(item => item.visitDate === today).length
+      visitor.status = 'APPROVED'
+      visitor.badgeNo =
+        visitor.badgeNo || `V-${today.replace(/-/g, '')}-${String(seq).padStart(2, '0')}`
+      visitor.approvedBy = payload.approvedBy || '访客审批人'
+      visitor.approvedAt = nowLocalText()
+    } else if (action === 'reject') {
+      if (visitor.status !== 'PENDING') {
+        throw fail(409, 'FL300409', '仅待审批访客可驳回')
+      }
+      visitor.status = 'REJECTED'
+      visitor.remark = payload.remark || '审批未通过'
+      visitor.approvedBy = payload.approvedBy || '访客审批人'
+      visitor.approvedAt = nowLocalText()
+    } else if (action === 'check-in') {
+      if (visitor.status !== 'APPROVED') {
+        throw fail(409, 'FL300409', '仅已通过访客可放行入场')
+      }
+      visitor.status = 'CHECKED_IN'
+      visitor.checkInAt = nowLocalText()
+    } else if (action === 'check-out') {
+      if (visitor.status !== 'CHECKED_IN') {
+        throw fail(409, 'FL300409', '仅在场访客可登记离场')
+      }
+      visitor.status = 'CHECKED_OUT'
+      visitor.checkOutAt = nowLocalText()
+    } else if (action === 'cancel') {
+      if (!['PENDING', 'APPROVED'].includes(visitor.status)) {
+        throw fail(409, 'FL300409', '当前状态不可取消')
+      }
+      visitor.status = 'CANCELLED'
+      visitor.remark = payload.remark || '预约已取消'
+    } else {
+      throw fail(404, 'FL300404', `未实现的访客动作：${action}`)
+    }
+    return clone(visitor)
+  }
+
+  function listAllocations(period) {
+    const facility = facilityState()
+    const target = period || facility.energyPeriod || currentPeriod()
+    const items = facility.allocations.filter(item => item.period === target)
+    return {
+      period: target,
+      items: clone(items),
+      totalAmount: sum(items, item => item.amount),
+      totalUsage: sum(items, item => item.usage)
+    }
+  }
+
+  function runAllocation(payload) {
+    const facility = facilityState()
+    const period = payload.period || facility.energyPeriod || currentPeriod()
+    let items = facility.allocations.filter(item => item.period === period)
+    if (!items.length) {
+      const template = facility.allocations.filter(
+        item => item.period === (facility.energyPeriod || currentPeriod())
+      )
+      items = template.map((item, index) => ({
+        ...item,
+        id: `alloc_${period.replace('-', '')}_${index + 1}`,
+        period
+      }))
+      facility.allocations.push(...items)
+    }
+    const total = payload.totalAmount !== undefined ? Number(payload.totalAmount) : sum(items, item => item.amount)
+    items.forEach(item => {
+      item.amount = round2(total * (Number(item.ratio) || 0))
+      item.method = payload.method || item.method || '按面积 + 人数'
+      item.status = 'POSTED'
+    })
+    return {
+      period,
+      items: clone(items),
+      totalAmount: sum(items, item => item.amount),
+      totalUsage: sum(items, item => item.usage),
+      allocatedAt: nowLocalText()
+    }
+  }
+
+  function recordMeterReading(payload) {
+    const meter = requireMeter(payload.meterId)
+    const reading = Number(payload.reading)
+    if (!Number.isFinite(reading) || reading < meter.lastReading) {
+      throw fail(400, 'FL300400', '本次抄表读数需大于等于上次读数')
+    }
+    meter.previousReading = meter.lastReading
+    meter.lastReading = reading
+    meter.lastReadAt = payload.readAt || nowLocalText()
+    meter.periodUsage = round2((reading - meter.previousReading) * (Number(meter.multiplier) || 1))
+    meter.status = 'NORMAL'
+    return clone(meter)
+  }
+
+  function listWorkOrders(query) {
+    const facility = facilityState()
+    const keyword = (query.keyword || '').trim().toLowerCase()
+    let items = facility.workOrders.slice()
+    if (query.type && query.type !== 'ALL') {
+      items = items.filter(item => item.type === query.type)
+    }
+    if (query.status && query.status !== 'ALL') {
+      items = items.filter(item => item.status === query.status)
+    }
+    if (query.buildingId) {
+      items = items.filter(item => item.buildingId === query.buildingId)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        [item.no, item.title, item.location, item.reporter, item.assignee]
+          .join(' ')
+          .toLowerCase()
+          .includes(keyword)
+      )
+    }
+    return {
+      items: clone(items.map(item => ({ ...item, overdue: workOrderOverdue(item) }))),
+      total: items.length
+    }
+  }
+
+  function createWorkOrder(payload) {
+    const facility = facilityState()
+    const type = ['REPAIR', 'CLEANING', 'SECURITY'].includes(payload.type) ? payload.type : 'REPAIR'
+    const title = requireText(payload.title, '请填写工单标题')
+    const location = requireText(payload.location, '请填写位置')
+    const building = facility.buildings.find(item => item.id === payload.buildingId)
+    const priority = ['HIGH', 'MEDIUM', 'LOW'].includes(payload.priority) ? payload.priority : 'MEDIUM'
+    const order = {
+      id: nextId('wo'),
+      no: `WO-${todayText().slice(0, 4)}-${String(facility.workOrders.length + 1).padStart(4, '0')}`,
+      type,
+      title,
+      buildingId: building?.id || payload.buildingId || '',
+      buildingName: building?.name || payload.buildingName || '',
+      location,
+      priority,
+      status: 'PENDING',
+      reporter: payload.reporter || '当前用户',
+      reporterDept: payload.reporterDept || '',
+      assignee: '',
+      createdAt: nowLocalText(),
+      slaHours: WORK_ORDER_SLA_HOURS[priority] || 24,
+      description: payload.description || ''
+    }
+    facility.workOrders.unshift(order)
+    return clone({ ...order, overdue: workOrderOverdue(order) })
+  }
+
+  function workOrderAction(id, action, payload) {
+    const order = requireWorkOrder(id)
+    if (action === 'accept') {
+      if (order.status !== 'PENDING') {
+        throw fail(409, 'FL300409', '仅待接单工单可接单')
+      }
+      order.status = 'ACCEPTED'
+      order.assignee = payload.assignee || '物业班组'
+      order.acceptedAt = nowLocalText()
+    } else if (action === 'complete') {
+      if (!['ACCEPTED', 'PROCESSING'].includes(order.status)) {
+        throw fail(409, 'FL300409', '仅已接单或处理中的工单可完成')
+      }
+      order.status = 'COMPLETED'
+      order.completedAt = nowLocalText()
+      order.result = payload.remark || '处理完成'
+    } else {
+      throw fail(404, 'FL300404', `未实现的工单动作：${action}`)
+    }
+    return clone({ ...order, overdue: workOrderOverdue(order) })
+  }
+
   function saveCategory(payload, id) {
     const name = requireText(payload.name, '请填写分类名称')
     const code = requireText(payload.code, '请填写分类编码')
@@ -1103,6 +1620,134 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     const locationMatch = pathname.match(/^\/api\/eam\/locations\/([^/]+)$/)
     if (locationMatch && verb === 'PUT') {
       return saveLocation(payload, locationMatch[1])
+    }
+
+    /* ---------- 设施与空间 ---------- */
+
+    if (pathname === '/api/eam/facility/overview' && verb === 'GET') {
+      return facilityOverview()
+    }
+
+    if (pathname === '/api/eam/facility/buildings' && verb === 'GET') {
+      const items = facilityState().buildings
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/eam/facility/seats' && verb === 'GET') {
+      return listSeats(query)
+    }
+
+    const seatActionMatch = pathname.match(/^\/api\/eam\/facility\/seats\/([^/]+)\/(assign|release)$/)
+    if (seatActionMatch && verb === 'POST') {
+      return seatActionMatch[2] === 'assign'
+        ? assignSeat(seatActionMatch[1], payload)
+        : releaseSeat(seatActionMatch[1], payload)
+    }
+
+    if (pathname === '/api/eam/facility/meeting-rooms' && verb === 'GET') {
+      const items = facilityState().rooms
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/eam/facility/meeting-bookings' && verb === 'GET') {
+      return listBookings(query)
+    }
+
+    if (pathname === '/api/eam/facility/meeting-bookings' && verb === 'POST') {
+      return createBooking(payload)
+    }
+
+    const cancelBookingMatch = pathname.match(/^\/api\/eam\/facility\/meeting-bookings\/([^/]+)\/cancel$/)
+    if (cancelBookingMatch && verb === 'POST') {
+      return cancelBooking(cancelBookingMatch[1], payload)
+    }
+
+    if (pathname === '/api/eam/facility/access/permissions' && verb === 'GET') {
+      const keyword = (query.keyword || '').trim().toLowerCase()
+      let items = facilityState().accessPermissions.slice()
+      if (query.status && query.status !== 'ALL') {
+        items = items.filter(item => item.status === query.status)
+      }
+      if (query.buildingId) {
+        items = items.filter(item => item.buildingId === query.buildingId)
+      }
+      if (keyword) {
+        items = items.filter(item =>
+          [item.subject, item.department, item.scope, item.doorGroups]
+            .join(' ')
+            .toLowerCase()
+            .includes(keyword)
+        )
+      }
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/eam/facility/access/records' && verb === 'GET') {
+      const keyword = (query.keyword || '').trim().toLowerCase()
+      let items = facilityState().accessRecords.slice()
+      if (query.result && query.result !== 'ALL') {
+        items = items.filter(item => item.result === query.result)
+      }
+      if (keyword) {
+        items = items.filter(item =>
+          [item.person, item.door, item.buildingName, item.credential]
+            .join(' ')
+            .toLowerCase()
+            .includes(keyword)
+        )
+      }
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/eam/visitor/appointments' && verb === 'GET') {
+      return listVisitors(query)
+    }
+
+    if (pathname === '/api/eam/visitor/appointments' && verb === 'POST') {
+      return createVisitor(payload)
+    }
+
+    const visitorActionMatch = pathname.match(
+      /^\/api\/eam\/visitor\/appointments\/([^/]+)\/(approve|reject|check-in|check-out|cancel)$/
+    )
+    if (visitorActionMatch && verb === 'POST') {
+      return visitorAction(visitorActionMatch[1], visitorActionMatch[2], payload)
+    }
+
+    if (pathname === '/api/eam/facility/energy/meters' && verb === 'GET') {
+      let items = facilityState().meters.slice()
+      if (query.buildingId) {
+        items = items.filter(item => item.buildingId === query.buildingId)
+      }
+      if (query.type && query.type !== 'ALL') {
+        items = items.filter(item => item.type === query.type)
+      }
+      return { items: clone(items), total: items.length }
+    }
+
+    if (pathname === '/api/eam/facility/energy/allocations' && verb === 'GET') {
+      return listAllocations(query.period)
+    }
+
+    if (pathname === '/api/eam/facility/energy/allocations' && verb === 'POST') {
+      return runAllocation(payload)
+    }
+
+    if (pathname === '/api/eam/facility/energy/readings' && verb === 'POST') {
+      return recordMeterReading(payload)
+    }
+
+    if (pathname === '/api/eam/facility/work-orders' && verb === 'GET') {
+      return listWorkOrders(query)
+    }
+
+    if (pathname === '/api/eam/facility/work-orders' && verb === 'POST') {
+      return createWorkOrder(payload)
+    }
+
+    const workOrderActionMatch = pathname.match(/^\/api\/eam\/facility\/work-orders\/([^/]+)\/(accept|complete)$/)
+    if (workOrderActionMatch && verb === 'POST') {
+      return workOrderAction(workOrderActionMatch[1], workOrderActionMatch[2], payload)
     }
 
     throw fail(404, 'FL300404', `mock 未实现该接口：${verb} ${pathname}`)

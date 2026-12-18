@@ -121,13 +121,16 @@ describe('工作台应用清单接管', () => {
       'fl-hcm-att',
       'fl-hcm-recruit',
       'fl-hcm-perf',
-      'fl-asset'
+      'fl-asset',
+      'fl-asset-facility'
     ])
     expect(apps[1].entryPath).toBe('/apps/hcm?tab=attendance')
     expect(apps[2].entryPath).toBe('/apps/hcm?tab=recruit')
     expect(apps[2].name).toBe('丰麟云人力·招聘与人才')
     expect(apps[3].entryPath).toBe('/apps/hcm?tab=performance')
     expect(apps[3].name).toBe('丰麟云人力·绩效与目标')
+    expect(apps[5].entryPath).toBe('/apps/eam?tab=facility')
+    expect(apps[5].name).toBe('丰麟云资产·设施与空间')
   })
 
   it('招聘与绩效入口不重复展开已存在的清单项', () => {
@@ -196,7 +199,8 @@ describe('工作台应用清单接管', () => {
       'fl-fin-travel',
       'fl-fin-treasury',
       'fl-fin-consolidation',
-      'fl-asset'
+      'fl-asset',
+      'fl-asset-facility'
     ])
     expect(apps[1].entryPath).toBe('/apps/fin?tab=ar')
     expect(apps[1].name).toBe('丰麟云财务·应收与收入')

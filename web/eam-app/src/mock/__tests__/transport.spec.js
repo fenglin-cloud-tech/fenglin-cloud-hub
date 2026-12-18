@@ -141,4 +141,117 @@ describe('固定资产 mock 传输层', () => {
     const asset = transport.state.assets.find(item => item.categoryId === 'cat_it')
     expect(asset.categoryName).toBe('信息设备')
   })
+
+  it('设施总览与楼宇工位口径一致，分配与释放同步房间占用', async () => {
+    const transport = setup()
+    const facility = transport.state.facility
+    const overview = await transport.handle('/api/eam/facility/overview')
+
+    expect(overview.buildings).toBe(facility.buildings.length)
+    expect(overview.seats.total).toBe(facility.seats.length)
+    expect(overview.seats.occupied).toBe(
+      facility.seats.filter(item => item.status === 'OCCUPIED').length
+    )
+
+    const building = await transport.handle('/api/eam/facility/buildings')
+    const rooms = building.items.flatMap(item => item.floors.flatMap(floor => floor.rooms))
+    const room = rooms.find(item => item.seatVacant > 0)
+    const vacant = facility.seats.find(
+      item => item.roomId === room.id && item.status === 'VACANT'
+    )
+
+    const assigned = await transport.handle(`/api/eam/facility/seats/${vacant.id}/assign`, {
+      method: 'POST',
+      body: { assignee: '测试员工', employeeNo: 'FL99990001', department: '平台研发部' }
+    })
+    expect(assigned.status).toBe('OCCUPIED')
+    const roomAfter = transport.state.facility.buildings
+      .flatMap(item => item.floors)
+      .flatMap(floor => floor.rooms)
+      .find(item => item.id === room.id)
+    expect(roomAfter.seatOccupied).toBe(room.seatOccupied + 1)
+
+    const released = await transport.handle(`/api/eam/facility/seats/${vacant.id}/release`, {
+      method: 'POST',
+      body: { remark: '测试释放' }
+    })
+    expect(released.status).toBe('VACANT')
+    expect(released.assignee).toBe('')
+  })
+
+  it('会议室预约拦截冲突时段，访客审批放行全流程可追溯', async () => {
+    const transport = setup()
+    const facility = transport.state.facility
+    const conflictBooking = facility.bookings.find(item => item.status === 'CONFIRMED')
+
+    await expect(
+      transport.handle('/api/eam/facility/meeting-bookings', {
+        method: 'POST',
+        body: {
+          roomId: conflictBooking.roomId,
+          date: conflictBooking.date,
+          startTime: conflictBooking.startTime,
+          endTime: conflictBooking.endTime,
+          title: '冲突预约'
+        }
+      })
+    ).rejects.toThrow('冲突')
+
+    const created = await transport.handle('/api/eam/facility/meeting-bookings', {
+      method: 'POST',
+      body: {
+        roomId: conflictBooking.roomId,
+        date: conflictBooking.date,
+        startTime: '18:00',
+        endTime: '19:00',
+        title: '晚间复盘',
+        organizer: '陈涛'
+      }
+    })
+    expect(created.status).toBe('CONFIRMED')
+    expect(created.title).toBe('晚间复盘')
+
+    const pending = facility.visitors.find(item => item.status === 'PENDING')
+    const approved = await transport.handle(`/api/eam/visitor/appointments/${pending.id}/approve`, {
+      method: 'POST',
+      body: { approvedBy: '周敏' }
+    })
+    expect(approved.status).toBe('APPROVED')
+    expect(approved.badgeNo).toContain('V-')
+
+    const checkedIn = await transport.handle(`/api/eam/visitor/appointments/${pending.id}/check-in`, {
+      method: 'POST',
+      body: {}
+    })
+    expect(checkedIn.status).toBe('CHECKED_IN')
+    expect(checkedIn.checkInAt).toBeTruthy()
+  })
+
+  it('能耗抄表计算用量，物业工单支持接单与完成', async () => {
+    const transport = setup()
+    const meter = transport.state.facility.meters.find(item => item.status === 'PENDING')
+    const reading = Number(meter.lastReading) + 10
+    const updated = await transport.handle('/api/eam/facility/energy/readings', {
+      method: 'POST',
+      body: { meterId: meter.id, reading, readAt: '2026-12-17 18:00', operator: '工程组' }
+    })
+    expect(updated.lastReading).toBe(reading)
+    expect(updated.periodUsage).toBe(10 * updated.multiplier)
+    expect(updated.status).toBe('NORMAL')
+
+    const pending = transport.state.facility.workOrders.find(item => item.status === 'PENDING')
+    const accepted = await transport.handle(
+      `/api/eam/facility/work-orders/${pending.id}/accept`,
+      { method: 'POST', body: { assignee: '物业班组 · 王强' } }
+    )
+    expect(accepted.status).toBe('ACCEPTED')
+    expect(accepted.assignee).toContain('王强')
+
+    const completed = await transport.handle(
+      `/api/eam/facility/work-orders/${pending.id}/complete`,
+      { method: 'POST', body: { remark: '已更换进水软管' } }
+    )
+    expect(completed.status).toBe('COMPLETED')
+    expect(completed.result).toBe('已更换进水软管')
+  })
 })

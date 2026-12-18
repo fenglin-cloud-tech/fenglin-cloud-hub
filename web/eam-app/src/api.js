@@ -6,22 +6,43 @@
 // 路径、动作名与 ecosystem/contracts/openapi/eam.yaml 保持一致。
 import { mockTransport } from './mock/transport'
 import {
+  toAccessPermissions,
+  toAccessRecords,
   toActionRequest,
   toAsset,
   toAssetDetail,
   toAssetPage,
   toAssetRequest,
+  toBooking,
+  toBookingPage,
+  toBookingRequest,
   toCategoryRequest,
   toDepreciationPreview,
   toDepreciationRows,
   toDepreciationRun,
   toDepreciationRuns,
+  toEnergyAllocations,
+  toEnergyMeter,
+  toEnergyMeters,
+  toFacilityBuildings,
+  toFacilityOverview,
   toInventoryPlan,
   toInventoryPlans,
   toInventoryRequest,
   toLocationRequest,
+  toMeetingRooms,
   toMeta,
-  toOverview
+  toMeterReadingRequest,
+  toOverview,
+  toSeat,
+  toSeatAssignRequest,
+  toSeatPage,
+  toVisitor,
+  toVisitors,
+  toVisitorRequest,
+  toWorkOrder,
+  toWorkOrders,
+  toWorkOrderRequest
 } from './backend'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -123,7 +144,7 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       throw error
     }
     if (payload === null && text) {
-      throw new Error('固定资产接口返回非 JSON 数据，请确认网关与 /api/eam 服务已就绪')
+      throw new Error('EAM 接口返回非 JSON 数据，请确认网关与 /api/eam 服务已就绪')
     }
     return unwrap(payload)
   }
@@ -230,6 +251,121 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
       request('/api/eam/locations', { method: 'POST', body: toLocationRequest(body) }),
 
     updateLocation: (id, body) =>
-      request(`/api/eam/locations/${id}`, { method: 'PUT', body: toLocationRequest(body) })
+      request(`/api/eam/locations/${id}`, { method: 'PUT', body: toLocationRequest(body) }),
+
+    /* ---------- 设施与空间 ---------- */
+
+    facilityOverview: async () =>
+      toFacilityOverview(await request('/api/eam/facility/overview')),
+
+    facilityBuildings: async () =>
+      toFacilityBuildings(await request('/api/eam/facility/buildings')),
+
+    facilitySeats: async (params = {}) =>
+      toSeatPage(await request(withQuery('/api/eam/facility/seats', params))),
+
+    assignSeat: async (id, body = {}) =>
+      toSeat(
+        await request(`/api/eam/facility/seats/${id}/assign`, {
+          method: 'POST',
+          body: toSeatAssignRequest(body)
+        })
+      ),
+
+    releaseSeat: async (id, body = {}) =>
+      toSeat(
+        await request(`/api/eam/facility/seats/${id}/release`, { method: 'POST', body })
+      ),
+
+    meetingRooms: async () =>
+      toMeetingRooms(await request('/api/eam/facility/meeting-rooms')),
+
+    bookings: async (params = {}) =>
+      toBookingPage(await request(withQuery('/api/eam/facility/meeting-bookings', params))),
+
+    createBooking: async body =>
+      toBooking(
+        await request('/api/eam/facility/meeting-bookings', {
+          method: 'POST',
+          body: toBookingRequest(body)
+        })
+      ),
+
+    cancelBooking: async (id, body = {}) =>
+      toBooking(
+        await request(`/api/eam/facility/meeting-bookings/${id}/cancel`, {
+          method: 'POST',
+          body
+        })
+      ),
+
+    accessPermissions: async (params = {}) =>
+      toAccessPermissions(
+        await request(withQuery('/api/eam/facility/access/permissions', params))
+      ),
+
+    accessRecords: async (params = {}) =>
+      toAccessRecords(await request(withQuery('/api/eam/facility/access/records', params))),
+
+    /* ---------- 访客 ---------- */
+
+    visitors: async (params = {}) =>
+      toVisitors(await request(withQuery('/api/eam/visitor/appointments', params))),
+
+    createVisitor: async body =>
+      toVisitor(
+        await request('/api/eam/visitor/appointments', {
+          method: 'POST',
+          body: toVisitorRequest(body)
+        })
+      ),
+
+    visitorAction: async (id, action, body = {}) =>
+      toVisitor(
+        await request(`/api/eam/visitor/appointments/${id}/${action}`, {
+          method: 'POST',
+          body
+        })
+      ),
+
+    energyMeters: async (params = {}) =>
+      toEnergyMeters(await request(withQuery('/api/eam/facility/energy/meters', params))),
+
+    energyAllocations: async (period = '') =>
+      toEnergyAllocations(
+        await request(withQuery('/api/eam/facility/energy/allocations', { period }))
+      ),
+
+    recordMeterReading: async body =>
+      toEnergyMeter(
+        await request('/api/eam/facility/energy/readings', {
+          method: 'POST',
+          body: toMeterReadingRequest(body)
+        })
+      ),
+
+    runAllocation: async (body = {}) =>
+      toEnergyAllocations(
+        await request('/api/eam/facility/energy/allocations', { method: 'POST', body })
+      ),
+
+    workOrders: async (params = {}) =>
+      toWorkOrders(await request(withQuery('/api/eam/facility/work-orders', params))),
+
+    createWorkOrder: async body =>
+      toWorkOrder(
+        await request('/api/eam/facility/work-orders', {
+          method: 'POST',
+          body: toWorkOrderRequest(body)
+        })
+      ),
+
+    workOrderAction: async (id, action, body = {}) =>
+      toWorkOrder(
+        await request(`/api/eam/facility/work-orders/${id}/${action}`, {
+          method: 'POST',
+          body
+        })
+      )
   }
 }

@@ -1,5 +1,12 @@
 // 权限校验与动作可用性：入口按权限点隐藏，状态不满足时禁用并给出原因
-import { ASSET_ACTIONS, EAM_PERMISSIONS, PERSONAS, PERSONA_MAP, TABS } from './constants'
+import {
+  ASSET_ACTIONS,
+  EAM_PERMISSIONS,
+  FACILITY_VIEWS,
+  PERSONAS,
+  PERSONA_MAP,
+  TABS
+} from './constants'
 
 export { EAM_PERMISSIONS }
 
@@ -53,10 +60,24 @@ export function personaByPermissions(permissions = []) {
   if (mode === 'writer' || mode === 'disposer') {
     return PERSONAS[1]
   }
+  const can = createPermissionSet(permissions)
+  // 仅设施/访客权限的行政物业角色优先匹配，避免落回只读视角
+  if (
+    can.has(EAM_PERMISSIONS.FACILITY_WRITE) &&
+    !can.has(EAM_PERMISSIONS.ASSET_WRITE) &&
+    PERSONA_MAP.facility
+  ) {
+    return PERSONA_MAP.facility
+  }
   if (mode === 'depreciation' || mode === 'inventory') {
     return PERSONAS[2]
   }
   return PERSONAS[3]
+}
+
+export function visibleFacilityViews(permissions = []) {
+  const can = createPermissionSet(permissions)
+  return FACILITY_VIEWS.filter(view => can.has(view.permission))
 }
 
 export function visibleTabs(permissions = []) {
@@ -165,4 +186,91 @@ export function inventoryWriteState({ can, planStatus } = {}) {
     return denied('盘点计划已完成，不可继续录入')
   }
   return ALLOWED
+}
+
+/** 设施写操作：工位分配、会议室预约、能耗抄表、物业工单统一由 eam:facility:write 控制 */
+export function facilityWriteState({ can } = {}) {
+  if (!(can ? can(EAM_PERMISSIONS.FACILITY_WRITE) : false)) {
+    return { visible: false, allowed: false, reason: '缺少权限 eam:facility:write' }
+  }
+  return ALLOWED
+}
+
+/** 单个工位的分配 / 释放可用性：状态不满足时禁用并给出原因 */
+export function seatActionState(seat, { can } = {}) {
+  const status = seat?.status || 'VACANT'
+  const permitted = can ? can(EAM_PERMISSIONS.FACILITY_WRITE) : false
+  if (!permitted) {
+    const reason = '缺少权限 eam:facility:write'
+    return { assign: { visible: false, allowed: false, reason }, release: { visible: false, allowed: false, reason } }
+  }
+  if (status === 'MAINTENANCE') {
+    const reason = '工位维修停用中，暂不可分配或释放'
+    return {
+      assign: { visible: true, allowed: false, reason },
+      release: { visible: true, allowed: false, reason }
+    }
+  }
+  if (status === 'OCCUPIED') {
+    return {
+      assign: { visible: true, allowed: false, reason: '工位已分配，请先释放后再分配' },
+      release: { visible: true, allowed: true, reason: '' }
+    }
+  }
+  return {
+    assign: { visible: true, allowed: true, reason: '' },
+    release: { visible: true, allowed: false, reason: '仅已分配工位可释放' }
+  }
+}
+
+/** 访客登记：eam:visitor:write 控制预约登记与取消 */
+export function visitorWriteState({ can } = {}) {
+  if (!(can ? can(EAM_PERMISSIONS.VISITOR_WRITE) : false)) {
+    return { visible: false, allowed: false, reason: '缺少权限 eam:visitor:write' }
+  }
+  return ALLOWED
+}
+
+/** 访客审批与放行：eam:visitor:approve 控制通过、驳回、入场与离场 */
+export function visitorApproveState({ can } = {}) {
+  if (!(can ? can(EAM_PERMISSIONS.VISITOR_APPROVE) : false)) {
+    return { visible: false, allowed: false, reason: '缺少权限 eam:visitor:approve' }
+  }
+  return ALLOWED
+}
+
+/** 访客按状态派生可用动作，页面据此隐藏或禁用按钮 */
+export function visitorActionState(visitor, { can } = {}) {
+  const status = visitor?.status || 'PENDING'
+  const hasWrite = can ? can(EAM_PERMISSIONS.VISITOR_WRITE) : false
+  const hasApprove = can ? can(EAM_PERMISSIONS.VISITOR_APPROVE) : false
+  const missingApprove = '缺少权限 eam:visitor:approve'
+  const missingWrite = '缺少权限 eam:visitor:write'
+  return {
+    approve: {
+      visible: hasApprove && status === 'PENDING',
+      allowed: hasApprove && status === 'PENDING',
+      reason: hasApprove ? '' : missingApprove
+    },
+    reject: {
+      visible: hasApprove && status === 'PENDING',
+      allowed: hasApprove && status === 'PENDING',
+      reason: hasApprove ? '' : missingApprove
+    },
+    checkIn: {
+      visible: hasApprove && status === 'APPROVED',
+      allowed: hasApprove && status === 'APPROVED',
+      reason: hasApprove ? '' : missingApprove
+    },
+    checkOut: {
+      visible: hasApprove && status === 'CHECKED_IN',
+      allowed: hasApprove && status === 'CHECKED_IN',
+      reason: hasApprove ? '' : missingApprove
+    },
+    cancel: {
+      visible: hasWrite && ['PENDING', 'APPROVED'].includes(status),
+      allowed: hasWrite && ['PENDING', 'APPROVED'].includes(status),
+      reason: hasWrite ? '' : missingWrite
+    }
+  }
 }
