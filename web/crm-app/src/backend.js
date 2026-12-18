@@ -11,6 +11,10 @@ function pick(source, keys, fallback = undefined) {
   return fallback
 }
 
+function asArray(value) {
+  return Array.isArray(value) ? value : []
+}
+
 function num(value) {
   const number = Number(value)
   return Number.isFinite(number) ? number : 0
@@ -247,7 +251,7 @@ export function toAccount(payload = {}) {
 }
 
 export function toAccountPage(payload = {}) {
-  const items = pick(payload, ['items', 'records', 'list', 'content'], []) || []
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   return {
     items: items.map(toAccount),
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
@@ -374,7 +378,7 @@ export function toLead(payload = {}) {
 }
 
 export function toLeadPage(payload = {}) {
-  const items = pick(payload, ['items', 'records', 'list', 'content'], []) || []
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   return {
     items: items.map(toLead),
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
@@ -431,7 +435,7 @@ export function toOpportunity(payload = {}) {
 }
 
 export function toOpportunityPage(payload = {}) {
-  const items = pick(payload, ['items', 'records', 'list', 'content'], []) || []
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   return {
     items: items.map(toOpportunity),
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
@@ -536,7 +540,7 @@ export function toQuote(payload = {}) {
 }
 
 export function toQuotePage(payload = {}) {
-  const items = pick(payload, ['items', 'records', 'list', 'content'], []) || []
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   return {
     items: items.map(toQuote),
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
@@ -598,7 +602,7 @@ export function toContract(payload = {}) {
 }
 
 export function toContractPage(payload = {}) {
-  const items = pick(payload, ['items', 'records', 'list', 'content'], []) || []
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
   return {
     items: items.map(toContract),
     total: num(pick(payload, ['total', 'totalElements', 'total_elements'], items.length)),
@@ -742,5 +746,606 @@ export function toContractRequest(body = {}) {
     remark: body.remark,
     terms: body.terms,
     installments: body.installments
+  }
+}
+
+// ---------------------------------------------------------------- 订单与履约
+const ORDER_STATUS_TO_VIEW = {
+  DRAFT: 'DRAFT',
+  PENDING: 'PENDING_CONFIRM',
+  PENDING_CONFIRM: 'PENDING_CONFIRM',
+  CONFIRMED: 'CONFIRMED',
+  PARTIALLY_SHIPPED: 'PARTIALLY_SHIPPED',
+  PARTIAL_SHIPPED: 'PARTIALLY_SHIPPED',
+  SHIPPED: 'SHIPPED',
+  RECEIVED: 'RECEIVED',
+  COMPLETED: 'COMPLETED',
+  RETURNED: 'RETURNED',
+  CANCELLED: 'CANCELLED'
+}
+
+const ORDER_STATUS_TO_API = {
+  DRAFT: 'DRAFT',
+  PENDING_CONFIRM: 'PENDING',
+  CONFIRMED: 'CONFIRMED',
+  PARTIALLY_SHIPPED: 'PARTIALLY_SHIPPED',
+  SHIPPED: 'SHIPPED',
+  RECEIVED: 'RECEIVED',
+  COMPLETED: 'COMPLETED',
+  RETURNED: 'RETURNED',
+  CANCELLED: 'CANCELLED'
+}
+
+export function toOrderQuery(params = {}) {
+  return {
+    ...params,
+    status: params.status && params.status !== 'ALL'
+      ? mapEnum(ORDER_STATUS_TO_API, params.status) : undefined,
+    paymentStatus: params.paymentStatus && params.paymentStatus !== 'ALL'
+      ? params.paymentStatus : undefined
+  }
+}
+
+export function toInvoiceBrief(item = {}) {
+  return {
+    id: String(pick(item, ['id', 'invoiceId', 'invoice_id'], '')),
+    no: pick(item, ['no', 'invoiceNo', 'invoice_no'], ''),
+    contractId: String(pick(item, ['contractId', 'contract_id'], '')),
+    accountId: String(pick(item, ['accountId', 'account_id'], '')),
+    amount: num(pick(item, ['amount', 'totalAmount', 'total_amount'], 0)),
+    paidAmount: num(pick(item, ['paidAmount', 'paid_amount'], 0)),
+    status: pick(item, ['status'], 'ISSUED'),
+    issuedAt: pick(item, ['issuedAt', 'issued_at', 'invoiceDate', 'invoice_date'], ''),
+    dueAt: pick(item, ['dueAt', 'due_at', 'dueDate', 'due_date'], '')
+  }
+}
+
+function toShipment(item = {}) {
+  return {
+    id: String(pick(item, ['id', 'shipmentId', 'shipment_id'], '')),
+    no: pick(item, ['no', 'shipmentNo', 'shipment_no'], ''),
+    carrier: pick(item, ['carrier', 'logisticsCompany', 'logistics_company'], ''),
+    trackingNo: pick(item, ['trackingNo', 'tracking_no', 'waybillNo', 'waybill_no'], ''),
+    quantity: num(pick(item, ['quantity'], 1)),
+    receiver: pick(item, ['receiver', 'consignee'], ''),
+    shippedAt: pick(item, ['shippedAt', 'shipped_at'], ''),
+    signedAt: pick(item, ['signedAt', 'signed_at'], ''),
+    status: pick(item, ['status'], 'IN_TRANSIT'),
+    note: pick(item, ['note', 'remark'], '')
+  }
+}
+
+function toReturn(item = {}) {
+  return {
+    id: String(pick(item, ['id', 'returnId', 'return_id'], '')),
+    no: pick(item, ['no', 'returnNo', 'return_no'], ''),
+    reason: pick(item, ['reason', 'returnReason', 'return_reason'], ''),
+    quantity: num(pick(item, ['quantity'], 1)),
+    amount: num(pick(item, ['amount', 'refundAmount', 'refund_amount'], 0)),
+    status: pick(item, ['status'], 'PENDING'),
+    at: pick(item, ['at', 'createdAt', 'created_at', 'returnedAt', 'returned_at'], ''),
+    note: pick(item, ['note', 'remark'], '')
+  }
+}
+
+export function toOrder(payload = {}) {
+  const lines = asArray(pick(payload, ['lines', 'items', 'orderLines', 'order_lines'], [])).map((item, index) => ({
+    id: String(pick(item, ['id', 'lineId', 'line_id'], `line_${index}`)),
+    itemName: pick(item, ['itemName', 'item_name', 'productName', 'product_name', 'name'], ''),
+    spec: pick(item, ['spec', 'specification'], ''),
+    unit: pick(item, ['unit'], '项'),
+    quantity: num(pick(item, ['quantity', 'qty'], 1)),
+    unitPrice: num(pick(item, ['unitPrice', 'unit_price', 'price'], 0)),
+    discountRate: num(pick(item, ['discountRate', 'discount_rate', 'discount'], 0))
+  }))
+  const amountValue = num(pick(payload, ['amount', 'totalAmount', 'total_amount', 'orderAmount', 'order_amount'], 0))
+  const paidAmount = num(pick(payload, ['paidAmount', 'paid_amount', 'receivedAmount', 'received_amount'], 0))
+  const shipments = asArray(pick(payload, ['shipments', 'shippingRecords', 'shipping_records'], [])).map(toShipment)
+  const returns = asArray(pick(payload, ['returns', 'returnRecords', 'return_records'], [])).map(toReturn)
+  const invoices = asArray(pick(payload, ['invoices'], [])).map(toInvoiceBrief)
+  const sortedShipments = [...shipments].sort((a, b) => String(b.shippedAt).localeCompare(String(a.shippedAt)))
+  const sortedReturns = [...returns].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  return {
+    id: String(pick(payload, ['id', 'orderId', 'order_id'], '')),
+    no: pick(payload, ['no', 'code', 'orderNo', 'order_no'], ''),
+    name: pick(payload, ['name', 'title', 'orderName', 'order_name'], ''),
+    accountId: String(pick(payload, ['accountId', 'account_id', 'customerId', 'customer_id'], '')),
+    accountName: pick(payload, ['accountName', 'account_name', 'customerName', 'customer_name'], ''),
+    source: pick(payload, ['source', 'orderSource', 'order_source'], 'MANUAL'),
+    quoteId: String(pick(payload, ['quoteId', 'quote_id'], '')),
+    contractId: String(pick(payload, ['contractId', 'contract_id'], '')),
+    status: mapEnum(ORDER_STATUS_TO_VIEW, pick(payload, ['status'], 'DRAFT'), 'DRAFT'),
+    paymentStatus: pick(payload, ['paymentStatus', 'payment_status'], 'UNPAID'),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    taxRate: num(pick(payload, ['taxRate', 'tax_rate'], 0.06)),
+    amount: amountValue,
+    paidAmount,
+    outstandingAmount: num(pick(payload, ['outstandingAmount', 'outstanding_amount'],
+      Math.max(0, amountValue - paidAmount))),
+    orderDate: pick(payload, ['orderDate', 'order_date'], ''),
+    expectedDeliveryDate: pick(payload, ['expectedDeliveryDate', 'expected_delivery_date',
+      'deliveryDate', 'delivery_date'], ''),
+    contactName: pick(payload, ['contactName', 'contact_name', 'receiver', 'consignee'], ''),
+    contactPhone: pick(payload, ['contactPhone', 'contact_phone', 'receiverPhone', 'receiver_phone'], ''),
+    shippingAddress: pick(payload, ['shippingAddress', 'shipping_address', 'deliveryAddress',
+      'delivery_address', 'address'], ''),
+    lines,
+    lineCount: lines.length,
+    shipments: sortedShipments,
+    shipmentCount: shipments.length,
+    latestShipment: sortedShipments[0] || null,
+    returns: sortedReturns,
+    returnCount: returns.length,
+    latestReturn: sortedReturns[0] || null,
+    invoices,
+    invoiceCount: num(pick(payload, ['invoiceCount', 'invoice_count'], invoices.length)),
+    invoicedAmount: num(pick(payload, ['invoicedAmount', 'invoiced_amount'],
+      invoices.reduce((total, item) => total + item.amount, 0))),
+    remark: pick(payload, ['remark', 'note'], ''),
+    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
+    updatedAt: pick(payload, ['updatedAt', 'updated_at'], ''),
+    account: payload.account ? toAccount(payload.account) : null,
+    quote: payload.quote ? toQuote(payload.quote) : null,
+    contract: payload.contract ? toContract(payload.contract) : null
+  }
+}
+
+export function toOrderPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toOrder)
+  const computed = {
+    total: rows.length,
+    pendingConfirm: rows.filter(item => ['DRAFT', 'PENDING_CONFIRM'].includes(item.status)).length,
+    confirmed: rows.filter(item => item.status === 'CONFIRMED').length,
+    shipping: rows.filter(item => ['PARTIALLY_SHIPPED', 'SHIPPED'].includes(item.status)).length,
+    received: rows.filter(item => item.status === 'RECEIVED').length,
+    completed: rows.filter(item => item.status === 'COMPLETED').length,
+    returned: rows.filter(item => item.status === 'RETURNED').length,
+    open: rows.filter(item => !['COMPLETED', 'RETURNED', 'CANCELLED'].includes(item.status)).length,
+    totalAmount: rows.reduce((total, item) => total + item.amount, 0),
+    paidAmount: rows.reduce((total, item) => total + item.paidAmount, 0),
+    outstandingAmount: rows.reduce((total, item) => total + item.outstandingAmount, 0),
+    overdue: rows.filter(item => item.paymentStatus === 'OVERDUE').length
+  }
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: payload.summary ? {
+      ...computed,
+      ...Object.fromEntries(Object.entries(payload.summary).map(([key, value]) => [
+        key,
+        key.startsWith('total') || key.endsWith('Amount') ? num(value) : num(value)
+      ]))
+    } : computed
+  }
+}
+
+export function toOrderRequest(body = {}) {
+  return {
+    accountId: body.accountId,
+    name: body.name,
+    taxRate: body.taxRate,
+    expectedDeliveryDate: body.expectedDeliveryDate,
+    contactName: body.contactName,
+    contactPhone: body.contactPhone,
+    shippingAddress: body.shippingAddress,
+    ownerName: body.owner,
+    remark: body.remark,
+    lines: asArray(body.lines).map((line, index) => ({
+      productCode: line.productCode || `SKU-${String(index + 1).padStart(3, '0')}`,
+      itemName: line.itemName,
+      spec: line.spec,
+      unit: line.unit || '项',
+      quantity: num(line.quantity),
+      unitPrice: num(line.unitPrice),
+      discountRate: num(line.discountRate)
+    }))
+  }
+}
+
+export function toOrderFromQuoteRequest(body = {}) {
+  return {
+    quoteId: body.quoteId,
+    expectedDeliveryDate: body.expectedDeliveryDate,
+    contactName: body.contactName,
+    contactPhone: body.contactPhone,
+    shippingAddress: body.shippingAddress,
+    remark: body.remark
+  }
+}
+
+export function toOrderFromContractRequest(body = {}) {
+  return {
+    contractId: body.contractId,
+    expectedDeliveryDate: body.expectedDeliveryDate,
+    contactName: body.contactName,
+    contactPhone: body.contactPhone,
+    shippingAddress: body.shippingAddress,
+    remark: body.remark
+  }
+}
+
+export function toShipmentRequest(body = {}) {
+  return {
+    carrier: body.carrier,
+    trackingNo: body.trackingNo,
+    quantity: num(body.quantity || 1),
+    receiver: body.receiver,
+    shippedAt: body.shippedAt,
+    note: body.note
+  }
+}
+
+export function toReturnRequest(body = {}) {
+  return {
+    reason: body.reason,
+    quantity: num(body.quantity || 1),
+    amount: num(body.amount),
+    note: body.note
+  }
+}
+
+// ---------------------------------------------------------------- 会员与营销
+const MEMBER_LEVEL_TO_VIEW = { BASIC: 'NORMAL', NORMAL: 'NORMAL', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
+const MEMBER_LEVEL_TO_API = { NORMAL: 'BASIC', SILVER: 'SILVER', GOLD: 'GOLD', PLATINUM: 'PLATINUM' }
+const MEMBER_STATUS_TO_VIEW = { ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE', DORMANT: 'INACTIVE', FROZEN: 'FROZEN' }
+
+export function toMember(payload = {}) {
+  const points = num(pick(payload, ['points', 'pointsBalance', 'points_balance'], 0))
+  const ledger = Array.isArray(payload.points) ? payload.points : asArray(payload.pointsLedger)
+  return {
+    id: String(pick(payload, ['id', 'memberId', 'member_id'], '')),
+    no: pick(payload, ['no', 'code', 'memberNo', 'member_no'], ''),
+    name: pick(payload, ['name', 'memberName', 'member_name'], ''),
+    phone: pick(payload, ['phone', 'mobile'], ''),
+    email: pick(payload, ['email'], ''),
+    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'memberLevel', 'member_level'], 'NORMAL'), 'NORMAL'),
+    status: mapEnum(MEMBER_STATUS_TO_VIEW, pick(payload, ['status'], 'ACTIVE'), 'ACTIVE'),
+    points,
+    pointsBalance: points,
+    totalSpend: num(pick(payload, ['totalSpend', 'total_spend', 'consumptionAmount', 'consumption_amount'], 0)),
+    orderCount: num(pick(payload, ['orderCount', 'order_count'], 0)),
+    joinDate: pick(payload, ['joinDate', 'join_date', 'createdAt', 'created_at'], ''),
+    birthday: pick(payload, ['birthday'], ''),
+    region: pick(payload, ['region'], ''),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    accountId: String(pick(payload, ['accountId', 'account_id'], '')),
+    tags: Array.isArray(payload.tags)
+      ? payload.tags.map(item => (typeof item === 'string' ? item : item?.name)).filter(Boolean)
+      : [],
+    preferredChannel: pick(payload, ['preferredChannel', 'preferred_channel'], 'WECHAT'),
+    lastActiveAt: pick(payload, ['lastActiveAt', 'last_active_at', 'lastActiveTime', 'last_active_time'], ''),
+    campaignCount: num(pick(payload, ['campaignCount', 'campaign_count'], 0)),
+    convertedCampaignCount: num(pick(payload, ['convertedCampaignCount', 'converted_campaign_count'], 0)),
+    remark: pick(payload, ['remark', 'note'], ''),
+    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
+    updatedAt: pick(payload, ['updatedAt', 'updated_at'], ''),
+    pointsLedger: ledger.map(toPointsEntry),
+    campaigns: asArray(payload.campaigns).map(toCampaignMember),
+    coupons: asArray(payload.coupons).map(toCoupon),
+    account: payload.account ? toAccount(payload.account) : null
+  }
+}
+
+function toPointsEntry(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'ledgerId', 'ledger_id'], '')),
+    memberId: String(pick(payload, ['memberId', 'member_id'], '')),
+    memberName: pick(payload, ['memberName', 'member_name'], ''),
+    type: pick(payload, ['type', 'changeType', 'change_type'], 'EARN'),
+    points: num(pick(payload, ['points', 'changePoints', 'change_points', 'amount'], 0)),
+    balance: num(pick(payload, ['balance', 'pointsBalance', 'points_balance'], 0)),
+    source: pick(payload, ['source', 'reason'], ''),
+    refNo: pick(payload, ['refNo', 'ref_no', 'referenceNo', 'reference_no'], ''),
+    at: pick(payload, ['at', 'createdAt', 'created_at'], ''),
+    note: pick(payload, ['note', 'remark'], '')
+  }
+}
+
+export function toMemberPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toMember)
+  const computed = {
+    total: rows.length,
+    active: rows.filter(item => item.status === 'ACTIVE').length,
+    inactive: rows.filter(item => item.status === 'INACTIVE').length,
+    frozen: rows.filter(item => item.status === 'FROZEN').length,
+    highLevel: rows.filter(item => ['GOLD', 'PLATINUM'].includes(item.level)).length,
+    points: rows.reduce((total, item) => total + item.points, 0),
+    totalSpend: rows.reduce((total, item) => total + item.totalSpend, 0),
+    avgSpend: rows.length ? rows.reduce((total, item) => total + item.totalSpend, 0) / rows.length : 0
+  }
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+  }
+}
+
+export function toPointsPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toPointsEntry)
+  const computed = {
+    total: rows.length,
+    earn: rows.filter(item => item.type === 'EARN').reduce((total, item) => total + Math.abs(item.points), 0),
+    redeem: rows.filter(item => item.type === 'REDEEM').reduce((total, item) => total + Math.abs(item.points), 0),
+    adjust: rows.filter(item => item.type === 'ADJUST').reduce((total, item) => total + item.points, 0),
+    expire: rows.filter(item => item.type === 'EXPIRE').reduce((total, item) => total + Math.abs(item.points), 0),
+    net: rows.reduce((total, item) => total + item.points, 0)
+  }
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+  }
+}
+
+export function toMemberRequest(body = {}) {
+  return {
+    name: body.name,
+    phone: body.phone,
+    email: body.email,
+    level: body.level ? mapEnum(MEMBER_LEVEL_TO_API, body.level) : undefined,
+    status: body.status,
+    birthday: body.birthday,
+    region: body.region,
+    ownerName: body.owner,
+    preferredChannel: body.preferredChannel,
+    tags: body.tags,
+    remark: body.remark
+  }
+}
+
+export function toPointsRequest(body = {}) {
+  return {
+    type: body.type,
+    points: num(body.points),
+    source: body.source,
+    refNo: body.refNo,
+    note: body.note
+  }
+}
+
+export function toCoupon(payload = {}) {
+  const issued = num(pick(payload, ['issued', 'issuedCount', 'issued_count'], 0))
+  const used = num(pick(payload, ['used', 'usedCount', 'used_count'], 0))
+  return {
+    id: String(pick(payload, ['id', 'couponId', 'coupon_id'], '')),
+    code: pick(payload, ['code', 'couponCode', 'coupon_code'], ''),
+    name: pick(payload, ['name', 'couponName', 'coupon_name'], ''),
+    type: pick(payload, ['type', 'couponType', 'coupon_type'], 'AMOUNT'),
+    value: num(pick(payload, ['value', 'discountValue', 'discount_value'], 0)),
+    threshold: num(pick(payload, ['threshold', 'minAmount', 'min_amount'], 0)),
+    status: pick(payload, ['status'], 'ACTIVE'),
+    issued,
+    used,
+    remaining: Math.max(0, issued - used),
+    usedRate: issued > 0 ? used / issued : 0,
+    validFrom: pick(payload, ['validFrom', 'valid_from', 'startDate', 'start_date'], ''),
+    validTo: pick(payload, ['validTo', 'valid_to', 'endDate', 'end_date'], ''),
+    memberLevel: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['memberLevel', 'member_level'], ''), ''),
+    campaignId: String(pick(payload, ['campaignId', 'campaign_id'], '')),
+    createdAt: pick(payload, ['createdAt', 'created_at'], '')
+  }
+}
+
+export function toCouponPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toCoupon)
+  const computed = {
+    total: rows.length,
+    active: rows.filter(item => item.status === 'ACTIVE').length,
+    scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
+    issued: rows.reduce((total, item) => total + item.issued, 0),
+    used: rows.reduce((total, item) => total + item.used, 0),
+    expiring: 0
+  }
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+  }
+}
+
+export function toCouponRequest(body = {}) {
+  return {
+    code: body.code,
+    name: body.name,
+    type: body.type,
+    value: num(body.value),
+    threshold: num(body.threshold),
+    validFrom: body.validFrom,
+    validTo: body.validTo,
+    memberLevel: body.memberLevel ? mapEnum(MEMBER_LEVEL_TO_API, body.memberLevel) : '',
+    campaignId: body.campaignId,
+    status: body.status
+  }
+}
+
+const CAMPAIGN_STATUS_TO_VIEW = {
+  DRAFT: 'DRAFT',
+  SCHEDULED: 'SCHEDULED',
+  RUNNING: 'RUNNING',
+  PAUSED: 'PAUSED',
+  FINISHED: 'FINISHED',
+  COMPLETED: 'FINISHED'
+}
+
+function toCampaignMember(payload = {}) {
+  return {
+    id: String(pick(payload, ['id', 'campaignMemberId', 'campaign_member_id'], '')),
+    campaignId: String(pick(payload, ['campaignId', 'campaign_id'], '')),
+    memberId: String(pick(payload, ['memberId', 'member_id'], '')),
+    memberName: pick(payload, ['memberName', 'member_name', 'name'], ''),
+    memberNo: pick(payload, ['memberNo', 'member_no'], ''),
+    level: mapEnum(MEMBER_LEVEL_TO_VIEW, pick(payload, ['level', 'memberLevel', 'member_level'], 'NORMAL'), 'NORMAL'),
+    status: pick(payload, ['status'], 'TARGETED'),
+    channel: pick(payload, ['channel'], 'WECHAT'),
+    joinedAt: pick(payload, ['joinedAt', 'joined_at'], ''),
+    convertedAt: pick(payload, ['convertedAt', 'converted_at'], ''),
+    revenue: num(pick(payload, ['revenue', 'convertedAmount', 'converted_amount'], 0)),
+    member: payload.member ? toMember(payload.member) : null
+  }
+}
+
+export function toCampaign(payload = {}) {
+  const budget = num(pick(payload, ['budget', 'budgetAmount', 'budget_amount'], 0))
+  const cost = num(pick(payload, ['cost', 'actualCost', 'actual_cost'], 0))
+  const revenue = num(pick(payload, ['revenue', 'convertedRevenue', 'converted_revenue'], 0))
+  const memberCount = num(pick(payload, ['memberCount', 'member_count'], 0))
+  const orderCount = num(pick(payload, ['orderCount', 'order_count'], 0))
+  return {
+    id: String(pick(payload, ['id', 'campaignId', 'campaign_id'], '')),
+    no: pick(payload, ['no', 'code', 'campaignNo', 'campaign_no'], ''),
+    name: pick(payload, ['name', 'campaignName', 'campaign_name'], ''),
+    type: pick(payload, ['type', 'campaignType', 'campaign_type'], 'PROMOTION'),
+    status: mapEnum(CAMPAIGN_STATUS_TO_VIEW, pick(payload, ['status'], 'DRAFT'), 'DRAFT'),
+    channel: pick(payload, ['channel'], 'WECHAT'),
+    segmentId: String(pick(payload, ['segmentId', 'segment_id'], '')),
+    segmentName: pick(payload, ['segmentName', 'segment_name'], ''),
+    segmentNo: pick(payload, ['segmentNo', 'segment_no'], ''),
+    budget,
+    cost,
+    revenue,
+    orderCount,
+    leadCount: num(pick(payload, ['leadCount', 'lead_count'], 0)),
+    memberCount,
+    convertedCount: num(pick(payload, ['convertedCount', 'converted_count'], 0)),
+    roi: num(pick(payload, ['roi'], cost > 0 ? (revenue - cost) / cost : 0)),
+    conversionRate: num(pick(payload, ['conversionRate', 'conversion_rate'],
+      memberCount > 0 ? num(pick(payload, ['convertedCount', 'converted_count'], 0)) / memberCount : 0)),
+    remainingBudget: num(pick(payload, ['remainingBudget', 'remaining_budget'], Math.max(0, budget - cost))),
+    budgetUsedRate: num(pick(payload, ['budgetUsedRate', 'budget_used_rate'],
+      budget > 0 ? cost / budget : 0)),
+    startDate: pick(payload, ['startDate', 'start_date'], ''),
+    endDate: pick(payload, ['endDate', 'end_date'], ''),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    goal: pick(payload, ['goal', 'objective', 'description'], ''),
+    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
+    updatedAt: pick(payload, ['updatedAt', 'updated_at'], ''),
+    members: asArray(payload.members).map(toCampaignMember),
+    segment: payload.segment ? toSegment(payload.segment) : null,
+    metrics: payload.metrics ? {
+      budget: num(payload.metrics.budget),
+      cost: num(payload.metrics.cost),
+      revenue: num(payload.metrics.revenue),
+      roi: num(payload.metrics.roi),
+      conversionRate: num(payload.metrics.conversionRate),
+      orderCount: num(payload.metrics.orderCount),
+      leadCount: num(payload.metrics.leadCount),
+      memberCount: num(payload.metrics.memberCount),
+      convertedCount: num(payload.metrics.convertedCount),
+      remainingBudget: num(payload.metrics.remainingBudget)
+    } : null
+  }
+}
+
+export function toCampaignPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toCampaign)
+  const cost = rows.reduce((total, item) => total + item.cost, 0)
+  const revenue = rows.reduce((total, item) => total + item.revenue, 0)
+  const computed = {
+    total: rows.length,
+    running: rows.filter(item => item.status === 'RUNNING').length,
+    scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
+    finished: rows.filter(item => item.status === 'FINISHED').length,
+    budget: rows.reduce((total, item) => total + item.budget, 0),
+    cost,
+    revenue,
+    roi: cost > 0 ? (revenue - cost) / cost : 0,
+    orderCount: rows.reduce((total, item) => total + item.orderCount, 0),
+    memberCount: rows.reduce((total, item) => total + item.memberCount, 0)
+  }
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    page: num(pick(payload, ['page', 'pageNo', 'number'], 1)) || 1,
+    size: num(pick(payload, ['size', 'pageSize', 'page_size'], rows.length)) || rows.length,
+    summary: payload.summary ? { ...computed, ...payload.summary } : computed
+  }
+}
+
+export function toCampaignRequest(body = {}) {
+  return {
+    name: body.name,
+    type: body.type,
+    channel: body.channel,
+    segmentId: body.segmentId,
+    budget: num(body.budget),
+    startDate: body.startDate,
+    endDate: body.endDate,
+    ownerName: body.owner,
+    goal: body.goal,
+    memberCount: body.memberCount
+  }
+}
+
+export function toSegment(payload = {}) {
+  const criteria = payload.criteria || payload.rule || {}
+  return {
+    id: String(pick(payload, ['id', 'segmentId', 'segment_id'], '')),
+    no: pick(payload, ['no', 'code', 'segmentNo', 'segment_no'], ''),
+    name: pick(payload, ['name', 'segmentName', 'segment_name'], ''),
+    description: pick(payload, ['description', 'desc'], ''),
+    owner: pick(payload, ['owner', 'ownerName', 'owner_name'], ''),
+    status: pick(payload, ['status'], 'ACTIVE'),
+    memberCount: num(pick(payload, ['memberCount', 'member_count'], 0)),
+    criteria: {
+      levels: asArray(pick(criteria, ['levels', 'memberLevels', 'member_levels'], []))
+        .map(item => mapEnum(MEMBER_LEVEL_TO_VIEW, item, item)),
+      tags: asArray(pick(criteria, ['tags'], [])),
+      regions: asArray(pick(criteria, ['regions', 'region'], [])),
+      minSpend: num(pick(criteria, ['minSpend', 'min_spend'], 0)),
+      lastActiveDays: num(pick(criteria, ['lastActiveDays', 'last_active_days'], 0))
+    },
+    createdAt: pick(payload, ['createdAt', 'created_at'], ''),
+    updatedAt: pick(payload, ['updatedAt', 'updated_at'], '')
+  }
+}
+
+export function toSegmentPage(payload = {}) {
+  const items = asArray(pick(payload, ['items', 'records', 'list', 'content'], []))
+  const rows = items.map(toSegment)
+  return {
+    items: rows,
+    total: num(pick(payload, ['total', 'totalElements', 'total_elements'], rows.length)),
+    summary: payload.summary ? {
+      total: num(payload.summary.total),
+      active: num(payload.summary.active),
+      memberCount: num(pick(payload.summary, ['memberCount', 'member_count'], 0)),
+      avgSize: num(pick(payload.summary, ['avgSize', 'avg_size'], 0))
+    } : {
+      total: rows.length,
+      active: rows.filter(item => item.status === 'ACTIVE').length,
+      memberCount: rows.reduce((total, item) => total + item.memberCount, 0),
+      avgSize: rows.length
+        ? Math.round(rows.reduce((total, item) => total + item.memberCount, 0) / rows.length)
+        : 0
+    }
+  }
+}
+
+export function toSegmentRequest(body = {}) {
+  return {
+    name: body.name,
+    description: body.description,
+    ownerName: body.owner,
+    status: body.status,
+    criteria: {
+      levels: asArray(body.criteria?.levels).map(item => mapEnum(MEMBER_LEVEL_TO_API, item, item)),
+      tags: asArray(body.criteria?.tags),
+      regions: asArray(body.criteria?.regions),
+      minSpend: num(body.criteria?.minSpend),
+      lastActiveDays: num(body.criteria?.lastActiveDays)
+    }
   }
 }

@@ -212,6 +212,229 @@ export function createMockTransport(seed = createSeed(), options = {}) {
     })
   }
 
+  function orderView(order) {
+    const account = accountOf(order.accountId)
+    const invoices = (order.invoiceIds || [])
+      .map(id => state.invoices.find(item => item.id === id))
+      .filter(Boolean)
+    const shipments = order.shipments || []
+    const returns = order.returns || []
+    const sortedShipments = [...shipments].sort((a, b) => String(b.shippedAt).localeCompare(String(a.shippedAt)))
+    const sortedReturns = [...returns].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    return {
+      ...order,
+      accountName: order.accountName || account?.name || '',
+      lineCount: (order.lines || []).length,
+      invoiceCount: invoices.length,
+      invoicedAmount: round2(invoices.reduce((total, item) => total + Number(item.amount || 0), 0)),
+      outstandingAmount: round2(Math.max(0, Number(order.amount || 0) - Number(order.paidAmount || 0))),
+      shipmentCount: shipments.length,
+      returnCount: returns.length,
+      latestShipment: sortedShipments[0] || null,
+      latestReturn: sortedReturns[0] || null,
+      invoices,
+      shipments: sortedShipments,
+      returns: sortedReturns
+    }
+  }
+
+  function orderSummary(rows) {
+    const open = rows.filter(item => !['COMPLETED', 'RETURNED', 'CANCELLED'].includes(item.status))
+    return {
+      total: rows.length,
+      pendingConfirm: rows.filter(item => ['DRAFT', 'PENDING_CONFIRM'].includes(item.status)).length,
+      confirmed: rows.filter(item => item.status === 'CONFIRMED').length,
+      shipping: rows.filter(item => ['PARTIALLY_SHIPPED', 'SHIPPED'].includes(item.status)).length,
+      received: rows.filter(item => item.status === 'RECEIVED').length,
+      completed: rows.filter(item => item.status === 'COMPLETED').length,
+      returned: rows.filter(item => item.status === 'RETURNED').length,
+      open: open.length,
+      totalAmount: round2(rows.reduce((total, item) => total + Number(item.amount || 0), 0)),
+      paidAmount: round2(rows.reduce((total, item) => total + Number(item.paidAmount || 0), 0)),
+      outstandingAmount: round2(rows.reduce((total, item) => total + Number(item.outstandingAmount || 0), 0)),
+      overdue: rows.filter(item => item.paymentStatus === 'OVERDUE').length
+    }
+  }
+
+  function orderDetail(order) {
+    return {
+      ...orderView(order),
+      account: accountOf(order.accountId) || null,
+      quote: state.quotes.find(item => item.id === order.quoteId) || null,
+      contract: state.contracts.find(item => item.id === order.contractId) || null
+    }
+  }
+
+  function memberView(member) {
+    const campaignRows = state.campaignMembers.filter(item => item.memberId === member.id)
+    return {
+      ...member,
+      campaignCount: campaignRows.length,
+      convertedCampaignCount: campaignRows.filter(item => item.status === 'CONVERTED').length,
+      levelLabel: member.level,
+      pointsBalance: Number(member.points || 0)
+    }
+  }
+
+  function memberSummary(rows) {
+    return {
+      total: rows.length,
+      active: rows.filter(item => item.status === 'ACTIVE').length,
+      inactive: rows.filter(item => item.status === 'INACTIVE').length,
+      frozen: rows.filter(item => item.status === 'FROZEN').length,
+      highLevel: rows.filter(item => ['GOLD', 'PLATINUM'].includes(item.level)).length,
+      points: rows.reduce((total, item) => total + Number(item.points || 0), 0),
+      totalSpend: round2(rows.reduce((total, item) => total + Number(item.totalSpend || 0), 0)),
+      avgSpend: rows.length
+        ? round2(rows.reduce((total, item) => total + Number(item.totalSpend || 0), 0) / rows.length)
+        : 0
+    }
+  }
+
+  function memberDetail(member) {
+    const points = state.pointsLedger
+      .filter(item => item.memberId === member.id)
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    const campaigns = state.campaignMembers
+      .filter(item => item.memberId === member.id)
+      .map(item => ({
+        ...item,
+        campaignName: state.campaigns.find(campaign => campaign.id === item.campaignId)?.name || '',
+        campaignNo: state.campaigns.find(campaign => campaign.id === item.campaignId)?.no || ''
+      }))
+    const coupons = state.coupons
+      .filter(item => !item.memberLevel || item.memberLevel === member.level)
+      .map(couponView)
+    return {
+      ...memberView(member),
+      account: member.accountId ? accountOf(member.accountId) || null : null,
+      pointsLedger: points,
+      campaigns,
+      coupons,
+      summary: {
+        points: Number(member.points || 0),
+        totalSpend: Number(member.totalSpend || 0),
+        orderCount: Number(member.orderCount || 0),
+        campaignCount: campaigns.length,
+        convertedCampaignCount: campaigns.filter(item => item.status === 'CONVERTED').length,
+        couponCount: coupons.length
+      }
+    }
+  }
+
+  function pointsSummary(rows) {
+    return {
+      total: rows.length,
+      earn: rows.filter(item => item.type === 'EARN').reduce((total, item) => total + Math.abs(Number(item.points || 0)), 0),
+      redeem: rows.filter(item => item.type === 'REDEEM').reduce((total, item) => total + Math.abs(Number(item.points || 0)), 0),
+      adjust: rows.filter(item => item.type === 'ADJUST').reduce((total, item) => total + Number(item.points || 0), 0),
+      expire: rows.filter(item => item.type === 'EXPIRE').reduce((total, item) => total + Math.abs(Number(item.points || 0)), 0),
+      net: rows.reduce((total, item) => total + Number(item.points || 0), 0)
+    }
+  }
+
+  function couponView(coupon) {
+    const issued = Number(coupon.issued || 0)
+    const used = Number(coupon.used || 0)
+    return {
+      ...coupon,
+      issued,
+      used,
+      remaining: Math.max(0, issued - used),
+      usedRate: issued > 0 ? round2(used / issued) : 0
+    }
+  }
+
+  function couponSummary(rows) {
+    const weekLater = new Date()
+    weekLater.setDate(weekLater.getDate() + 7)
+    const deadline = weekLater.toISOString().slice(0, 10)
+    return {
+      total: rows.length,
+      active: rows.filter(item => item.status === 'ACTIVE').length,
+      scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
+      issued: rows.reduce((total, item) => total + Number(item.issued || 0), 0),
+      used: rows.reduce((total, item) => total + Number(item.used || 0), 0),
+      expiring: rows.filter(item => item.status === 'ACTIVE' && item.validTo <= deadline).length
+    }
+  }
+
+  function campaignView(campaign) {
+    const segment = state.segments.find(item => item.id === campaign.segmentId)
+    const cost = Number(campaign.cost || 0)
+    const revenue = Number(campaign.revenue || 0)
+    const memberCount = Number(campaign.memberCount || 0)
+    const convertedCount = state.campaignMembers
+      .filter(item => item.campaignId === campaign.id && item.status === 'CONVERTED').length
+    return {
+      ...campaign,
+      segmentName: segment?.name || '',
+      segmentNo: segment?.no || '',
+      convertedCount,
+      roi: cost > 0 ? round2((revenue - cost) / cost) : 0,
+      conversionRate: memberCount > 0 ? round2(convertedCount / memberCount) : 0,
+      remainingBudget: round2(Math.max(0, Number(campaign.budget || 0) - cost)),
+      budgetUsedRate: Number(campaign.budget || 0) > 0 ? round2(cost / Number(campaign.budget)) : 0
+    }
+  }
+
+  function campaignSummary(rows) {
+    const cost = rows.reduce((total, item) => total + Number(item.cost || 0), 0)
+    const revenue = rows.reduce((total, item) => total + Number(item.revenue || 0), 0)
+    return {
+      total: rows.length,
+      running: rows.filter(item => item.status === 'RUNNING').length,
+      scheduled: rows.filter(item => item.status === 'SCHEDULED').length,
+      finished: rows.filter(item => item.status === 'FINISHED').length,
+      budget: round2(rows.reduce((total, item) => total + Number(item.budget || 0), 0)),
+      cost: round2(cost),
+      revenue: round2(revenue),
+      roi: cost > 0 ? round2((revenue - cost) / cost) : 0,
+      orderCount: rows.reduce((total, item) => total + Number(item.orderCount || 0), 0),
+      memberCount: rows.reduce((total, item) => total + Number(item.memberCount || 0), 0)
+    }
+  }
+
+  function campaignDetail(campaign) {
+    const view = campaignView(campaign)
+    const members = state.campaignMembers
+      .filter(item => item.campaignId === campaign.id)
+      .map(item => ({
+        ...item,
+        member: state.members.find(member => member.id === item.memberId) || null
+      }))
+    return {
+      ...view,
+      members,
+      segment: state.segments.find(item => item.id === campaign.segmentId) || null,
+      metrics: {
+        budget: Number(view.budget || 0),
+        cost: Number(view.cost || 0),
+        revenue: Number(view.revenue || 0),
+        roi: view.roi,
+        conversionRate: view.conversionRate,
+        orderCount: Number(view.orderCount || 0),
+        leadCount: Number(view.leadCount || 0),
+        memberCount: Number(view.memberCount || 0),
+        convertedCount: view.convertedCount,
+        remainingBudget: view.remainingBudget
+      }
+    }
+  }
+
+  function segmentView(segment) {
+    return {
+      ...segment,
+      criteria: {
+        levels: segment.criteria?.levels || [],
+        tags: segment.criteria?.tags || [],
+        regions: segment.criteria?.regions || [],
+        minSpend: Number(segment.criteria?.minSpend || 0),
+        lastActiveDays: Number(segment.criteria?.lastActiveDays || 0)
+      }
+    }
+  }
+
   function account360(accountId) {
     const account = accountOf(accountId)
     if (!account) {
@@ -1145,6 +1368,646 @@ export function createMockTransport(seed = createSeed(), options = {}) {
       contract.status = 'CLOSED'
       contract.updatedAt = nowText()
       return clone(contractView(contract))
+    }
+
+    // ---------- 订单与履约 ----------
+    if (pathname === '/api/crm/orders' && verb === 'GET') {
+      let rows = state.orders.map(orderView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.accountName, item.owner, item.contactName
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.paymentStatus && query.paymentStatus !== 'ALL') {
+        rows = rows.filter(item => item.paymentStatus === query.paymentStatus)
+      }
+      if (query.source && query.source !== 'ALL') {
+        rows = rows.filter(item => item.source === query.source)
+      }
+      if (query.accountId) {
+        rows = rows.filter(item => item.accountId === query.accountId)
+      }
+      rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      const page = paginate(rows, query)
+      return { ...page, summary: orderSummary(rows) }
+    }
+
+    if (pathname === '/api/crm/orders' && verb === 'POST') {
+      const account = accountOf(payload.accountId)
+      if (!account) {
+        throw fail(400, 'FL400400', '请选择订单客户')
+      }
+      const lines = (payload.lines || []).filter(line => line.itemName)
+      if (!lines.length) {
+        throw fail(400, 'FL400400', '订单至少需要一条行项目')
+      }
+      const taxRate = Number(payload.taxRate ?? 0.06)
+      const net = round2(lines.reduce((total, line) => total + lineAmountOf(line), 0))
+      const order = {
+        id: nextId('ord'),
+        no: `SO-${new Date().getFullYear()}-${String(state.orders.length + 701).padStart(4, '0')}`,
+        name: payload.name || `${account.name} · 销售订单`,
+        accountId: account.id,
+        accountName: account.name,
+        source: 'MANUAL',
+        quoteId: '',
+        contractId: '',
+        status: 'DRAFT',
+        paymentStatus: 'UNPAID',
+        owner: payload.owner || operator,
+        taxRate,
+        amount: round2(net * (1 + taxRate)),
+        paidAmount: 0,
+        orderDate: payload.orderDate || todayText(),
+        expectedDeliveryDate: payload.expectedDeliveryDate || todayText(),
+        contactName: payload.contactName || '',
+        contactPhone: payload.contactPhone || '',
+        shippingAddress: payload.shippingAddress || account.address || '',
+        lines: lines.map((line, index) => ({
+          id: `ol_${Date.now()}_${index}`,
+          itemName: line.itemName,
+          spec: line.spec || '',
+          unit: line.unit || '项',
+          quantity: Number(line.quantity || 1),
+          unitPrice: Number(line.unitPrice || 0),
+          discountRate: Number(line.discountRate || 0)
+        })),
+        shipments: [],
+        returns: [],
+        invoiceIds: [],
+        remark: payload.remark || '',
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      if (!(order.amount > 0)) {
+        throw fail(400, 'FL400400', '订单金额必须大于 0')
+      }
+      state.orders.unshift(order)
+      pushTimeline(order.accountId, 'CONTRACT', `创建销售订单 ${order.no}`, `${order.name}，金额 ¥${order.amount.toLocaleString()}。`, operator)
+      return clone(orderView(order))
+    }
+
+    if (pathname === '/api/crm/orders/from-quote' && verb === 'POST') {
+      const quote = state.quotes.find(item => item.id === payload.quoteId)
+      if (!quote) {
+        throw fail(400, 'FL400400', '请选择要转入订单的报价单')
+      }
+      if (!['APPROVED', 'CONVERTED'].includes(quote.status)) {
+        throw fail(409, 'FL400409', '仅已批准或已转合同的报价可转入订单')
+      }
+      const view = quoteView(quote)
+      const order = {
+        id: nextId('ord'),
+        no: `SO-${new Date().getFullYear()}-${String(state.orders.length + 701).padStart(4, '0')}`,
+        name: `${view.accountName} · ${quote.opportunityName || '报价'}订单`,
+        accountId: quote.accountId,
+        accountName: view.accountName,
+        source: 'QUOTE',
+        quoteId: quote.id,
+        contractId: quote.contractId || '',
+        status: 'PENDING_CONFIRM',
+        paymentStatus: 'UNPAID',
+        owner: quote.owner || operator,
+        taxRate: Number(quote.taxRate || 0),
+        amount: view.total,
+        paidAmount: 0,
+        orderDate: todayText(),
+        expectedDeliveryDate: payload.expectedDeliveryDate || todayText(),
+        contactName: payload.contactName || accountOf(quote.accountId)?.contacts?.[0]?.name || '',
+        contactPhone: payload.contactPhone || accountOf(quote.accountId)?.contacts?.[0]?.phone || '',
+        shippingAddress: payload.shippingAddress || accountOf(quote.accountId)?.address || '',
+        lines: (quote.lines || []).map((line, index) => ({
+          id: `ol_${Date.now()}_${index}`,
+          itemName: line.itemName,
+          spec: line.spec || '',
+          unit: line.unit || '项',
+          quantity: Number(line.quantity || 1),
+          unitPrice: Number(line.unitPrice || 0),
+          discountRate: Number(line.discountRate || 0)
+        })),
+        shipments: [],
+        returns: [],
+        invoiceIds: [],
+        remark: payload.remark || `由报价 ${quote.no} V${quote.version} 转入。`,
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      state.orders.unshift(order)
+      pushTimeline(order.accountId, 'CONTRACT', `报价 ${quote.no} 转销售订单`, `生成订单 ${order.no}，金额 ¥${order.amount.toLocaleString()}。`, operator)
+      return clone(orderView(order))
+    }
+
+    if (pathname === '/api/crm/orders/from-contract' && verb === 'POST') {
+      const contract = state.contracts.find(item => item.id === payload.contractId)
+      if (!contract) {
+        throw fail(400, 'FL400400', '请选择要转入订单的销售合同')
+      }
+      if (!['SIGNED', 'ACTIVE', 'CLOSED'].includes(contract.status)) {
+        throw fail(409, 'FL400409', '仅已签署、履约中或已关闭的合同可转入订单')
+      }
+      const taxRate = Number(payload.taxRate ?? 0.06)
+      const net = round2(Number(contract.amount || 0) / (1 + taxRate))
+      const order = {
+        id: nextId('ord'),
+        no: `SO-${new Date().getFullYear()}-${String(state.orders.length + 701).padStart(4, '0')}`,
+        name: `${contract.name} · 履约订单`,
+        accountId: contract.accountId,
+        accountName: contract.accountName || accountOf(contract.accountId)?.name || '',
+        source: 'CONTRACT',
+        quoteId: contract.quoteId || '',
+        contractId: contract.id,
+        status: 'PENDING_CONFIRM',
+        paymentStatus: 'UNPAID',
+        owner: contract.owner || operator,
+        taxRate,
+        amount: Number(contract.amount || 0),
+        paidAmount: 0,
+        orderDate: todayText(),
+        expectedDeliveryDate: payload.expectedDeliveryDate || contract.endDate || todayText(),
+        contactName: payload.contactName || accountOf(contract.accountId)?.contacts?.[0]?.name || '',
+        contactPhone: payload.contactPhone || accountOf(contract.accountId)?.contacts?.[0]?.phone || '',
+        shippingAddress: payload.shippingAddress || accountOf(contract.accountId)?.address || '',
+        lines: [{
+          id: `ol_${Date.now()}_1`,
+          itemName: `${contract.name} · 履约标的`,
+          spec: '按合同范围交付',
+          unit: '项',
+          quantity: 1,
+          unitPrice: net,
+          discountRate: 0
+        }],
+        shipments: [],
+        returns: [],
+        invoiceIds: [],
+        remark: payload.remark || `由销售合同 ${contract.no} 转入。`,
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      state.orders.unshift(order)
+      pushTimeline(order.accountId, 'CONTRACT', `合同 ${contract.no} 转销售订单`, `生成订单 ${order.no}，金额 ¥${order.amount.toLocaleString()}。`, operator)
+      return clone(orderView(order))
+    }
+
+    const orderMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)$/)
+    if (orderMatch && verb === 'GET') {
+      const order = state.orders.find(item => item.id === orderMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      return clone(orderDetail(order))
+    }
+
+    const orderConfirmMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/confirm$/)
+    if (orderConfirmMatch && verb === 'POST') {
+      const order = state.orders.find(item => item.id === orderConfirmMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      if (!['DRAFT', 'PENDING_CONFIRM'].includes(order.status)) {
+        throw fail(409, 'FL400409', '仅草稿或待确认订单可执行确认')
+      }
+      order.status = 'CONFIRMED'
+      order.updatedAt = nowText()
+      pushTimeline(order.accountId, 'CONTRACT', `订单 ${order.no} 已确认`, '订单进入待发货状态。', operator)
+      return clone(orderView(order))
+    }
+
+    const orderShipMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/ship$/)
+    if (orderShipMatch && verb === 'POST') {
+      const order = state.orders.find(item => item.id === orderShipMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      if (!['CONFIRMED', 'PARTIALLY_SHIPPED'].includes(order.status)) {
+        throw fail(409, 'FL400409', '仅已确认或部分发货订单可执行发货')
+      }
+      const carrier = requireText(payload.carrier, '请填写承运商')
+      const trackingNo = requireText(payload.trackingNo, '请填写运单号')
+      const shipment = {
+        id: nextId('shp'),
+        no: `SHIP-${new Date().getFullYear()}-${String((order.shipments || []).length + 1).padStart(3, '0')}`,
+        carrier,
+        trackingNo,
+        quantity: Number(payload.quantity || 1),
+        receiver: payload.receiver || order.contactName || '',
+        shippedAt: payload.shippedAt ? `${payload.shippedAt}T09:20:00` : nowText(),
+        signedAt: '',
+        status: 'IN_TRANSIT',
+        note: payload.note || ''
+      }
+      order.shipments = [...(order.shipments || []), shipment]
+      order.status = 'SHIPPED'
+      order.updatedAt = nowText()
+      pushTimeline(order.accountId, 'INVOICE', `订单 ${order.no} 已发货`, `${carrier} · ${trackingNo}。`, operator)
+      return clone(orderView(order))
+    }
+
+    const orderReceiveMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/receive$/)
+    if (orderReceiveMatch && verb === 'POST') {
+      const order = state.orders.find(item => item.id === orderReceiveMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      if (!['SHIPPED', 'PARTIALLY_SHIPPED'].includes(order.status)) {
+        throw fail(409, 'FL400409', '仅已发货订单可办理签收')
+      }
+      order.status = 'RECEIVED'
+      order.shipments = (order.shipments || []).map(item => item.status === 'IN_TRANSIT'
+        ? { ...item, status: 'SIGNED', signedAt: nowText() }
+        : item)
+      order.updatedAt = nowText()
+      pushTimeline(order.accountId, 'CONTRACT', `订单 ${order.no} 已签收`, `签收人：${payload.receiver || order.contactName || '—'}。`, operator)
+      return clone(orderView(order))
+    }
+
+    const orderReturnMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/return$/)
+    if (orderReturnMatch && verb === 'POST') {
+      const order = state.orders.find(item => item.id === orderReturnMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      if (!['SHIPPED', 'RECEIVED', 'COMPLETED'].includes(order.status)) {
+        throw fail(409, 'FL400409', '仅已发货、已签收或已完成订单可发起退货')
+      }
+      const reason = requireText(payload.reason, '请填写退货原因')
+      const record = {
+        id: nextId('ret'),
+        no: `RTN-${new Date().getFullYear()}-${String((order.returns || []).length + 1).padStart(4, '0')}`,
+        reason,
+        quantity: Number(payload.quantity || 1),
+        amount: Number(payload.amount || order.amount),
+        status: 'COMPLETED',
+        at: nowText(),
+        note: payload.note || ''
+      }
+      order.returns = [...(order.returns || []), record]
+      order.status = 'RETURNED'
+      order.updatedAt = nowText()
+      pushTimeline(order.accountId, 'CONTRACT', `订单 ${order.no} 已退货`, reason, operator)
+      return clone(orderView(order))
+    }
+
+    const orderInvoiceCandidatesMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/invoice-candidates$/)
+    if (orderInvoiceCandidatesMatch && verb === 'GET') {
+      const order = state.orders.find(item => item.id === orderInvoiceCandidatesMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      const linked = new Set(order.invoiceIds || [])
+      const invoices = state.invoices
+        .filter(item => item.accountId === order.accountId)
+        .map(item => ({
+          ...item,
+          linked: linked.has(item.id),
+          contractNo: state.contracts.find(contract => contract.id === item.contractId)?.no || ''
+        }))
+      return clone(invoices)
+    }
+
+    const orderInvoicesMatch = pathname.match(/^\/api\/crm\/orders\/([^/]+)\/invoices$/)
+    if (orderInvoicesMatch && verb === 'POST') {
+      const order = state.orders.find(item => item.id === orderInvoicesMatch[1])
+      if (!order) {
+        throw fail(404, 'FL400404', '订单不存在')
+      }
+      const invoiceIds = Array.isArray(payload.invoiceIds) ? payload.invoiceIds : []
+      const invoices = invoiceIds
+        .map(id => state.invoices.find(item => item.id === id))
+        .filter(Boolean)
+      if (invoiceIds.length && invoices.length !== invoiceIds.length) {
+        throw fail(400, 'FL400400', '存在无效的发票编号')
+      }
+      order.invoiceIds = invoices.map(item => item.id)
+      const paidAmount = round2(invoices.reduce((total, item) => total + Number(item.paidAmount || 0), 0))
+      order.paidAmount = Math.min(paidAmount, order.amount)
+      if (order.paidAmount >= order.amount) {
+        order.paymentStatus = 'PAID'
+      } else if (invoices.some(item => item.status === 'OVERDUE')) {
+        order.paymentStatus = 'OVERDUE'
+      } else if (order.paidAmount > 0) {
+        order.paymentStatus = 'PARTIAL'
+      } else {
+        order.paymentStatus = 'UNPAID'
+      }
+      order.updatedAt = nowText()
+      pushTimeline(order.accountId, 'INVOICE', `订单 ${order.no} 发票关联更新`, `已关联 ${invoices.length} 张发票。`, operator)
+      return clone(orderDetail(order))
+    }
+
+    // ---------- 会员与营销 ----------
+    if (pathname === '/api/crm/members' && verb === 'GET') {
+      let rows = state.members.map(memberView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.phone, item.email, item.owner, item.region
+        ]))
+      }
+      if (query.level && query.level !== 'ALL') {
+        rows = rows.filter(item => item.level === query.level)
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      rows.sort((a, b) => String(b.lastActiveAt).localeCompare(String(a.lastActiveAt)))
+      const page = paginate(rows, query)
+      return { ...page, summary: memberSummary(rows) }
+    }
+
+    if (pathname === '/api/crm/members' && verb === 'POST') {
+      const name = requireText(payload.name, '请填写会员姓名')
+      const phone = requireText(payload.phone, '请填写会员手机号')
+      if (state.members.some(item => item.phone === phone)) {
+        throw fail(409, 'FL400409', '该手机号已注册会员')
+      }
+      const member = {
+        id: nextId('mem'),
+        no: `MBR-${new Date().getFullYear()}-${String(state.members.length + 1001).padStart(4, '0')}`,
+        name,
+        phone,
+        email: payload.email || '',
+        level: payload.level || 'NORMAL',
+        status: payload.status || 'ACTIVE',
+        points: Number(payload.points || 0),
+        totalSpend: 0,
+        orderCount: 0,
+        joinDate: payload.joinDate || todayText(),
+        birthday: payload.birthday || '',
+        region: payload.region || '',
+        owner: payload.owner || operator,
+        accountId: payload.accountId || '',
+        tags: Array.isArray(payload.tags) ? payload.tags.filter(Boolean) : [],
+        preferredChannel: payload.preferredChannel || 'WECHAT',
+        lastActiveAt: nowText(),
+        remark: payload.remark || '',
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      state.members.unshift(member)
+      return clone(memberView(member))
+    }
+
+    const memberPointsMatch = pathname.match(/^\/api\/crm\/members\/([^/]+)\/points$/)
+    if (memberPointsMatch && verb === 'POST') {
+      const member = state.members.find(item => item.id === memberPointsMatch[1])
+      if (!member) {
+        throw fail(404, 'FL400404', '会员不存在')
+      }
+      if (member.status === 'FROZEN') {
+        throw fail(409, 'FL400409', '已冻结会员不可调整积分')
+      }
+      const type = payload.type || 'ADJUST'
+      const raw = Number(payload.points || 0)
+      if (!raw) {
+        throw fail(400, 'FL400400', '请填写积分变动值')
+      }
+      const delta = type === 'EARN' ? Math.abs(raw) : (type === 'ADJUST' ? raw : -Math.abs(raw))
+      const balance = Number(member.points || 0) + delta
+      if (balance < 0) {
+        throw fail(409, 'FL400409', '积分余额不足，无法完成本次扣减')
+      }
+      member.points = balance
+      member.updatedAt = nowText()
+      const entry = {
+        id: nextId('pts'),
+        memberId: member.id,
+        memberName: member.name,
+        type,
+        points: delta,
+        balance,
+        source: payload.source || '人工调整',
+        refNo: payload.refNo || '',
+        at: nowText(),
+        note: payload.note || ''
+      }
+      state.pointsLedger.unshift(entry)
+      return clone({ member: memberView(member), entry })
+    }
+
+    const memberMatch = pathname.match(/^\/api\/crm\/members\/([^/]+)$/)
+    if (memberMatch) {
+      const member = state.members.find(item => item.id === memberMatch[1])
+      if (!member) {
+        throw fail(404, 'FL400404', '会员不存在')
+      }
+      if (verb === 'GET') {
+        return clone(memberDetail(member))
+      }
+      if (verb === 'PUT') {
+        ;['name', 'phone', 'email', 'level', 'status', 'birthday', 'region', 'owner', 'remark', 'preferredChannel'].forEach(field => {
+          if (payload[field] !== undefined) {
+            member[field] = payload[field]
+          }
+        })
+        if (payload.tags !== undefined) {
+          member.tags = (payload.tags || []).filter(Boolean)
+        }
+        member.updatedAt = nowText()
+        return clone(memberView(member))
+      }
+    }
+
+    if (pathname === '/api/crm/points' && verb === 'GET') {
+      let rows = state.pointsLedger.map(item => ({ ...item }))
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.memberName, item.source, item.refNo, item.note
+        ]))
+      }
+      if (query.type && query.type !== 'ALL') {
+        rows = rows.filter(item => item.type === query.type)
+      }
+      if (query.memberId) {
+        rows = rows.filter(item => item.memberId === query.memberId)
+      }
+      rows.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      const page = paginate(rows, query)
+      return { ...page, summary: pointsSummary(rows) }
+    }
+
+    if (pathname === '/api/crm/coupons' && verb === 'GET') {
+      let rows = state.coupons.map(couponView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.code, item.name, item.memberLevel
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.type && query.type !== 'ALL') {
+        rows = rows.filter(item => item.type === query.type)
+      }
+      rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      const page = paginate(rows, query)
+      return { ...page, summary: couponSummary(rows) }
+    }
+
+    if (pathname === '/api/crm/coupons' && verb === 'POST') {
+      const code = requireText(payload.code, '请填写优惠券码').toUpperCase()
+      if (state.coupons.some(item => item.code.toUpperCase() === code)) {
+        throw fail(409, 'FL400409', '优惠券码已存在')
+      }
+      const coupon = {
+        id: nextId('cpn'),
+        code,
+        name: requireText(payload.name, '请填写优惠券名称'),
+        type: payload.type || 'AMOUNT',
+        value: Number(payload.value || 0),
+        threshold: Number(payload.threshold || 0),
+        status: payload.status || 'ACTIVE',
+        issued: 0,
+        used: 0,
+        validFrom: payload.validFrom || todayText(),
+        validTo: payload.validTo || todayText(),
+        memberLevel: payload.memberLevel || '',
+        campaignId: payload.campaignId || '',
+        createdAt: nowText()
+      }
+      state.coupons.unshift(coupon)
+      return clone(couponView(coupon))
+    }
+
+    if (pathname === '/api/crm/campaigns' && verb === 'GET') {
+      let rows = state.campaigns.map(campaignView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.owner, item.goal
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      if (query.type && query.type !== 'ALL') {
+        rows = rows.filter(item => item.type === query.type)
+      }
+      rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      const page = paginate(rows, query)
+      return { ...page, summary: campaignSummary(rows) }
+    }
+
+    if (pathname === '/api/crm/campaigns' && verb === 'POST') {
+      const budget = Number(payload.budget || 0)
+      if (!(budget > 0)) {
+        throw fail(400, 'FL400400', '活动预算必须大于 0')
+      }
+      const campaign = {
+        id: nextId('cmp'),
+        no: `CMP-${new Date().getFullYear()}-${String(state.campaigns.length + 201).padStart(4, '0')}`,
+        name: requireText(payload.name, '请填写活动名称'),
+        type: payload.type || 'PROMOTION',
+        status: 'DRAFT',
+        channel: payload.channel || 'WECHAT',
+        segmentId: payload.segmentId || '',
+        budget,
+        cost: 0,
+        revenue: 0,
+        orderCount: 0,
+        leadCount: 0,
+        memberCount: Number(payload.memberCount || 0),
+        startDate: payload.startDate || todayText(),
+        endDate: payload.endDate || todayText(),
+        owner: payload.owner || operator,
+        goal: payload.goal || '',
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      state.campaigns.unshift(campaign)
+      return clone(campaignView(campaign))
+    }
+
+    const campaignMembersMatch = pathname.match(/^\/api\/crm\/campaigns\/([^/]+)\/members$/)
+    if (campaignMembersMatch && verb === 'GET') {
+      const campaign = state.campaigns.find(item => item.id === campaignMembersMatch[1])
+      if (!campaign) {
+        throw fail(404, 'FL400404', '营销活动不存在')
+      }
+      const rows = state.campaignMembers.filter(item => item.campaignId === campaign.id)
+      return clone(rows)
+    }
+
+    const campaignStatusMatch = pathname.match(/^\/api\/crm\/campaigns\/([^/]+)\/status$/)
+    if (campaignStatusMatch && verb === 'POST') {
+      const campaign = state.campaigns.find(item => item.id === campaignStatusMatch[1])
+      if (!campaign) {
+        throw fail(404, 'FL400404', '营销活动不存在')
+      }
+      const status = String(payload.status || '').toUpperCase()
+      if (!['DRAFT', 'SCHEDULED', 'RUNNING', 'PAUSED', 'FINISHED'].includes(status)) {
+        throw fail(400, 'FL400400', '未知的活动状态')
+      }
+      campaign.status = status
+      campaign.updatedAt = nowText()
+      return clone(campaignView(campaign))
+    }
+
+    const campaignMatch = pathname.match(/^\/api\/crm\/campaigns\/([^/]+)$/)
+    if (campaignMatch && verb === 'GET') {
+      const campaign = state.campaigns.find(item => item.id === campaignMatch[1])
+      if (!campaign) {
+        throw fail(404, 'FL400404', '营销活动不存在')
+      }
+      return clone(campaignDetail(campaign))
+    }
+
+    if (pathname === '/api/crm/segments' && verb === 'GET') {
+      let rows = state.segments.map(segmentView)
+      if (query.keyword) {
+        rows = rows.filter(item => includesKeyword(query.keyword, [
+          item.no, item.name, item.description, item.owner
+        ]))
+      }
+      if (query.status && query.status !== 'ALL') {
+        rows = rows.filter(item => item.status === query.status)
+      }
+      rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      return {
+        items: rows,
+        total: rows.length,
+        summary: {
+          total: rows.length,
+          active: rows.filter(item => item.status === 'ACTIVE').length,
+          memberCount: rows.reduce((total, item) => total + Number(item.memberCount || 0), 0),
+          avgSize: rows.length
+            ? Math.round(rows.reduce((total, item) => total + Number(item.memberCount || 0), 0) / rows.length)
+            : 0
+        }
+      }
+    }
+
+    if (pathname === '/api/crm/segments' && verb === 'POST') {
+      const criteria = payload.criteria || {}
+      const segment = {
+        id: nextId('seg'),
+        no: `SEG-${new Date().getFullYear()}-${String(state.segments.length + 101).padStart(4, '0')}`,
+        name: requireText(payload.name, '请填写客群名称'),
+        description: payload.description || '',
+        owner: payload.owner || operator,
+        status: payload.status || 'ACTIVE',
+        memberCount: Number(payload.memberCount || 0),
+        criteria: {
+          levels: Array.isArray(criteria.levels) ? criteria.levels : [],
+          tags: Array.isArray(criteria.tags) ? criteria.tags : [],
+          regions: Array.isArray(criteria.regions) ? criteria.regions : [],
+          minSpend: Number(criteria.minSpend || 0),
+          lastActiveDays: Number(criteria.lastActiveDays || 0)
+        },
+        createdAt: nowText(),
+        updatedAt: nowText()
+      }
+      state.segments.unshift(segment)
+      return clone(segmentView(segment))
+    }
+
+    const segmentMatch = pathname.match(/^\/api\/crm\/segments\/([^/]+)$/)
+    if (segmentMatch && verb === 'GET') {
+      const segment = state.segments.find(item => item.id === segmentMatch[1])
+      if (!segment) {
+        throw fail(404, 'FL400404', '客群不存在')
+      }
+      return clone(segmentView(segment))
     }
 
     throw fail(404, 'FL400404', `接口不存在：${verb} ${pathname}`)

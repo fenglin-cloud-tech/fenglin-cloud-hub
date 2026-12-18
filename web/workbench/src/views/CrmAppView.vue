@@ -86,11 +86,11 @@ onBeforeUnmount(() => {
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>丰麟云客户 · 客户 360 / 线索与商机 / 报价与销售合同</h1>
+          <h1>丰麟云客户 · 客户 360 / 线索与商机 / 报价与合同 / 订单与履约 / 会员与营销</h1>
           <p class="muted crm-app-sub" style="margin-top: 8px;">
             独立构建、独立部署的客户域微应用，由工作台按应用清单装载。客户 360、线索与商机、
-            报价与销售合同共用同一登录态、租户上下文与 crm:* 权限点；入口页签通过
-            ?tab=account|lead|quote 直达。
+            报价与合同、订单与履约、会员与营销共用同一登录态、租户上下文与 crm:* 权限点；
+            入口页签通过 ?tab=account|lead|quote|order|member 直达。
           </p>
         </div>
         <span class="pill">微前端 · ESM 装载</span>

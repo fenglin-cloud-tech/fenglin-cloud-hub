@@ -19,7 +19,7 @@ const emit = defineEmits(['toggle-mock', 'persona-change'])
       <div class="crm-brand-mark" aria-hidden="true">麟</div>
       <div class="crm-brand-text">
         <span class="crm-brand-title">丰麟云客户 · 客户域</span>
-        <span class="crm-brand-sub">FENGLIN CLOUD CRM · CUSTOMER 360 / LEAD / OPPORTUNITY / QUOTE / CONTRACT</span>
+        <span class="crm-brand-sub">FENGLIN CLOUD CRM · CUSTOMER / LEAD / QUOTE / ORDER / MEMBER</span>
       </div>
     </div>
 

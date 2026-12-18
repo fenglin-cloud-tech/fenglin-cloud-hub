@@ -54,6 +54,15 @@ export function percent(value, digits = 0) {
   return `${(ratio * 100).toFixed(digits)}%`
 }
 
+/** 明确按 0-1 比率渲染，用于 ROI 等可能大于 100% 的指标 */
+export function ratioPercent(value, digits = 0) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) {
+    return '—'
+  }
+  return `${(number * 100).toFixed(digits)}%`
+}
+
 export function dateText(value) {
   if (!value) {
     return '—'
