@@ -555,6 +555,10 @@
   gap: 12px 14px;
 }
 
+.crm-form-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .crm-form-grid .span-2 {
   grid-column: span 2;
 }
@@ -1196,6 +1200,7 @@
 .crm-modal {
   width: min(720px, 94vw);
   max-height: 92vh;
+  align-self: center;
   overflow-y: auto;
   border-radius: 16px;
   background: var(--crm-paper);
@@ -1735,6 +1740,10 @@
   .crm-main {
     padding: 16px 14px 24px;
   }
+
+  .crm-form-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 720px) {
@@ -1795,6 +1804,10 @@
   }
 
   .crm-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .crm-form-grid.cols-4 {
     grid-template-columns: minmax(0, 1fr);
   }
 

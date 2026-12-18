@@ -4,6 +4,8 @@ import AppHeader from './components/AppHeader.vue'
 import AccountModule from './components/account/AccountModule.vue'
 import LeadModule from './components/lead/LeadModule.vue'
 import QuoteModule from './components/quote/QuoteModule.vue'
+import OrderModule from './components/order/OrderModule.vue'
+import MemberModule from './components/member/MemberModule.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import { MODULES, MODULE_MAP, PERSONAS } from './constants'
 import { createPermissionSet, findPersona, personaByPermissions, resolveViewMode } from './permissions'
@@ -79,7 +81,7 @@ const meta = reactive({
 const navGroups = computed(() => MODULES.map(module => ({
   ...module,
   tabs: module.tabs.filter(tab => permissionSet.value.has(tab.permission))
-})).filter(module => permissionSet.value.has(module.permission) && module.tabs.length))
+})).filter(module => module.tabs.length))
 
 const allowedModules = computed(() => navGroups.value.map(module => module.key))
 
@@ -90,7 +92,9 @@ const activeModule = ref(
 const activeSubs = reactive({
   account: 'list',
   lead: 'leads',
-  quote: 'quotes'
+  quote: 'quotes',
+  order: 'orders',
+  member: 'members'
 })
 
 const requestedSub = (props.initialSub || readParam('sub') || '').trim()
@@ -279,8 +283,9 @@ onMounted(loadMeta)
           当前账号缺少客户域读取权限，无法查看客户 360、线索与商机、报价与销售合同。
           请联系租户管理员在角色中授予
           <code>crm:account:read</code>、<code>crm:lead:read</code>、
-          <code>crm:opportunity:read</code>、<code>crm:quote:read</code>
-          或 <code>crm:contract:read</code>。
+          <code>crm:opportunity:read</code>、<code>crm:quote:read</code>、
+          <code>crm:contract:read</code>、<code>crm:order:read</code>、
+          <code>crm:member:read</code> 或 <code>crm:campaign:read</code>。
         </p>
         <button class="crm-btn primary" type="button" style="margin-top: 16px;" @click="retryPermissions">
           重新检查权限
@@ -320,7 +325,7 @@ onMounted(loadMeta)
           <strong>客户域 · 微应用</strong>
           租户 {{ tenantName || '—' }}<br />
           权限 {{ effectivePermissions.length }} 项 · {{ today() }}<br />
-          客户 / 线索 / 商机 / 报价 / 合同统一工作台
+          客户 / 线索 / 商机 / 报价 / 合同 / 订单 / 会员营销 统一工作台
         </div>
       </aside>
 
@@ -364,7 +369,7 @@ onMounted(loadMeta)
         />
 
         <QuoteModule
-          v-else
+          v-else-if="activeModule === 'quote'"
           :key="`quote-${refreshKey}`"
           :sub="activeSub"
           :meta="meta"
@@ -374,8 +379,24 @@ onMounted(loadMeta)
           @focus-consumed="focus.quote = ''; focus.contract = ''"
         />
 
+        <OrderModule
+          v-else-if="activeModule === 'order'"
+          :key="`order-${refreshKey}`"
+          :sub="activeSub"
+          :meta="meta"
+          :permission-set="permissionSet"
+        />
+
+        <MemberModule
+          v-else
+          :key="`member-${refreshKey}`"
+          :sub="activeSub"
+          :meta="meta"
+          :permission-set="permissionSet"
+        />
+
         <footer class="crm-app-foot">
-          <span>权限口径：<code>crm:account:*</code> · <code>crm:lead:*</code> · <code>crm:opportunity:*</code> · <code>crm:quote:*</code> · <code>crm:contract:*</code></span>
+          <span>权限口径：<code>crm:account:*</code> · <code>crm:lead:*</code> · <code>crm:opportunity:*</code> · <code>crm:quote:*</code> · <code>crm:contract:*</code> · <code>crm:order:*</code> · <code>crm:member:*</code> · <code>crm:campaign:*</code></span>
           <span>数据模式：{{ mockEnabled ? '演示数据（可在右上角切换真实接口）' : '真实接口 /api/crm/**' }}</span>
         </footer>
       </main>

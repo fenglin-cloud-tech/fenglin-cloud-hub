@@ -279,6 +279,103 @@ export function contractActionStates(contract, { permissionSet } = {}) {
   }
 }
 
+/** 订单动作：新建/转入、确认、发货、签收、退货、发票关联 */
+export function orderActionStates(order, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  const status = order?.status || ''
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      missingReason: '缺少订单维护权限 crm:order:write'
+    }),
+    convert: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      missingReason: '缺少订单维护权限 crm:order:write'
+    }),
+    confirm: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      allowed: ['DRAFT', 'PENDING_CONFIRM'].includes(status),
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '仅草稿或待确认订单可执行确认'
+    }),
+    ship: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      allowed: ['CONFIRMED', 'PARTIALLY_SHIPPED'].includes(status),
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '仅已确认或部分发货订单可执行发货'
+    }),
+    receive: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      allowed: ['SHIPPED', 'PARTIALLY_SHIPPED'].includes(status),
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '仅已发货订单可办理签收'
+    }),
+    return: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      allowed: ['SHIPPED', 'RECEIVED', 'COMPLETED'].includes(status),
+      missingReason: '缺少订单维护权限 crm:order:write',
+      denyReason: '仅已发货、已签收或已完成订单可发起退货'
+    }),
+    invoice: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.ORDER_WRITE,
+      missingReason: '缺少订单维护权限 crm:order:write'
+    })
+  }
+}
+
+/** 会员动作：新建/编辑、积分调整 */
+export function memberActionStates(member, { permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  return {
+    create: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.MEMBER_WRITE,
+      missingReason: '缺少会员维护权限 crm:member:write'
+    }),
+    edit: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.MEMBER_WRITE,
+      missingReason: '缺少会员维护权限 crm:member:write'
+    }),
+    points: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.MEMBER_WRITE,
+      allowed: (member?.status || 'ACTIVE') !== 'FROZEN',
+      missingReason: '缺少会员维护权限 crm:member:write',
+      denyReason: '已冻结会员不可调整积分'
+    })
+  }
+}
+
+/** 营销动作：优惠券、活动、客群 */
+export function marketingActionStates({ permissionSet } = {}) {
+  const has = hasOf(permissionSet)
+  return {
+    coupon: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CAMPAIGN_WRITE,
+      missingReason: '缺少营销维护权限 crm:campaign:write'
+    }),
+    campaign: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CAMPAIGN_WRITE,
+      missingReason: '缺少营销维护权限 crm:campaign:write'
+    }),
+    segment: actionState({
+      can: has,
+      permission: CRM_PERMISSIONS.CAMPAIGN_WRITE,
+      missingReason: '缺少营销维护权限 crm:campaign:write'
+    })
+  }
+}
+
 /** 权限说明条：列出当前角色缺失的可写权限，解释入口为何隐藏/禁用 */
 const PERMISSION_LABEL_FALLBACK = {
   'crm:account:write': '维护客户、联系人与标签',
@@ -289,7 +386,10 @@ const PERMISSION_LABEL_FALLBACK = {
   'crm:quote:write': '创建报价与版本',
   'crm:quote:approve': '报价审批',
   'crm:contract:write': '维护销售合同',
-  'crm:contract:sign': '销售合同签署'
+  'crm:contract:sign': '销售合同签署',
+  'crm:order:write': '创建、确认、发货、签收与退货',
+  'crm:member:write': '维护会员档案与积分调整',
+  'crm:campaign:write': '维护优惠券、营销活动与客群'
 }
 
 export function missingPermissionNotes(permissionSet, permissions = []) {

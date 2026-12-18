@@ -219,6 +219,8 @@ export const SCM_INVENTORY_APP_ID = 'fl-scm-inventory'
 
 export const CRM_LEAD_APP_ID = 'fl-crm-lead'
 export const CRM_QUOTE_APP_ID = 'fl-crm-quote'
+export const CRM_ORDER_APP_ID = 'fl-crm-order'
+export const CRM_MEMBER_APP_ID = 'fl-crm-member'
 
 export const PM_EXECUTION_APP_ID = 'fl-pm-execution'
 export const PM_FINANCE_APP_ID = 'fl-pm-finance'
@@ -261,6 +263,26 @@ const CRM_QUOTE_ENTRY = {
   description: '报价单多版本与行项目折扣、审批流转与转销售合同；销售合同签署与回款跟踪',
   initial: '价',
   entryPath: '/apps/crm?tab=quote'
+}
+
+const CRM_ORDER_ENTRY = {
+  appId: CRM_ORDER_APP_ID,
+  name: '丰麟云客户·订单与履约',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '销售订单从报价或合同转入，确认、发货、签收、退货全流程履约，回款状态与销售发票关联',
+  initial: '单',
+  entryPath: '/apps/crm?tab=order'
+}
+
+const CRM_MEMBER_ENTRY = {
+  appId: CRM_MEMBER_APP_ID,
+  name: '丰麟云客户·会员与营销',
+  brand: '丰麟云客户',
+  domain: 'CRM',
+  description: '会员档案与等级、积分台账、优惠券、营销活动、客群分群、活动成员与 ROI 指标',
+  initial: '会',
+  entryPath: '/apps/crm?tab=member'
 }
 
 const SCM_PURCHASE_ENTRY = {
@@ -391,6 +413,12 @@ export function expandAppEntries(apps = []) {
       }
       if (!existing.has(CRM_QUOTE_APP_ID)) {
         result.push({ ...app, ...CRM_QUOTE_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(CRM_ORDER_APP_ID)) {
+        result.push({ ...app, ...CRM_ORDER_ENTRY, lastUsedAt: '' })
+      }
+      if (!existing.has(CRM_MEMBER_APP_ID)) {
+        result.push({ ...app, ...CRM_MEMBER_ENTRY, lastUsedAt: '' })
       }
     }
     if (app?.appId === 'fl-prj' && app.subscription === 'SUBSCRIBED') {
