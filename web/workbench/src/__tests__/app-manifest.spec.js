@@ -454,31 +454,39 @@ describe('工作台应用清单接管', () => {
     expect(searched.map(item => item.appId)).toEqual(['fl-bi-metric'])
   })
 
-  it('协同办公之后并列展开档案管理与知识库入口', () => {
+  it('协同办公之后并列展开档案管理、知识库与行政服务入口', () => {
     const apps = appendOacEntries([
       { appId: 'fl-oa', name: '丰麟云协同·协同办公', subscription: 'SUBSCRIBED' }
     ])
     expect(apps.map(item => item.appId)).toEqual([
       'fl-oa',
       'fl-oac-archive',
-      'fl-oac-knowledge'
+      'fl-oac-knowledge',
+      'fl-oac-admin'
     ])
     expect(apps[1].name).toBe('丰麟云协同·档案管理')
     expect(apps[1].entryPath).toBe('/apps/oac?tab=archive')
     expect(apps[2].name).toBe('丰麟云协同·知识库')
     expect(apps[2].entryPath).toBe('/apps/oac?tab=knowledge')
+    expect(apps[3].name).toBe('丰麟云协同·行政服务')
+    expect(apps[3].entryPath).toBe('/apps/oac?tab=admin')
     expect(apps.slice(1).every(item => item.subscription === 'SUBSCRIBED')).toBe(true)
   })
 
-  it('档案与知识库入口不重复追加，关键词搜索只保留匹配入口', () => {
+  it('档案、知识与行政服务入口不重复追加，关键词搜索只保留匹配入口', () => {
     const existing = appendOacEntries([
       { appId: 'fl-oac-archive', name: '丰麟云协同·档案管理', subscription: 'SUBSCRIBED' }
     ])
     expect(existing.filter(item => item.appId === 'fl-oac-archive')).toHaveLength(1)
     expect(existing.filter(item => item.appId === 'fl-oac-knowledge')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-oac-admin')).toHaveLength(1)
 
     const searched = appendOacEntries([], '知识')
     expect(searched.map(item => item.appId)).toEqual(['fl-oac-knowledge'])
+
+    const adminSearched = appendOacEntries([], '行政')
+    expect(adminSearched.map(item => item.appId)).toEqual(['fl-oac-admin'])
+    expect(adminSearched[0].entryPath).toBe('/apps/oac?tab=admin')
   })
 
   it('制造域并列展开工艺与 BOM / 计划 / 执行 / 质量 / 设备五个入口', () => {

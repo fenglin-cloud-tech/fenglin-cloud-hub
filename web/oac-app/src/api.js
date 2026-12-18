@@ -39,8 +39,11 @@
 // 路径、查询参数与出参适配集中在 src/adapters/archive.js 与 src/adapters/knowledge.js。
 //   /api/oac/archive-**. 档案分类、案卷与卷内文件、保管期限到期状态、借阅审批归还、版本与访问日志
 //   /api/oac/knowledge-**. 知识空间与分类、文章与版本、评论、附件元数据、发布与审核
+// 行政服务：契约并行扩展中，真实模式按 REST 约定实现，适配集中收敛在 src/adapters/admin.js。
+//   /api/oac/vehicle-requests、supply-items、meal-orders、dorm-assignments、admin-expenses、service-tickets
 import { mockTransport } from './mock/transport'
 import { TASK_ACTIONS } from './constants'
+import { createAdminApi } from './adapters/admin'
 import { createArchiveApi } from './adapters/archive'
 import { createKnowledgeApi } from './adapters/knowledge'
 import { localIso, toParagraphs } from './adapters/shared'
@@ -393,11 +396,13 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
 
   const archiveApi = createArchiveApi({ request, withQuery, mock: Boolean(mockLayer) })
   const knowledgeApi = createKnowledgeApi({ request, withQuery, mock: Boolean(mockLayer) })
+  const adminApi = createAdminApi({ request, withQuery, mock: Boolean(mockLayer) })
 
   return {
     mock: Boolean(mockLayer),
     ...archiveApi,
     ...knowledgeApi,
+    ...adminApi,
 
     overview: async () => {
       if (mockLayer) {

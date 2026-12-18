@@ -956,6 +956,525 @@ export function createMockTransport(initialState = createOacState()) {
     return clone(item)
   }
 
+  // ---------------------------------------------------------------- 行政服务
+  function findVehicleRequest(id) {
+    const item = state.adminVehicleRequests.find(entry => entry.id === id)
+    if (!item) {
+      fail('用车申请不存在或已被撤销', 404)
+    }
+    return item
+  }
+
+  function listVehicleRequests(query) {
+    const keyword = text(query.get('keyword'))
+    const status = query.get('status') || ''
+    let items = state.adminVehicleRequests.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.code).includes(keyword)
+        || text(item.purpose).includes(keyword)
+        || text(item.destination).includes(keyword)
+        || text(item.applicant).includes(keyword))
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createVehicleRequest(body = {}) {
+    if (!body.purpose) {
+      fail('请填写用车事由', 422)
+    }
+    if (!body.destination) {
+      fail('请填写目的地', 422)
+    }
+    if (!body.startTime || !body.endTime) {
+      fail('请填写用车起止时间', 422)
+    }
+    if (String(body.endTime) <= String(body.startTime)) {
+      fail('用车结束时间需晚于开始时间', 422)
+    }
+    const item = {
+      id: `car_${Date.now()}`,
+      code: `CAR-${new Date().getFullYear()}-${String(state.adminVehicleRequests.length + 135).padStart(4, '0')}`,
+      purpose: body.purpose,
+      destination: body.destination,
+      passengerCount: Number(body.passengerCount) || 1,
+      vehicleType: body.vehicleType || 'SEDAN',
+      startAt: body.startTime,
+      endAt: body.endTime,
+      applicant: state.currentUser.name,
+      department: state.currentUser.department,
+      status: 'PENDING',
+      vehicleId: '',
+      vehicleName: '',
+      plateNo: '',
+      driverId: '',
+      driverName: '',
+      dispatchNote: '',
+      dispatchedAt: '',
+      returnedAt: '',
+      mileage: null,
+      returnNote: '',
+      note: body.note || '',
+      createdAt: nowIso()
+    }
+    state.adminVehicleRequests.unshift(item)
+    return clone(item)
+  }
+
+  function dispatchVehicle(id, body = {}) {
+    const item = findVehicleRequest(id)
+    if (item.status !== 'PENDING') {
+      fail('仅待派车申请可执行派车', 409)
+    }
+    const vehicle = state.adminVehicles.find(entry => entry.id === body.vehicleId)
+    if (!vehicle) {
+      fail('请选择可用车辆', 422)
+    }
+    if (vehicle.status !== 'AVAILABLE') {
+      fail(`车辆 ${vehicle.name} 当前${vehicle.status === 'MAINTENANCE' ? '维保中' : '出车中'}，不可派车`, 409)
+    }
+    item.status = 'DISPATCHED'
+    item.vehicleId = vehicle.id
+    item.vehicleName = vehicle.name
+    item.plateNo = vehicle.plateNo
+    item.driverId = body.driverId || vehicle.driverId
+    item.driverName = body.driverId
+      ? (state.adminVehicles.find(entry => entry.driverId === body.driverId)?.driverName || vehicle.driverName)
+      : vehicle.driverName
+    item.dispatchNote = body.note || ''
+    item.dispatchedAt = nowIso()
+    vehicle.status = 'DISPATCHED'
+    return clone(item)
+  }
+
+  function returnVehicle(id, body = {}) {
+    const item = findVehicleRequest(id)
+    if (item.status !== 'DISPATCHED') {
+      fail('仅用车中的申请可登记归还', 409)
+    }
+    const mileage = Number(body.mileage)
+    if (!Number.isFinite(mileage) || mileage < 0) {
+      fail('请填写有效的归还里程', 422)
+    }
+    item.status = 'RETURNED'
+    item.returnedAt = body.returnAt || nowIso()
+    item.mileage = mileage
+    item.returnNote = body.note || ''
+    const vehicle = state.adminVehicles.find(entry => entry.id === item.vehicleId)
+    if (vehicle) {
+      vehicle.status = 'AVAILABLE'
+    }
+    return clone(item)
+  }
+
+  function listSupplyItems(query) {
+    const keyword = text(query.get('keyword'))
+    const category = query.get('category') || ''
+    let items = state.adminSupplyItems.slice()
+    if (category && category !== 'ALL') {
+      items = items.filter(item => item.category === category)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.name).includes(keyword) || text(item.code).includes(keyword))
+    }
+    return items
+  }
+
+  function restockSupplyItem(id, body = {}) {
+    const item = state.adminSupplyItems.find(entry => entry.id === id)
+    if (!item) {
+      fail('用品档案不存在', 404)
+    }
+    const quantity = Number(body.quantity)
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      fail('补货数量需大于 0', 422)
+    }
+    item.stock += quantity
+    return clone(item)
+  }
+
+  function listSupplyRequests(query) {
+    const keyword = text(query.get('keyword'))
+    const status = query.get('status') || ''
+    let items = state.adminSupplyRequests.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.code).includes(keyword)
+        || text(item.itemName).includes(keyword)
+        || text(item.applicant).includes(keyword))
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createSupplyRequest(body = {}) {
+    const item = state.adminSupplyItems.find(entry => entry.id === body.itemId)
+    if (!item) {
+      fail('请选择领用用品', 422)
+    }
+    const quantity = Number(body.quantity)
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      fail('领用数量需大于 0', 422)
+    }
+    const created = {
+      id: `sup_req_${Date.now()}`,
+      code: `SUP-${new Date().getFullYear()}-${String(state.adminSupplyRequests.length + 314).padStart(4, '0')}`,
+      itemId: item.id,
+      itemName: item.name,
+      unit: item.unit,
+      quantity,
+      reason: body.reason || '',
+      neededBy: body.neededBy || '',
+      applicant: state.currentUser.name,
+      department: state.currentUser.department,
+      status: 'PENDING',
+      issuedQuantity: null,
+      issuedAt: '',
+      note: '',
+      createdAt: nowIso()
+    }
+    state.adminSupplyRequests.unshift(created)
+    return clone(created)
+  }
+
+  function issueSupplyRequest(id, body = {}) {
+    const request = state.adminSupplyRequests.find(entry => entry.id === id)
+    if (!request) {
+      fail('领用申请不存在', 404)
+    }
+    if (request.status !== 'PENDING') {
+      fail('仅待发放申请可执行发放', 409)
+    }
+    const item = state.adminSupplyItems.find(entry => entry.id === request.itemId)
+    const issued = body.issuedQuantity === undefined || body.issuedQuantity === null
+      ? request.quantity
+      : Number(body.issuedQuantity)
+    if (!Number.isFinite(issued) || issued <= 0) {
+      fail('发放数量需大于 0', 422)
+    }
+    if (item && item.stock < issued) {
+      fail(`${item.name} 库存不足（现有 ${item.stock} ${item.unit}），请先补货`, 409)
+    }
+    if (item) {
+      item.stock -= issued
+      item.monthlyIssued += issued
+    }
+    request.status = 'ISSUED'
+    request.issuedQuantity = issued
+    request.issuedAt = nowIso()
+    request.note = body.note || ''
+    return clone(request)
+  }
+
+  function listMealMenus(query) {
+    const from = query.get('from') || ''
+    const to = query.get('to') || ''
+    return state.adminMealMenus
+      .filter(item => (!from || item.date >= from) && (!to || item.date <= to))
+      .slice()
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  }
+
+  function listMealOrders(query) {
+    const date = query.get('date') || ''
+    const status = query.get('status') || ''
+    let items = state.adminMealOrders.slice()
+    if (date) {
+      items = items.filter(item => item.date === date)
+    }
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createMealOrder(body = {}) {
+    const menu = state.adminMealMenus.find(entry => entry.id === body.menuId)
+    if (!menu) {
+      fail('请选择订餐菜单', 422)
+    }
+    if (menu.quota - menu.ordered <= 0) {
+      fail('该餐次已订满，请选择其他餐次', 409)
+    }
+    const duplicated = state.adminMealOrders.find(item =>
+      item.date === menu.date
+      && item.mealType === menu.mealType
+      && item.applicant === state.currentUser.name
+      && item.status === 'RESERVED')
+    if (duplicated) {
+      fail('当天该餐次已订餐，无需重复提交', 409)
+    }
+    const created = {
+      id: `meal_${Date.now()}`,
+      code: `MEAL-${new Date().getFullYear()}-${String(state.adminMealOrders.length + 792).padStart(4, '0')}`,
+      date: menu.date,
+      mealType: menu.mealType,
+      menuId: menu.id,
+      menuTitle: menu.title,
+      applicant: state.currentUser.name,
+      department: state.currentUser.department,
+      status: 'RESERVED',
+      note: body.note || '',
+      createdAt: nowIso()
+    }
+    state.adminMealOrders.unshift(created)
+    menu.ordered += 1
+    return clone(created)
+  }
+
+  function cancelMealOrder(id) {
+    const order = state.adminMealOrders.find(entry => entry.id === id)
+    if (!order) {
+      fail('订餐记录不存在', 404)
+    }
+    if (order.status !== 'RESERVED') {
+      fail('仅已订餐记录可取消', 409)
+    }
+    order.status = 'CANCELLED'
+    const menu = state.adminMealMenus.find(entry => entry.id === order.menuId)
+    if (menu) {
+      menu.ordered = Math.max(0, menu.ordered - 1)
+    }
+    return clone(order)
+  }
+
+  function listDormRooms(query) {
+    const status = query.get('status') || ''
+    return state.adminDormRooms.filter(item => !status || status === 'ALL' || item.status === status)
+  }
+
+  function listDormAssignments(query) {
+    const status = query.get('status') || ''
+    let items = state.adminDormAssignments.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createDormAssignment(body = {}) {
+    const room = state.adminDormRooms.find(entry => entry.id === body.roomId)
+    if (!room) {
+      fail('请选择宿舍房间', 422)
+    }
+    if (room.status === 'MAINTENANCE') {
+      fail('该房间维修中，暂不可分配', 409)
+    }
+    if (room.occupied >= room.capacity) {
+      fail('该房间已满员', 409)
+    }
+    if (!body.employeeName) {
+      fail('请填写入住员工', 422)
+    }
+    if (!body.checkInDate) {
+      fail('请填写入住日期', 422)
+    }
+    const created = {
+      id: `dorm_as_${Date.now()}`,
+      employeeId: body.employeeId || '',
+      employeeName: body.employeeName,
+      department: body.department || '',
+      roomId: room.id,
+      building: room.building,
+      roomNo: room.roomNo,
+      checkInDate: body.checkInDate,
+      checkOutDate: '',
+      status: 'ACTIVE',
+      note: body.note || '',
+      createdAt: nowIso()
+    }
+    room.occupied += 1
+    room.status = room.occupied >= room.capacity ? 'FULL' : 'AVAILABLE'
+    state.adminDormAssignments.unshift(created)
+    return clone(created)
+  }
+
+  function checkoutDormAssignment(id, body = {}) {
+    const assignment = state.adminDormAssignments.find(entry => entry.id === id)
+    if (!assignment) {
+      fail('住宿记录不存在', 404)
+    }
+    if (assignment.status !== 'ACTIVE') {
+      fail('该记录已退宿', 409)
+    }
+    assignment.status = 'CHECKED_OUT'
+    assignment.checkOutDate = body.checkOutDate || today()
+    assignment.note = body.note || assignment.note
+    const room = state.adminDormRooms.find(entry => entry.id === assignment.roomId)
+    if (room) {
+      room.occupied = Math.max(0, room.occupied - 1)
+      if (room.status !== 'MAINTENANCE') {
+        room.status = room.occupied >= room.capacity ? 'FULL' : 'AVAILABLE'
+      }
+    }
+    return clone(assignment)
+  }
+
+  function listAdminExpenses(query) {
+    const keyword = text(query.get('keyword'))
+    const status = query.get('status') || ''
+    const category = query.get('category') || ''
+    let items = state.adminExpenses.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (category && category !== 'ALL') {
+      items = items.filter(item => item.category === category)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.code).includes(keyword)
+        || text(item.reason).includes(keyword)
+        || text(item.applicant).includes(keyword))
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createAdminExpense(body = {}) {
+    const amount = Number(body.amount)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      fail('申请金额需大于 0', 422)
+    }
+    if (!body.reason) {
+      fail('请填写费用事由', 422)
+    }
+    if (!body.category) {
+      fail('请选择费用类别', 422)
+    }
+    const created = {
+      id: `exp_${Date.now()}`,
+      code: `EXP-${new Date().getFullYear()}-${String(state.adminExpenses.length + 221).padStart(4, '0')}`,
+      category: body.category,
+      amount,
+      reason: body.reason,
+      occurredAt: body.occurredAt || today(),
+      applicant: state.currentUser.name,
+      department: state.currentUser.department,
+      status: 'PENDING',
+      approver: '',
+      approvedAt: '',
+      comment: '',
+      note: body.note || '',
+      createdAt: nowIso()
+    }
+    state.adminExpenses.unshift(created)
+    return clone(created)
+  }
+
+  function reviewAdminExpense(id, body = {}) {
+    const expense = state.adminExpenses.find(entry => entry.id === id)
+    if (!expense) {
+      fail('费用申请不存在', 404)
+    }
+    if (expense.status !== 'PENDING') {
+      fail('该费用申请已审批', 409)
+    }
+    if (!body.approved && !body.comment) {
+      fail('驳回费用申请需填写审批意见', 422)
+    }
+    expense.status = body.approved ? 'APPROVED' : 'REJECTED'
+    expense.approver = state.currentUser.name
+    expense.approvedAt = nowIso()
+    expense.comment = body.comment || ''
+    return clone(expense)
+  }
+
+  function listServiceTickets(query) {
+    const keyword = text(query.get('keyword'))
+    const status = query.get('status') || ''
+    let items = state.adminServiceTickets.slice()
+    if (status && status !== 'ALL') {
+      items = items.filter(item => item.status === status)
+    }
+    if (keyword) {
+      items = items.filter(item =>
+        text(item.code).includes(keyword)
+        || text(item.title).includes(keyword)
+        || text(item.catalogName).includes(keyword)
+        || text(item.requester).includes(keyword))
+    }
+    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return pageOf(items, query.get('page'), query.get('size'))
+  }
+
+  function createServiceTicket(body = {}) {
+    const catalog = state.adminServiceCatalog.find(entry => entry.id === body.catalogId)
+    if (!catalog) {
+      fail('请选择服务目录', 422)
+    }
+    if (!body.title) {
+      fail('请填写工单标题', 422)
+    }
+    if (!body.description) {
+      fail('请填写需求描述', 422)
+    }
+    const created = {
+      id: `tkt_${Date.now()}`,
+      code: `TKT-${new Date().getFullYear()}-${String(state.adminServiceTickets.length + 455).padStart(4, '0')}`,
+      catalogId: catalog.id,
+      catalogName: catalog.name,
+      title: body.title,
+      description: body.description,
+      priority: body.priority || 'MEDIUM',
+      status: 'OPEN',
+      requester: state.currentUser.name,
+      department: state.currentUser.department,
+      assignee: '',
+      solution: '',
+      createdAt: nowIso(),
+      resolvedAt: ''
+    }
+    state.adminServiceTickets.unshift(created)
+    return clone(created)
+  }
+
+  function assignServiceTicket(id, body = {}) {
+    const ticket = state.adminServiceTickets.find(entry => entry.id === id)
+    if (!ticket) {
+      fail('工单不存在', 404)
+    }
+    if (['RESOLVED', 'CLOSED'].includes(ticket.status)) {
+      fail('已结束工单不可再指派', 409)
+    }
+    if (!body.assignee) {
+      fail('请选择处理人', 422)
+    }
+    ticket.assignee = body.assignee
+    ticket.status = 'ASSIGNED'
+    if (body.note) {
+      ticket.description = `${ticket.description}\n处理备注：${body.note}`
+    }
+    return clone(ticket)
+  }
+
+  function resolveServiceTicket(id, body = {}) {
+    const ticket = state.adminServiceTickets.find(entry => entry.id === id)
+    if (!ticket) {
+      fail('工单不存在', 404)
+    }
+    if (ticket.status === 'CLOSED') {
+      fail('工单已关闭', 409)
+    }
+    if (!body.solution) {
+      fail('请填写处理结果', 422)
+    }
+    ticket.status = 'RESOLVED'
+    ticket.solution = body.solution
+    ticket.resolvedAt = nowIso()
+    return clone(ticket)
+  }
+
   function handle(rawPath, { method = 'GET', body } = {}) {
     const url = new URL(rawPath, BASE)
     const path = url.pathname
@@ -1129,6 +1648,100 @@ export function createMockTransport(initialState = createOacState()) {
     const knowledgeReviewMatch = path.match(/^\/api\/oac\/knowledge\/articles\/([^/]+)\/review$/)
     if (knowledgeReviewMatch && upper === 'POST') {
       return reviewKnowledgeArticle(knowledgeReviewMatch[1], body)
+    }
+
+    // ---------- 行政服务 ----------
+    if (path === '/api/oac/vehicles' && upper === 'GET') {
+      return clone(state.adminVehicles)
+    }
+    if (path === '/api/oac/vehicle-requests' && upper === 'GET') {
+      return clone(listVehicleRequests(query))
+    }
+    if (path === '/api/oac/vehicle-requests' && upper === 'POST') {
+      return createVehicleRequest(body)
+    }
+    const vehicleDispatchMatch = path.match(/^\/api\/oac\/vehicle-requests\/([^/]+)\/dispatch$/)
+    if (vehicleDispatchMatch && upper === 'POST') {
+      return dispatchVehicle(vehicleDispatchMatch[1], body)
+    }
+    const vehicleReturnMatch = path.match(/^\/api\/oac\/vehicle-requests\/([^/]+)\/return$/)
+    if (vehicleReturnMatch && upper === 'POST') {
+      return returnVehicle(vehicleReturnMatch[1], body)
+    }
+
+    if (path === '/api/oac/supply-items' && upper === 'GET') {
+      return clone(listSupplyItems(query))
+    }
+    const supplyRestockMatch = path.match(/^\/api\/oac\/supply-items\/([^/]+)\/restock$/)
+    if (supplyRestockMatch && upper === 'POST') {
+      return restockSupplyItem(supplyRestockMatch[1], body)
+    }
+    if (path === '/api/oac/supply-requests' && upper === 'GET') {
+      return clone(listSupplyRequests(query))
+    }
+    if (path === '/api/oac/supply-requests' && upper === 'POST') {
+      return createSupplyRequest(body)
+    }
+    const supplyIssueMatch = path.match(/^\/api\/oac\/supply-requests\/([^/]+)\/issue$/)
+    if (supplyIssueMatch && upper === 'POST') {
+      return issueSupplyRequest(supplyIssueMatch[1], body)
+    }
+
+    if (path === '/api/oac/meal-menus' && upper === 'GET') {
+      return clone(listMealMenus(query))
+    }
+    if (path === '/api/oac/meal-orders' && upper === 'GET') {
+      return clone(listMealOrders(query))
+    }
+    if (path === '/api/oac/meal-orders' && upper === 'POST') {
+      return createMealOrder(body)
+    }
+    const mealCancelMatch = path.match(/^\/api\/oac\/meal-orders\/([^/]+)\/cancel$/)
+    if (mealCancelMatch && upper === 'POST') {
+      return cancelMealOrder(mealCancelMatch[1])
+    }
+
+    if (path === '/api/oac/dorm-rooms' && upper === 'GET') {
+      return clone(listDormRooms(query))
+    }
+    if (path === '/api/oac/dorm-assignments' && upper === 'GET') {
+      return clone(listDormAssignments(query))
+    }
+    if (path === '/api/oac/dorm-assignments' && upper === 'POST') {
+      return createDormAssignment(body)
+    }
+    const dormCheckoutMatch = path.match(/^\/api\/oac\/dorm-assignments\/([^/]+)\/checkout$/)
+    if (dormCheckoutMatch && upper === 'POST') {
+      return checkoutDormAssignment(dormCheckoutMatch[1], body)
+    }
+
+    if (path === '/api/oac/admin-expenses' && upper === 'GET') {
+      return clone(listAdminExpenses(query))
+    }
+    if (path === '/api/oac/admin-expenses' && upper === 'POST') {
+      return createAdminExpense(body)
+    }
+    const expenseReviewMatch = path.match(/^\/api\/oac\/admin-expenses\/([^/]+)\/approve$/)
+    if (expenseReviewMatch && ['POST', 'PATCH'].includes(upper)) {
+      return reviewAdminExpense(expenseReviewMatch[1], body)
+    }
+
+    if (path === '/api/oac/service-catalog' && upper === 'GET') {
+      return clone(state.adminServiceCatalog)
+    }
+    if (path === '/api/oac/service-tickets' && upper === 'GET') {
+      return clone(listServiceTickets(query))
+    }
+    if (path === '/api/oac/service-tickets' && upper === 'POST') {
+      return createServiceTicket(body)
+    }
+    const ticketAssignMatch = path.match(/^\/api\/oac\/service-tickets\/([^/]+)\/assign$/)
+    if (ticketAssignMatch && upper === 'POST') {
+      return assignServiceTicket(ticketAssignMatch[1], body)
+    }
+    const ticketResolveMatch = path.match(/^\/api\/oac\/service-tickets\/([^/]+)\/resolve$/)
+    if (ticketResolveMatch && upper === 'POST') {
+      return resolveServiceTicket(ticketResolveMatch[1], body)
     }
 
     fail(`演示服务未实现的接口：${upper} ${path}`, 404)

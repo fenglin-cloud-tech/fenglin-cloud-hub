@@ -210,8 +210,7 @@ describe('档案管理演示数据服务', () => {
   })
 })
 
-describe('知识库演示数据服务', () => {
-  it('按空间、状态与关键词检索文章并返回可见性标识', () => {
+describe('知识库演示数据服务', () => {  it('按空间、状态与关键词检索文章并返回可见性标识', () => {
     const transport = setup()
     const all = transport.handle('/api/oac/knowledge/articles?page=1&size=100')
     expect(all.total).toBe(6)
@@ -280,5 +279,133 @@ describe('知识库演示数据服务', () => {
       method: 'POST',
       body: { approved: true }
     })).toThrow('只有待审核的文章可以审核')
+  })
+})
+
+describe('行政服务演示数据服务', () => {
+  it('用车申请经派车与归还形成完整闭环', () => {
+    const transport = setup()
+    const created = transport.handle('/api/oac/vehicle-requests', {
+      method: 'POST',
+      body: {
+        purpose: '客户拜访',
+        destination: '望京 SOHO',
+        passengerCount: 2,
+        vehicleType: 'SEDAN',
+        startTime: '2026-12-20T09:00:00',
+        endTime: '2026-12-20T12:00:00'
+      }
+    })
+    expect(created.status).toBe('PENDING')
+    expect(created.applicant).toBe('陈亦然')
+
+    const dispatched = transport.handle(`/api/oac/vehicle-requests/${created.id}/dispatch`, {
+      method: 'POST',
+      body: { vehicleId: 'veh_a8', note: '司机提前到位' }
+    })
+    expect(dispatched.status).toBe('DISPATCHED')
+    expect(dispatched.vehicleName).toBe('丰麟 A8')
+    expect(dispatched.driverName).toBe('周立')
+    expect(transport.state.adminVehicles.find(item => item.id === 'veh_a8').status).toBe('DISPATCHED')
+
+    const returned = transport.handle(`/api/oac/vehicle-requests/${created.id}/return`, {
+      method: 'POST',
+      body: { mileage: 36, returnAt: '2026-12-20T12:30:00' }
+    })
+    expect(returned.status).toBe('RETURNED')
+    expect(returned.mileage).toBe(36)
+    expect(transport.state.adminVehicles.find(item => item.id === 'veh_a8').status).toBe('AVAILABLE')
+  })
+
+  it('办公用品领用扣减库存，库存不足时拒绝发放', () => {
+    const transport = setup()
+    const created = transport.handle('/api/oac/supply-requests', {
+      method: 'POST',
+      body: { itemId: 'sup_002', quantity: 20, reason: '新人礼包' }
+    })
+    expect(created.status).toBe('PENDING')
+
+    const issued = transport.handle(`/api/oac/supply-requests/${created.id}/issue`, {
+      method: 'POST',
+      body: { issuedQuantity: 20, note: '整盒发放' }
+    })
+    expect(issued.status).toBe('ISSUED')
+    expect(issued.issuedQuantity).toBe(20)
+    expect(transport.state.adminSupplyItems.find(item => item.id === 'sup_002').stock).toBe(160)
+
+    expect(() => transport.handle('/api/oac/supply-requests/sup_req_002/issue', {
+      method: 'POST',
+      body: { issuedQuantity: 20 }
+    })).toThrow('库存不足')
+  })
+
+  it('食堂订餐校验重复订餐并支持取消释放名额', () => {
+    const transport = setup()
+    const menu = transport.handle('/api/oac/meal-menus')[0]
+    const ordered = transport.handle('/api/oac/meal-orders', {
+      method: 'POST',
+      body: { menuId: menu.id, date: menu.date, mealType: menu.mealType }
+    })
+    expect(ordered.status).toBe('RESERVED')
+
+    expect(() => transport.handle('/api/oac/meal-orders', {
+      method: 'POST',
+      body: { menuId: menu.id, date: menu.date, mealType: menu.mealType }
+    })).toThrow('无需重复提交')
+
+    const cancelled = transport.handle(`/api/oac/meal-orders/${ordered.id}/cancel`, { method: 'POST' })
+    expect(cancelled.status).toBe('CANCELLED')
+  })
+
+  it('宿舍分配占用床位，退宿后释放床位', () => {
+    const transport = setup()
+    const created = transport.handle('/api/oac/dorm-assignments', {
+      method: 'POST',
+      body: {
+        roomId: 'dorm_a301',
+        employeeName: '顾行舟',
+        department: '数字化中心',
+        checkInDate: '2026-12-20'
+      }
+    })
+    expect(created.status).toBe('ACTIVE')
+    expect(transport.state.adminDormRooms.find(item => item.id === 'dorm_a301').occupied).toBe(4)
+
+    expect(() => transport.handle('/api/oac/dorm-assignments', {
+      method: 'POST',
+      body: { roomId: 'dorm_a301', employeeName: '江以宁', checkInDate: '2026-12-21' }
+    })).toThrow('已满员')
+
+    const checkedOut = transport.handle(`/api/oac/dorm-assignments/${created.id}/checkout`, {
+      method: 'POST',
+      body: { checkOutDate: '2026-12-28' }
+    })
+    expect(checkedOut.status).toBe('CHECKED_OUT')
+    expect(transport.state.adminDormRooms.find(item => item.id === 'dorm_a301').occupied).toBe(3)
+  })
+
+  it('行政费用审批留痕，服务工单可指派并办结', () => {
+    const transport = setup()
+    const expense = transport.handle('/api/oac/admin-expenses/exp_001/approve', {
+      method: 'POST',
+      body: { approved: false, comment: '缺场地合同附件' }
+    })
+    expect(expense.status).toBe('REJECTED')
+    expect(expense.approver).toBe('陈亦然')
+    expect(expense.comment).toBe('缺场地合同附件')
+
+    const assigned = transport.handle('/api/oac/service-tickets/tkt_001/assign', {
+      method: 'POST',
+      body: { assignee: '沈聿', note: '上午到场' }
+    })
+    expect(assigned.status).toBe('ASSIGNED')
+    expect(assigned.assignee).toBe('沈聿')
+
+    const resolved = transport.handle('/api/oac/service-tickets/tkt_001/resolve', {
+      method: 'POST',
+      body: { solution: '访客权限已开通并现场验证。' }
+    })
+    expect(resolved.status).toBe('RESOLVED')
+    expect(resolved.solution).toBe('访客权限已开通并现场验证。')
   })
 })
