@@ -148,8 +148,8 @@ export function toSupplierSummary(item = {}) {
     contactName: text(pick(item, 'contactName', contact.name)),
     contactPhone: text(pick(item, 'contactPhone', contact.phone)),
     taxNo: text(pick(item, 'taxNo', 'taxNumber', 'creditCode')),
-    performanceScore: num(pick(item, 'latestScore', 'performanceScore', performance.score)),
-    performanceLevel: gradeOf(pick(item, 'latestGrade', 'performanceLevel', performance.level)),
+    performanceScore: num(pick(item, 'latestScore', 'performanceScore'), num(performance.score)),
+    performanceLevel: gradeOf(pick(item, 'latestGrade', 'performanceLevel') || performance.level),
     performancePeriod: text(pick(item, 'performancePeriod', performance.period)),
     gradeLabel: text(pick(item, 'latestGradeLabel', 'gradeLabel')),
     onTimeRate: num(pick(item, 'onTimeRate', metrics.onTimeRate)),
@@ -250,17 +250,19 @@ export function toSupplier(payload = {}) {
       round: num(admission.round, 1)
     },
     performance: {
-      period: text(performance.period, '—'),
-      score: num(pick(performance, 'score', item.latestScore)),
-      level: gradeOf(pick(performance, 'level', item.latestGrade)),
+      period: text(pick(performance, 'period'), text(evaluations[0]?.periodNo, '—')),
+      score: performance.score !== undefined && performance.score !== null
+        ? num(performance.score)
+        : num(item.latestScore),
+      level: gradeOf(pick(performance, 'level') || item.latestGrade),
       dimensions: {
-        quality: num(performance.dimensions?.quality),
-        delivery: num(performance.dimensions?.delivery),
-        price: num(performance.dimensions?.price),
-        service: num(performance.dimensions?.service)
+        quality: num(pick(performance.dimensions || {}, 'quality'), num(evaluations[0]?.qualityScore)),
+        delivery: num(pick(performance.dimensions || {}, 'delivery'), num(evaluations[0]?.deliveryScore)),
+        price: num(pick(performance.dimensions || {}, 'price'), num(evaluations[0]?.priceScore)),
+        service: num(pick(performance.dimensions || {}, 'service'), num(evaluations[0]?.serviceScore))
       },
-      evaluatedAt: text(performance.evaluatedAt),
-      evaluator: text(performance.evaluator),
+      evaluatedAt: text(pick(performance, 'evaluatedAt'), text(evaluations[0]?.evaluatedAt)),
+      evaluator: text(pick(performance, 'evaluator'), text(evaluations[0]?.evaluator)),
       trend: text(performance.trend, 'FLAT')
     },
     metrics: {
