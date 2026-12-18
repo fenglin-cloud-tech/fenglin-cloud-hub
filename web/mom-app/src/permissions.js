@@ -268,10 +268,11 @@ export function executionActionStates(task, { permissionSet } = {}) {
       denyReason: status === 'DONE' ? '已完工任务无需派工' : '该任务已派工'
     }),
     report: actionState({
-      can: has,
-      permission: MOM_PERMISSIONS.EXEC_WRITE,
+      // 契约报工权限点为 mom:execution:report，写权限同时放行以兼容演示角色
+      can: () => has(MOM_PERMISSIONS.EXEC_REPORT) || has(MOM_PERMISSIONS.EXEC_WRITE),
+      permission: MOM_PERMISSIONS.EXEC_REPORT,
       allowed: ['DISPATCHED', 'IN_PROGRESS'].includes(status),
-      missingReason: '缺少车间报工权限 mom:execution:write',
+      missingReason: '缺少车间报工权限 mom:execution:report',
       denyReason: status === 'PENDING' ? '请先完成派工再报工' : '已完工任务不可继续报工'
     }),
     andon: actionState({
@@ -310,10 +311,11 @@ export function qualityActionStates(row, { permissionSet } = {}) {
   const status = row?.status || 'PENDING'
   return {
     judge: actionState({
-      can: has,
-      permission: MOM_PERMISSIONS.QUALITY_WRITE,
+      // 契约检验判定权限点为 mom:quality:inspect，写权限同时放行以兼容演示角色
+      can: () => has(MOM_PERMISSIONS.QUALITY_INSPECT) || has(MOM_PERMISSIONS.QUALITY_WRITE),
+      permission: MOM_PERMISSIONS.QUALITY_INSPECT,
       allowed: status === 'PENDING',
-      missingReason: '缺少质量判定权限 mom:quality:write',
+      missingReason: '缺少质量判定权限 mom:quality:inspect 或 mom:quality:write',
       denyReason: '该检验单已完成判定'
     }),
     createNcr: actionState({
@@ -337,10 +339,11 @@ export function equipmentActionStates(row, { permissionSet } = {}) {
   const status = row?.status || 'PENDING'
   return {
     execute: actionState({
-      can: has,
-      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      // 契约点检回填权限点为 mom:equipment:maintain，写权限同时放行以兼容演示角色
+      can: () => has(MOM_PERMISSIONS.EQUIPMENT_MAINTAIN) || has(MOM_PERMISSIONS.EQUIPMENT_WRITE),
+      permission: MOM_PERMISSIONS.EQUIPMENT_MAINTAIN,
       allowed: ['PENDING', 'OVERDUE'].includes(status),
-      missingReason: '缺少设备维护权限 mom:equipment:write',
+      missingReason: '缺少设备维护权限 mom:equipment:maintain',
       denyReason: '本期计划已完成'
     }),
     createRepair: actionState({
@@ -349,16 +352,16 @@ export function equipmentActionStates(row, { permissionSet } = {}) {
       missingReason: '缺少设备报修权限 mom:equipment:write'
     }),
     closeRepair: actionState({
-      can: has,
-      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
+      can: () => has(MOM_PERMISSIONS.EQUIPMENT_MAINTAIN) || has(MOM_PERMISSIONS.EQUIPMENT_WRITE),
+      permission: MOM_PERMISSIONS.EQUIPMENT_MAINTAIN,
       allowed: status !== 'DONE',
-      missingReason: '缺少维修完工权限 mom:equipment:write',
+      missingReason: '缺少维修完工权限 mom:equipment:maintain',
       denyReason: '该维修工单已完工'
     }),
     issueSpare: actionState({
-      can: has,
-      permission: MOM_PERMISSIONS.EQUIPMENT_WRITE,
-      missingReason: '缺少备件领用权限 mom:equipment:write'
+      can: () => has(MOM_PERMISSIONS.EQUIPMENT_MAINTAIN) || has(MOM_PERMISSIONS.EQUIPMENT_WRITE),
+      permission: MOM_PERMISSIONS.EQUIPMENT_MAINTAIN,
+      missingReason: '缺少备件领用权限 mom:equipment:maintain'
     })
   }
 }

@@ -1978,3 +1978,113 @@ P1 二十一单元（`档案管理与知识库` 同属「档案与知识」单�
 | P2 | 协同工具栏在 ≤1024px 宽度页签与筛选重叠，已补 `flex-wrap` | 12 个微应用未做统一窄屏回归 |
 | P2 | 冒烟脚本依赖单次干净库，重复执行因数据累积失败（费用域计数断言） | 需在脚本内清理或每次重启服务 |
 | P2 | P1 未覆盖 Redis 全局限流、服务间 mTLS、OpenTelemetry、`@DataScope` 行列权限、计费配额、私有化安装器 | 沿用第 9 节 ADR 缺口，进 P2 规划 |
+
+## 14. P2 批次一：制造闭环（2026-12-18）
+
+在 P36「工艺与 BOM」「生产计划与排程」两单元之上，合入 MOM-02 车间执行、MOM-03 质量管理、MOM-04 设备与 TPM 三单元前后端（后端 `d075ce5`、前端 `5a03dc5`），制造域五个单元自此打通「MPS → MRP → APS → 工单下达 → 派工 → 报工（含不良）→ NCR → 8D → 批次追溯 → SPC」与「设备点检 → 保养 → 停机 → OEE」两条闭环，全部走真实 `/api/mom/**`。
+
+### 14.1 五个功能单元
+
+| 单元 | 页签入口（`/apps/mom?tab=…&sub=…`） | 权限点 | 核心能力 |
+| --- | --- | --- | --- |
+| 工艺与 BOM | `tab=bom`：`boms` / `tree` / `routing` / `ecn` | `mom:bom:read|write` | 多级 BOM、工序参数、工艺路线发布、ECN 审批 |
+| 生产计划与排程 | `tab=planning`：`mps` / `mrp` / `capacity` / `aps` / `orders` | `mom:plan:read|write|run` | MPS 主计划、MRP 毛/净需求与计划订单、产能负荷、APS 排程、工单下达 |
+| 车间执行 | `tab=execution`：`dispatch` / `report` / `barcode` / `wip` / `andon` / `board` | `mom:execution:read|write|report` | 派工、工序报工、条码、在制与进度、安灯异常、生产看板 |
+| 质量管理 | `tab=quality`：`inspection` / `sampling` / `ncr` / `trace` / `spc` | `mom:quality:read|write|inspect` | IQC/IPQC/OQC 检验单与检验项、抽样方案、NCR 与 8D、正向批次追溯、SPC 控制图 |
+| 设备与 TPM | `tab=equipment`：`assets` / `maintenance` / `repair` / `spare` / `downtime` | `mom:equipment:read|write|maintain` | 设备台账、点检与保养计划/任务、维修工单、备件领用、停机记录与 OEE |
+
+工作台应用入口新增 `fl-mom-execution`「生产执行」、`fl-mom-quality`「质量管理」、`fl-mom-equipment`「设备与 TPM」（`domains/workbench` `V22__mom_execution_quality_equipment_apps.sql`），制造域应用入口共 5 个（含 P36 的 `fl-mom-bom`、`fl-mom-planning`）。
+
+### 14.2 服务与端口
+
+| 组件 | 地址 | 说明 |
+| --- | --- | --- |
+| 制造域服务 `fl-biz-mom` | `http://localhost:8098` | `/api/mom/**`，Flyway `V1~V5` + PG `V100/V101`（21 张新表 + RLS） |
+| 用户端网关 | `http://localhost:8080` | 统一鉴权与租户上下文 |
+| 工作台聚合服务 | `http://localhost:8086` | 应用清单与订阅 |
+| 制造域微应用 | `http://localhost:5186` | `web/mom-app`，ESM 挂载与独立访问共用 |
+| 统一工作台 | `http://localhost:5173` | 真实模式入口，右上角显示「真实接口」 |
+
+本机联调时 8087/8088 被预览代理占用，按 README 第 3 节约定以 `FL_HCM_PORT=18087 FL_FIN_PORT=18088` 覆盖后启动。
+
+### 14.3 本地运行与联调要点
+
+```bash
+# 后端（仓库根目录）
+mvn -B test                 # 450 个用例，含 mom 30 个
+mvn -B -o -DskipTests package
+# 前端
+npm install && npm run build
+npm test -w @fl/workbench   # 42 个用例
+npm test -w @fl/mom-app     # 35 个用例
+# 启动（H2 默认 profile）
+FL_HCM_PORT=18087 FL_FIN_PORT=18088 scripts/start-local.sh --no-build --keep-alive
+# 全链路冒烟（H2）
+python3 scripts/smoke-test.py
+# PostgreSQL 全量冒烟
+FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD=fenglin_p0 \
+SPRING_PROFILES_ACTIVE=postgres FL_HCM_PORT=18087 FL_FIN_PORT=18088 \
+scripts/start-local.sh --no-build --keep-alive
+python3 scripts/smoke-test.py
+```
+
+- 冒烟断言：H2 与 PostgreSQL 各 **354 项**，0 失败（P36 为 327 项，本批次新增 27 项：3 个制造应用入口、9 个权限点、两条制造链路与 5 个单元入口检查）。
+- Flyway 顺序：新迁移 `V4__execution_quality_equipment.sql` / `V5__seed_execution_quality_equipment.sql` 排在已应用的 `V100` 之前，**沿用旧本地库启动会因乱序校验失败**，需按 `deploy/postgres/init.sql` 重建 `fl_*` 库（本次重建 16 个库后 `V1~V5`、`V100/V101` 全部成功）。
+- 冒烟脚本单次干净库口径：重复执行会因费用域/服务域计数断言累积失败，重启服务或重建库后再跑。
+
+### 14.4 契约适配层修正（`ecosystem/contracts/openapi/mom.yaml` ↔ `web/mom-app/src/api.js|backend.js`）
+
+合并后前后端路径与字段口径分叉，按「后端契约优先、视图模型不变」做最小修正，未改业务逻辑：
+
+| 范围 | 前端原路径/字段 | 修正为 | 说明 |
+| --- | --- | --- | --- |
+| 派工 | `/api/mom/execution/dispatches`、`/{id}/dispatch` | `GET/POST /api/mom/dispatches` | 契约无「待派工」单据，由已下达/执行中工单的工艺工序推导虚拟待派工行，派工落库时按工序工作中心取首个工位 |
+| 报工 | `/api/mom/execution/reports`、`workHours` | `GET/POST /api/mom/production-reports`、`laborMinutes` | 界面工时按小时填写，提交前 ×60 转为分钟 |
+| 条码 / 在制 | `/execution/barcodes`、`/execution/wip` | `/api/mom/barcodes`、`/api/mom/wip` | 契约无关键词/状态参数，改客户端过滤；条码 `ACTIVE/VOID` 映射 `CREATED/HOLD` |
+| 安灯 | `/execution/andons`、`/ack` | `/api/mom/andon-calls`、`/respond`、`/resolve` | 级别 `HIGH/MEDIUM/LOW ↔ L1/L2/L3`，状态 `ACK/CLOSED ↔ RESPONDED/RESOLVED` |
+| 生产看板 | `/execution/dashboard` | 同路径 | 契约按工单汇总，视图「按工作中心」表改为按工单行展示，小时/缺陷分布留空 |
+| 检验 | `/quality/inspections`、`/judge` | `/api/mom/inspections` | `inspectionType` 为中文标签（来料/过程/出货检验）↔ `IQC/IPQC/OQC`；判定结论取 `result`，`status` 仅 `DRAFT/COMPLETED` |
+| 抽样 | `/quality/sampling-plans` | `/api/mom/sampling-plans` | 批量区间 `lotSizeMin/Max`、允收/拒收 `acceptQty/rejectQty` |
+| NCR / 8D | `/quality/ncrs`、`/{id}/eightd` | `/api/mom/ncrs`、`/api/mom/8d-reports` | 8D 由独立接口按 `ncrId` 关联映射为 D1~D8 步骤 |
+| 追溯 | `/quality/trace`、`/trace/batches` | `/api/mom/traceability` | 契约为事件流扁平行，适配层聚合为批次 + 工序/物料/检验；批次清单由事件去重得出 |
+| SPC | `/quality/spc`、`/spc/{key}` | `/api/mom/spc/samples` | 契约按子组返回，适配层按 `itemName` 聚合为控制图，`usl/lsl` 置空避免 0 值污染坐标 |
+| 设备台账 | `/equipment/assets` | `/api/mom/equipment` | 契约无关键度/MTBF/OEE 字段，视图按默认值展示 |
+| 点检保养 | `/equipment/maintenance`、`/{id}/execute` | `/equipment-check-plans`、`/equipment-check-tasks/{id}/execute` | 执行时取该计划 PENDING 任务，无任务则先生成再回填 |
+| 维修 | `/equipment/repairs`、`/{id}/close` | `/maintenance-orders`、`/start`、`/complete` | 完工前自动开工（`OPEN → IN_PROGRESS → COMPLETED`），回填 `downtimeMinutes` |
+| 备件 | `/equipment/spares`、`/spare-issues` | `/spare-part-issues` | 备件主数据在 SCM，制造域仅领用记录 |
+| 停机 / OEE | `/equipment/downtime`、`/equipment/oee` | `/api/mom/equipment-downtimes`、`/api/mom/equipment/oee?equipmentId=` | OEE 按设备逐台查询后聚合；`downtimeType` 与视图原因分类双向映射，新增「登记停机」入口 |
+| 时间/枚举 | 直接截断 ISO 字符串 | 适配层统一本地时区格式化 | 契约返回 UTC，界面按本地时间展示；`result/status`、`L1/L2/L3`、`ACTIVE/VOID` 等枚举集中映射 |
+
+### 14.5 真实浏览器制造闭环（PostgreSQL profile 实测）
+
+| 步骤 | 操作入口 | 结果与落库 |
+| --- | --- | --- |
+| MPS | `tab=planning&sub=mps` 新建并确认 | `MPS-2026-0004`（FG-CTRL-CAB 10 台）确认，可参与 MRP |
+| MRP | `sub=mrp` 执行运算 | 生成毛/净需求与计划订单（含 `RM-STEEL-01`、`SF-CTRL-MOD` 展开） |
+| APS | `sub=aps` 重新排程 | `APS-2026-0003`，3 个工作中心 5 项任务 |
+| 工单下达 | `sub=orders` 下达 `WO-2026-0002` | 状态 `已下达` |
+| 派工 | `tab=execution&sub=dispatch` 派工 `WO-2026-0002/10` | `mom_dispatch` `DSP-2026-0004`，`DISPATCHED`，操作工 王海，工位 `wst_demo_cut_01` |
+| 报工（含不良） | `sub=report` 报工 96/4、8 小时 | `mom_production_report` `RPT-2026-0003`（96 / 4 / 480 分钟），派工单转 `COMPLETED`；另在 `WO-2026-0001/20` 报工 `RPT-2026-0004`（18 / 2 / 210 分钟，不良原因 `DIMENSION`） |
+| NCR | `tab=quality&sub=ncr` 发起 NCR | `mom_ncr` `NCR-2026-0003`（4 件、批次 `FG-CTRL-CAB-B20261218`、`MAJOR`） |
+| 8D | NCR 详情 → 推进 8D | `mom_8d_report` `8D-2026-0003`，D1 内容落库，D8 提交后 `CLOSED` |
+| 批次追溯 | `sub=trace` | 批次 `FG-CTRL-CAB-B20261218` 工序链路含 `PRODUCE/INSPECT` 事件，关联检验 `QC-2026-0002 FAIL` |
+| SPC | `sub=spc` | `柜体尺寸` X̄-R 控制图（3 子组，UCL/LCL 自动计算，1 越限点） |
+| 点检 | `tab=equipment&sub=maintenance` 执行 `CK-2026-0001` | `mom_equipment_check_task` `CT-2026-0001` `DONE/OK`，下次到期 12-25 |
+| 保养 | 执行 `MT-2026-0001` | `CT-2026-0003` `DONE/OK`，下次到期 2027-01-24 |
+| 停机 | `sub=downtime` 登记停机 | `mom_equipment_downtime` 新增 45 分钟（EQ-CUT-01）与 20 分钟（EQ-QC-01，缺料待工） |
+| OEE | `sub=downtime` 汇总 | 停机 285 分钟、可用率 97.2%、性能率 32.7%、质量率 30.0%、综合 OEE 27.0% |
+
+### 14.6 已知缺口
+
+| 优先级 | 缺口 | 影响与后续 |
+| --- | --- | --- |
+| P0 | 契约无「待派工」单据，前端由工单工序推导虚拟行；派工自动取工作中心首个工位，班组名与后端 `team` 编码不一致时 `teamId` 为空 | 需后端补计划态派工单或按班组 ID 下发；当前按名称匹配失败即留空 |
+| P0 | 8D 只有创建与关闭，无阶段增量更新；D8 提交等同关闭，D8 文本不落库 | 需 `PUT /8d-reports/{id}`；NCR `dispose/close` 接口无前端入口 |
+| P1 | 检验单「创建即判定」，无待判定单据；判定动作按原单要素新建已完成检验单 | 需后端支持 `POST /inspections/{id}/judge` 回写原单 |
+| P1 | 计划订单转工单（`POST /production-orders {plannedOrderId}`）无前端入口 | 工单下达依赖已存在 DRAFT 工单；后续在 APS 排程补「生成工单」 |
+| P1 | 设备台账无关键度/MTBF/MTTR/OEE 字段，关键度筛选在真实模式返回空 | 需后端扩展台账字段或在 EAM 侧联合查询 |
+| P1 | 备件主数据在 SCM，制造域只保存领用记录，真实模式备件台账为空且领用需 `scmMaterialId` | 界面备件领用不可达，需 SCM 物料选择器 |
+| P1 | 安灯创建无工单/设备关联（契约 `callType/description` 必填，其余空） | 看板按工作中心维度为空；需补关联字段 |
+| P2 | 条码、在制、生产看板为只读聚合；无条码打印、在制明细接口 | 后续补 `POST /barcodes/{id}/print`、在制明细分页 |
+| P2 | 契约无停机原因字典，`UNPLANNED` 统一映射设备故障 | 本次按 `reasonCode` 细分展示，待后端补字典 |
+| P2 | 冒烟脚本重复执行会因费用域/服务域计数断言累积失败 | 需在脚本内清理或每次重启服务/重建库 |

@@ -761,48 +761,57 @@ function minutesBetween(start, end) {
   return Math.max(0, Math.round((to.getTime() - from.getTime()) / 60000))
 }
 
+function localMoment(value) {
+  const raw = text(value)
+  if (!raw) {
+    return ''
+  }
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) {
+    return raw.slice(0, 19)
+  }
+  const pad = part => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 // ---------------------------------------------------------------- 车间执行
+// 契约口径：mom.yaml「MOM-02 车间执行」；状态机 DISPATCHED → IN_PROGRESS → COMPLETED。
 const DISPATCH_STATUS = {
   PENDING: 'PENDING',
-  CREATED: 'PENDING',
-  DRAFT: 'PENDING',
   DISPATCHED: 'DISPATCHED',
-  ASSIGNED: 'DISPATCHED',
-  RELEASED: 'DISPATCHED',
   IN_PROGRESS: 'IN_PROGRESS',
-  RUNNING: 'IN_PROGRESS',
-  DONE: 'DONE',
-  FINISHED: 'DONE',
   COMPLETED: 'DONE',
-  CLOSED: 'DONE'
+  DONE: 'DONE',
+  CANCELLED: 'DONE'
 }
 
 export function toDispatch(raw = {}) {
-  const planQty = num(pick(raw, ['planQty', 'plannedQty', 'quantity', 'planQuantity'], 0))
-  const reportedGood = num(pick(raw, ['reportedGood', 'goodQty', 'completedQty'], 0))
-  const reportedDefect = num(pick(raw, ['reportedDefect', 'defectQty', 'scrapQty'], 0))
   return {
-    id: text(pick(raw, ['id', 'dispatchId', 'taskId'], '')),
-    orderNo: text(pick(raw, ['orderNo', 'workOrderNo', 'productionOrderNo'])),
-    materialCode: text(pick(raw, ['materialCode', 'productCode', 'itemCode'])),
-    materialName: text(pick(raw, ['materialName', 'productName', 'itemName'])),
-    operationSeq: text(pick(raw, ['operationSeq', 'seqNo', 'sequence'], '')),
-    operationName: text(pick(raw, ['operationName', 'processName', 'name'], '')),
+    id: text(pick(raw, ['id', 'dispatchId'], '')),
+    dispatchNo: text(pick(raw, ['dispatchNo', 'no'], '')),
+    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
+    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
+    materialName: text(pick(raw, ['materialName', 'productName'])),
+    operationSeq: text(pick(raw, ['operationSeq', 'seqNo'], '')),
+    operationName: text(pick(raw, ['operationName', 'processName'])),
     workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    planQty,
-    reportedGood,
-    reportedDefect,
-    planStart: text(pick(raw, ['planStart', 'plannedStart', 'plannedStartDate'])).slice(0, 10),
-    planEnd: text(pick(raw, ['planEnd', 'plannedEnd', 'plannedEndDate'])).slice(0, 10),
-    team: text(pick(raw, ['team', 'teamId', 'groupId'], '')),
-    teamName: text(pick(raw, ['teamName', 'groupName'], '')),
-    operator: text(pick(raw, ['operator', 'operatorName', 'assignee'], '')),
-    shift: text(pick(raw, ['shift', 'shiftCode'], '')),
+    workstationCode: text(pick(raw, ['workstationCode'], '')),
+    workStation: text(pick(raw, ['workstationCode'], '')),
+    planQty: num(pick(raw, ['planQty', 'plannedQty'], 0)),
+    reportedGood: num(pick(raw, ['reportedGood', 'goodQty'], 0)),
+    reportedDefect: num(pick(raw, ['reportedDefect', 'defectQty'], 0)),
+    planStart: text(pick(raw, ['planStart', 'plannedStart'])).slice(0, 10),
+    planEnd: text(pick(raw, ['planEnd', 'plannedEnd'])).slice(0, 10),
+    team: text(pick(raw, ['team', 'teamCode', 'teamId'], '')),
+    teamName: text(pick(raw, ['teamName', 'teamCode'], '')),
+    operator: text(pick(raw, ['operator', 'assignedTo'], '')),
+    shift: text(pick(raw, ['shift'], '')),
     priority: priorityLabel(pick(raw, ['priority'], 'MEDIUM')),
-    status: mapEnum(DISPATCH_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
+    status: mapEnum(DISPATCH_STATUS, pick(raw, ['status'], 'PENDING'), 'PENDING'),
     barcodePrefix: text(pick(raw, ['barcodePrefix'], '')),
-    lastReportAt: text(pick(raw, ['lastReportAt', 'lastReportedAt'], '')).slice(0, 19)
+    lastReportAt: localMoment(pick(raw, ['lastReportAt', 'updatedAt'], ''))
   }
 }
 
@@ -829,21 +838,23 @@ export function toDispatchPage(payload) {
 }
 
 export function toReport(raw = {}) {
+  const laborMinutes = num(pick(raw, ['laborMinutes', 'workMinutes'], 0))
   return {
     id: text(pick(raw, ['id', 'reportId'], '')),
-    reportNo: text(pick(raw, ['reportNo', 'no', 'code'])),
-    dispatchId: text(pick(raw, ['dispatchId', 'taskId'], '')),
+    reportNo: text(pick(raw, ['reportNo', 'no'])),
+    dispatchId: text(pick(raw, ['dispatchId'], '')),
     orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
     materialName: text(pick(raw, ['materialName', 'productName'], '')),
     operationName: text(pick(raw, ['operationName', 'processName'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    operator: text(pick(raw, ['operator', 'operatorName', 'reportedBy'], '')),
-    shift: text(pick(raw, ['shift', 'shiftCode'], '')),
-    goodQty: num(pick(raw, ['goodQty', 'qualifiedQty'], 0)),
-    defectQty: num(pick(raw, ['defectQty', 'unqualifiedQty', 'scrapQty'], 0)),
-    workHours: num(pick(raw, ['workHours', 'hours', 'laborHours'], 0)),
-    defectReason: text(pick(raw, ['defectReason', 'defectCode', 'reason'], '')),
-    reportedAt: text(pick(raw, ['reportedAt', 'reportTime', 'createdAt'], '')).slice(0, 19)
+    operator: text(pick(raw, ['operator', 'reportedBy'], '')),
+    shift: text(pick(raw, ['shift'], '')),
+    goodQty: num(pick(raw, ['goodQty'], 0)),
+    defectQty: num(pick(raw, ['defectQty', 'scrapQty'], 0)),
+    // 契约按分钟记录工时，视图按小时展示
+    workHours: pick(raw, ['workHours'], round(laborMinutes / 60, 2)),
+    defectReason: text(pick(raw, ['defectReason', 'defectCode'], '')),
+    reportedAt: localMoment(pick(raw, ['reportedAt', 'createdAt'], ''))
   }
 }
 
@@ -859,40 +870,36 @@ export function toReportPage(payload) {
       total: num(pick(summary, ['total'], items.length)),
       goodQty,
       defectQty,
-      workHours: num(pick(summary, ['workHours'], items.reduce((total, item) => total + item.workHours, 0))),
+      workHours: num(pick(summary, ['workHours'], round(items.reduce((total, item) => total + item.workHours, 0), 2))),
       defectRate: ratio(pick(summary, ['defectRate'], goodQty + defectQty ? defectQty / (goodQty + defectQty) : 0))
     }
   }
 }
 
 const BARCODE_STATUS = {
+  ACTIVE: 'CREATED',
   CREATED: 'CREATED',
   PRINTED: 'CREATED',
-  IN_PROCESS: 'IN_PROCESS',
-  PROCESSING: 'IN_PROCESS',
-  WIP: 'IN_PROCESS',
-  FINISHED: 'FINISHED',
-  DONE: 'FINISHED',
-  COMPLETED: 'FINISHED',
-  HOLD: 'HOLD',
-  FROZEN: 'HOLD'
+  VOID: 'HOLD',
+  HOLD: 'HOLD'
 }
 
 export function toBarcode(raw = {}) {
   return {
     id: text(pick(raw, ['id', 'barcodeId'], '')),
-    barcode: text(pick(raw, ['barcode', 'code', 'sn', 'barcodeNo'])),
+    barcode: text(pick(raw, ['barcode', 'code', 'barcodeNo'])),
+    barcodeType: text(pick(raw, ['barcodeType', 'type'], '')),
     orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
     materialCode: text(pick(raw, ['materialCode', 'productCode'])),
     materialName: text(pick(raw, ['materialName', 'productName'])),
-    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
+    batchNo: text(pick(raw, ['batchNo', 'lotNo'])),
     qty: num(pick(raw, ['qty', 'quantity'], 0)),
     unit: text(pick(raw, ['unit', 'uom'], 'PCS')),
     workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    status: mapEnum(BARCODE_STATUS, pick(raw, ['status', 'state'], 'CREATED'), 'CREATED'),
-    printedAt: text(pick(raw, ['printedAt', 'createdAt', 'printTime'], '')).slice(0, 19),
-    operator: text(pick(raw, ['operator', 'operatorName', 'printedBy'], ''))
+    status: mapEnum(BARCODE_STATUS, pick(raw, ['status'], 'CREATED'), 'CREATED'),
+    printedAt: localMoment(pick(raw, ['printedAt', 'createdAt'], '')),
+    operator: text(pick(raw, ['operator', 'printedBy'], ''))
   }
 }
 
@@ -912,10 +919,13 @@ export function toBarcodePage(payload) {
   }
 }
 
+const WIP_STATUS = { WIP: 'IN_PROGRESS', COMPLETED: 'DONE', PENDING: 'PENDING' }
+
 export function toWipRow(raw = {}) {
-  const inputQty = num(pick(raw, ['inputQty', 'planQty', 'quantity'], 0))
-  const goodQty = num(pick(raw, ['goodQty', 'completedQty'], 0))
+  const inputQty = num(pick(raw, ['inputQty', 'planQty'], 0))
+  const goodQty = num(pick(raw, ['goodQty'], 0))
   const defectQty = num(pick(raw, ['defectQty'], 0))
+  const operationSeq = text(pick(raw, ['operationSeq', 'seqNo'], ''))
   return {
     id: text(pick(raw, ['id', 'wipId'], '')),
     orderNo: text(pick(raw, ['orderNo', 'workOrderNo'])),
@@ -923,14 +933,16 @@ export function toWipRow(raw = {}) {
     materialName: text(pick(raw, ['materialName', 'productName'])),
     workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    operationName: text(pick(raw, ['operationName', 'processName'], '')),
+    // 契约 WIP 按「工单 + 工序」汇总，无工序名称字段，按工序号展示
+    operationName: text(pick(raw, ['operationName', 'operationCode'], operationSeq ? `工序 ${operationSeq}` : '')),
     inputQty,
     goodQty,
     defectQty,
-    progress: ratio(pick(raw, ['progress', 'completionRate'], inputQty ? (goodQty + defectQty) / inputQty : 0)),
-    status: mapEnum(DISPATCH_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
-    wipAgeHours: num(pick(raw, ['wipAgeHours', 'ageHours', 'stayHours'], 0)),
-    planEnd: text(pick(raw, ['planEnd', 'plannedEnd'], '')).slice(0, 10)
+    wipQty: num(pick(raw, ['wipQty'], goodQty)),
+    progress: ratio(pick(raw, ['progress'], inputQty ? (goodQty + defectQty) / inputQty : 0)),
+    status: mapEnum(WIP_STATUS, pick(raw, ['status'], 'PENDING'), 'PENDING'),
+    wipAgeHours: num(pick(raw, ['wipAgeHours', 'ageHours'], 0)),
+    planEnd: text(pick(raw, ['planEnd', 'plannedEnd', 'updatedAt'], '')).slice(0, 10)
   }
 }
 
@@ -946,50 +958,42 @@ export function toWipView(payload) {
       inputQty: num(pick(summary, ['inputQty'], items.reduce((total, item) => total + item.inputQty, 0))),
       goodQty: num(pick(summary, ['goodQty'], items.reduce((total, item) => total + item.goodQty, 0))),
       defectQty: num(pick(summary, ['defectQty'], items.reduce((total, item) => total + item.defectQty, 0))),
-      avgProgress: ratio(pick(summary, ['avgProgress'], 0)),
+      avgProgress: ratio(pick(summary, ['avgProgress'], items.length
+        ? items.reduce((total, item) => total + item.progress, 0) / items.length
+        : 0)),
       delayed: num(pick(summary, ['delayed'], 0))
     }
   }
 }
 
-const ANDON_STATUS = {
-  OPEN: 'OPEN',
-  CREATED: 'OPEN',
-  NEW: 'OPEN',
-  ACK: 'ACK',
-  ACKNOWLEDGED: 'ACK',
-  PROCESSING: 'ACK',
-  CLOSED: 'CLOSED',
-  RESOLVED: 'CLOSED',
-  DONE: 'CLOSED'
-}
+const ANDON_STATUS = { OPEN: 'OPEN', RESPONDED: 'ACK', RESOLVED: 'CLOSED', CLOSED: 'CLOSED' }
+const ANDON_LEVEL = { L1: 'HIGH', L2: 'MEDIUM', L3: 'LOW' }
 
 export function toAndon(raw = {}) {
-  const raisedAt = text(pick(raw, ['raisedAt', 'createdAt', 'reportTime'], '')).slice(0, 19)
-  const ackAt = text(pick(raw, ['ackAt', 'acknowledgedAt'], '')).slice(0, 19)
+  const raisedAt = localMoment(pick(raw, ['raisedAt', 'createdAt'], ''))
+  const ackAt = localMoment(pick(raw, ['respondedAt', 'ackAt'], ''))
   return {
     id: text(pick(raw, ['id', 'andonId'], '')),
-    andonNo: text(pick(raw, ['andonNo', 'no', 'code'])),
+    andonNo: text(pick(raw, ['callNo', 'andonNo', 'no'])),
     type: mapEnum({
       EQUIPMENT: 'EQUIPMENT', MATERIAL: 'MATERIAL', QUALITY: 'QUALITY',
       PROCESS: 'PROCESS', SAFETY: 'SAFETY'
-    }, pick(raw, ['type', 'andonType'], 'EQUIPMENT'), 'EQUIPMENT'),
-    level: mapEnum({ HIGH: 'HIGH', MEDIUM: 'MEDIUM', LOW: 'LOW', 1: 'HIGH', 2: 'MEDIUM', 3: 'LOW' },
-      pick(raw, ['level', 'severity'], 'MEDIUM'), 'MEDIUM'),
+    }, pick(raw, ['callType', 'type', 'andonType'], 'EQUIPMENT'), 'EQUIPMENT'),
+    level: mapEnum(ANDON_LEVEL, pick(raw, ['callLevel', 'level'], 'L2'), 'MEDIUM'),
     workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
     equipmentCode: text(pick(raw, ['equipmentCode'], '')),
     equipmentName: text(pick(raw, ['equipmentName'], '')),
     orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
-    description: text(pick(raw, ['description', 'content', 'remark'], '')),
-    status: mapEnum(ANDON_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
-    raisedBy: text(pick(raw, ['raisedBy', 'reportedBy', 'createdBy'], '')),
+    description: text(pick(raw, ['description', 'content'], '')),
+    status: mapEnum(ANDON_STATUS, pick(raw, ['status'], 'OPEN'), 'OPEN'),
+    raisedBy: text(pick(raw, ['raisedBy', 'reportedBy'], '')),
     raisedAt,
-    ackBy: text(pick(raw, ['ackBy', 'acknowledgedBy'], '')),
+    ackBy: text(pick(raw, ['respondedBy', 'ackBy'], '')),
     ackAt,
-    resolvedBy: text(pick(raw, ['resolvedBy', 'closedBy'], '')),
-    resolvedAt: text(pick(raw, ['resolvedAt', 'closedAt'], '')).slice(0, 19),
-    resolution: text(pick(raw, ['resolution', 'solution', 'closeRemark'], '')),
+    resolvedBy: text(pick(raw, ['resolvedBy'], '')),
+    resolvedAt: localMoment(pick(raw, ['resolvedAt'], '')),
+    resolution: text(pick(raw, ['resolution', 'solution'], '')),
     responseMinutes: num(pick(raw, ['responseMinutes'], ackAt && raisedAt ? minutesBetween(raisedAt, ackAt) : 0))
   }
 }
@@ -1012,97 +1016,100 @@ export function toAndonPage(payload) {
 }
 
 export function toExecutionDashboard(payload = {}) {
-  const summary = payload.summary || {}
+  const items = listOf(payload)
+  const rowOf = item => ({
+    workCenterCode: text(pick(item, ['orderNo'], '')),
+    workCenterName: text(pick(item, ['materialCode', 'materialName'], '')),
+    planQty: num(pick(item, ['plannedQty'], 0)),
+    goodQty: num(pick(item, ['goodQty'], 0)),
+    defectQty: num(pick(item, ['defectQty'], 0)),
+    orders: 1,
+    progress: ratio(pick(item, ['achievementRate', 'progress'], 0))
+  })
   return {
     summary: {
-      planQty: num(pick(summary, ['planQty'], 0)),
-      goodQty: num(pick(summary, ['goodQty'], 0)),
-      defectQty: num(pick(summary, ['defectQty'], 0)),
-      yieldRate: ratio(pick(summary, ['yieldRate'], 0)),
-      completionRate: ratio(pick(summary, ['completionRate'], 0)),
-      activeOrders: num(pick(summary, ['activeOrders'], 0)),
-      openAndons: num(pick(summary, ['openAndons'], 0)),
-      highAndons: num(pick(summary, ['highAndons'], 0)),
-      operators: num(pick(summary, ['operators'], 0))
+      planQty: num(pick(payload, ['plannedQty', 'planQty'], 0)),
+      goodQty: num(pick(payload, ['goodQty'], 0)),
+      defectQty: num(pick(payload, ['defectQty'], 0)),
+      yieldRate: ratio(pick(payload, ['yieldRate'], num(payload?.goodQty) + num(payload?.defectQty)
+        ? num(payload.goodQty) / (num(payload.goodQty) + num(payload.defectQty))
+        : 0)),
+      completionRate: ratio(pick(payload, ['achievementRate', 'completionRate'], 0)),
+      activeOrders: num(pick(payload, ['inProgressCount', 'activeOrders'], 0)),
+      openAndons: num(pick(payload, ['openAndonCount', 'openAndons'], 0)),
+      highAndons: num(pick(payload, ['highAndonCount'], 0)),
+      operators: num(pick(payload, ['operatorCount'], 0))
     },
-    hourly: listOf(payload.hourly).map(item => ({
-      hour: text(pick(item, ['hour', 'time', 'label'], '')),
-      goodQty: num(pick(item, ['goodQty', 'output'], 0)),
-      defectQty: num(pick(item, ['defectQty', 'defect'], 0))
-    })),
-    workCenters: listOf(payload.workCenters).map(item => ({
-      workCenterCode: text(pick(item, ['workCenterCode', 'workCenter'], '')),
-      workCenterName: text(pick(item, ['workCenterName', 'centerName'], '')),
-      planQty: num(pick(item, ['planQty'], 0)),
-      goodQty: num(pick(item, ['goodQty'], 0)),
-      defectQty: num(pick(item, ['defectQty'], 0)),
-      orders: num(pick(item, ['orders', 'orderCount'], 0)),
-      progress: ratio(pick(item, ['progress'], 0))
-    })),
-    defects: listOf(payload.defects).map(item => ({
-      reason: text(pick(item, ['reason', 'defectReason', 'code'], '')),
-      qty: num(pick(item, ['qty', 'count'], 0))
-    })),
-    andons: listOf(payload.andons).map(toAndon)
+    hourly: [],
+    // 契约看板按工单给出计划/良品/不良与达成率，视图表格按行展示
+    workCenters: items.map(rowOf),
+    defects: [],
+    andons: []
   }
 }
 
 // ---------------------------------------------------------------- 质量管理
 const INSPECTION_STATUS = {
   PENDING: 'PENDING',
-  WAITING: 'PENDING',
-  CREATED: 'PENDING',
   PASS: 'PASS',
-  PASSED: 'PASS',
-  ACCEPTED: 'PASS',
-  QUALIFIED: 'PASS',
   FAIL: 'FAIL',
-  FAILED: 'FAIL',
-  REJECTED: 'FAIL',
-  UNQUALIFIED: 'FAIL',
-  CONCESSION: 'CONCESSION',
-  CONCESSIONAL: 'CONCESSION',
-  DEVIATION: 'CONCESSION'
+  CONDITIONAL: 'CONCESSION',
+  CONCESSION: 'CONCESSION'
+}
+
+// 契约 inspectionType 为中文标签，视图为 IQC/IPQC/OQC
+const INSPECTION_TYPE = {
+  来料检验: 'IQC',
+  过程检验: 'IPQC',
+  出货检验: 'OQC',
+  IQC: 'IQC',
+  IPQC: 'IPQC',
+  OQC: 'OQC'
+}
+
+function inspectionTypeOf(value) {
+  return INSPECTION_TYPE[text(value)] || 'IPQC'
 }
 
 export function toInspectionItem(raw = {}) {
   return {
     id: text(pick(raw, ['id', 'itemId'], '')),
-    name: text(pick(raw, ['name', 'itemName', 'inspectionItem'])),
-    standard: text(pick(raw, ['standard', 'spec', 'requirement'], '')),
-    method: text(pick(raw, ['method', 'inspectionMethod'], '')),
+    name: text(pick(raw, ['itemName', 'name'], '')),
+    standard: text(pick(raw, ['standardValue', 'standard'], '')),
+    method: text(pick(raw, ['itemType', 'method'], '')),
     unit: text(pick(raw, ['unit', 'uom'], '')),
-    measured: text(pick(raw, ['measured', 'measuredValue', 'actualValue'], '')),
+    measured: text(pick(raw, ['measuredValue', 'measured'], '')),
     result: mapEnum({ PASS: 'PASS', OK: 'PASS', FAIL: 'FAIL', NG: 'FAIL', NA: 'NA' },
       pick(raw, ['result', 'judge'], 'PASS'), 'PASS')
   }
 }
 
 export function toInspection(raw = {}) {
-  const sampleSize = num(pick(raw, ['sampleSize', 'sampleQty'], 0))
-  const rejectQty = num(pick(raw, ['rejectQty', 'defectQty', 'unqualifiedQty'], 0))
+  const sampleSize = num(pick(raw, ['sampleQty', 'sampleSize'], 0))
+  const rejectQty = num(pick(raw, ['defectQty', 'rejectQty'], 0))
   return {
     id: text(pick(raw, ['id', 'inspectionId'], '')),
-    inspectionNo: text(pick(raw, ['inspectionNo', 'no', 'code'])),
-    type: mapEnum({ IQC: 'IQC', IPQC: 'IPQC', OQC: 'OQC' }, pick(raw, ['type', 'inspectionType'], 'IPQC'), 'IPQC'),
+    inspectionNo: text(pick(raw, ['inspectionNo', 'no'])),
+    type: inspectionTypeOf(pick(raw, ['inspectionType', 'type'])),
     materialCode: text(pick(raw, ['materialCode', 'productCode'])),
     materialName: text(pick(raw, ['materialName', 'productName'])),
-    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
-    supplier: text(pick(raw, ['supplier', 'supplierName', 'vendor'], '')),
+    batchNo: text(pick(raw, ['batchNo', 'lotNo'])),
+    supplier: text(pick(raw, ['supplier', 'supplierName'], '')),
     orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
-    workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
-    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    lotSize: num(pick(raw, ['lotSize', 'lotQty'], 0)),
+    workCenterCode: text(pick(raw, ['workCenterCode'], '')),
+    workCenterName: text(pick(raw, ['workCenterName'], '')),
+    lotSize: num(pick(raw, ['lotQty', 'lotSize'], 0)),
     sampleSize,
     aql: num(pick(raw, ['aql'], 1.0)),
-    acceptQty: num(pick(raw, ['acceptQty', 'acceptedQty'], sampleSize - rejectQty)),
+    acceptQty: num(pick(raw, ['acceptQty'], Math.max(0, sampleSize - rejectQty))),
     rejectQty,
-    status: mapEnum(INSPECTION_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
-    inspector: text(pick(raw, ['inspector', 'inspectorName', 'createdBy'], '')),
-    createdAt: text(pick(raw, ['createdAt', 'inspectionTime'], '')).slice(0, 19),
-    decidedAt: text(pick(raw, ['decidedAt', 'judgedAt', 'closedAt'], '')).slice(0, 19),
-    comment: text(pick(raw, ['comment', 'judgeRemark', 'remark'], '')),
-    items: listOf(pick(raw, ['items', 'inspectionItems', 'details'], [])).map(toInspectionItem)
+    // 契约用 result 表达判定结论，status 仅 DRAFT/COMPLETED
+    status: mapEnum(INSPECTION_STATUS, pick(raw, ['result', 'status'], 'PENDING'), 'PENDING'),
+    inspector: text(pick(raw, ['inspector'], '')),
+    createdAt: localMoment(pick(raw, ['createdAt'], '')),
+    decidedAt: localMoment(pick(raw, ['inspectedAt', 'decidedAt'], '')),
+    comment: text(pick(raw, ['remark', 'comment'], '')),
+    items: listOf(pick(raw, ['items'], [])).map(toInspectionItem)
   }
 }
 
@@ -1127,17 +1134,23 @@ export function toInspectionPage(payload) {
 }
 
 export function toSamplingPlan(raw = {}) {
+  const lotFrom = num(pick(raw, ['lotSizeMin', 'lotFrom'], 0))
+  const lotTo = num(pick(raw, ['lotSizeMax', 'lotTo'], 0))
   return {
     id: text(pick(raw, ['id', 'planId'], '')),
-    level: text(pick(raw, ['level', 'inspectionLevel'], 'II')),
-    lotRange: text(pick(raw, ['lotRange'], '')),
-    lotFrom: num(pick(raw, ['lotFrom', 'lotSizeFrom'], 0)),
-    lotTo: num(pick(raw, ['lotTo', 'lotSizeTo'], 0)),
+    planNo: text(pick(raw, ['planNo'], '')),
+    name: text(pick(raw, ['name'], '')),
+    inspectionType: inspectionTypeOf(pick(raw, ['inspectionType'], '')),
+    level: text(pick(raw, ['level'], 'II')),
+    lotRange: lotFrom && lotTo ? `${lotFrom} ~ ${lotTo}` : (lotFrom ? `≥ ${lotFrom}` : ''),
+    lotFrom,
+    lotTo: lotTo || Number.MAX_SAFE_INTEGER,
     sampleSize: num(pick(raw, ['sampleSize', 'sampleQty'], 0)),
     aql: num(pick(raw, ['aql'], 1.0)),
-    accept: num(pick(raw, ['accept', 'ac', 'acceptQty'], 0)),
-    reject: num(pick(raw, ['reject', 're', 'rejectQty'], 0)),
-    appliesTo: text(pick(raw, ['appliesTo', 'scope', 'remark'], ''))
+    accept: num(pick(raw, ['acceptQty', 'accept'], 0)),
+    reject: num(pick(raw, ['rejectQty', 'reject'], 1)),
+    appliesTo: text(pick(raw, ['remark', 'appliesTo'], '')),
+    status: text(pick(raw, ['status'], 'ACTIVE'))
   }
 }
 
@@ -1148,49 +1161,45 @@ export function toSamplingPage(payload) {
 
 const NCR_STATUS = {
   OPEN: 'OPEN',
-  CREATED: 'OPEN',
-  NEW: 'OPEN',
-  ANALYSIS: 'ANALYSIS',
-  ANALYZING: 'ANALYSIS',
-  ROOT_CAUSE: 'ANALYSIS',
+  DISPOSED: 'ACTION',
   ACTION: 'ACTION',
-  CORRECTIVE: 'ACTION',
-  IMPLEMENTING: 'ACTION',
-  CLOSED: 'CLOSED',
-  DONE: 'CLOSED'
+  CLOSED: 'CLOSED'
 }
 
 export function toNcr(raw = {}) {
-  const eightD = listOf(pick(raw, ['eightD', 'steps', 'd8'], [])).map((item, index) => ({
+  const eightD = listOf(pick(raw, ['eightD', 'steps'], [])).map((item, index) => ({
     stage: text(pick(item, ['stage', 'code'], `D${index + 1}`)),
     title: text(pick(item, ['title', 'name'], '')),
-    content: text(pick(item, ['content', 'description', 'detail'], '')),
+    content: text(pick(item, ['content', 'description'], '')),
     owner: text(pick(item, ['owner', 'assignee'], '')),
     date: text(pick(item, ['date', 'completedAt'], '')).slice(0, 10),
-    done: item?.done === true || item?.completed === true || text(pick(item, ['status'], '')) === 'DONE'
+    done: item?.done === true || Boolean(text(pick(item, ['content'], '')))
   }))
+  const disposition = text(pick(raw, ['disposition'], ''))
   return {
     id: text(pick(raw, ['id', 'ncrId'], '')),
-    ncrNo: text(pick(raw, ['ncrNo', 'no', 'code'])),
+    ncrNo: text(pick(raw, ['ncrNo', 'no'])),
     source: text(pick(raw, ['source', 'sourceType'], 'IPQC')),
-    inspectionNo: text(pick(raw, ['inspectionNo', 'inspectionCode'], '')),
+    inspectionNo: text(pick(raw, ['inspectionNo'], '')),
     materialCode: text(pick(raw, ['materialCode', 'productCode'])),
     materialName: text(pick(raw, ['materialName', 'productName'])),
     batchNo: text(pick(raw, ['batchNo', 'lotNo'], '')),
     defectQty: num(pick(raw, ['defectQty', 'qty'], 0)),
-    lotQty: num(pick(raw, ['lotQty', 'lotSize'], 0)),
+    lotQty: num(pick(raw, ['lotQty'], 0)),
+    defectType: text(pick(raw, ['defectType'], '')),
     severity: mapEnum({ CRITICAL: 'CRITICAL', MAJOR: 'MAJOR', MINOR: 'MINOR' },
-      pick(raw, ['severity', 'level'], 'MAJOR'), 'MAJOR'),
-    status: mapEnum(NCR_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
-    title: text(pick(raw, ['title', 'subject', 'description'], '')),
-    owner: text(pick(raw, ['owner', 'assignee', 'createdBy'], '')),
-    createdAt: text(pick(raw, ['createdAt', 'openAt'], '')).slice(0, 19),
-    dueDate: text(pick(raw, ['dueDate', 'targetDate'], '')).slice(0, 10),
-    closedAt: text(pick(raw, ['closedAt'], '')).slice(0, 19),
-    containment: text(pick(raw, ['containment', 'interimAction'], '')),
+      pick(raw, ['severity'], 'MAJOR'), 'MAJOR'),
+    status: mapEnum(NCR_STATUS, pick(raw, ['status'], 'OPEN'), 'OPEN'),
+    title: text(pick(raw, ['title', 'defectDesc'], '')),
+    owner: text(pick(raw, ['owner', 'assignedTo'], '')),
+    createdAt: localMoment(pick(raw, ['createdAt', 'raisedAt'], '')),
+    dueDate: text(pick(raw, ['dueDate'], '')).slice(0, 10),
+    closedAt: localMoment(pick(raw, ['closedAt'], '')),
+    containment: text(pick(raw, ['containment', 'remark'], '')),
+    disposition,
     rootCause: text(pick(raw, ['rootCause'], '')),
     corrective: text(pick(raw, ['corrective', 'correctiveAction'], '')),
-    preventive: text(pick(raw, ['preventive', 'preventiveAction'], '')),
+    preventive: text(pick(raw, ['preventive'], '')),
     eightD
   }
 }
@@ -1212,134 +1221,174 @@ export function toNcrPage(payload) {
   }
 }
 
-export function toTrace(raw = {}) {
+/** 契约追溯为「事件流」扁平行（生产/检验/派工/消耗），视图为「批次 + 工序 + 检验」聚合 */
+export function toTrace(payload = []) {
+  const rows = Array.isArray(payload) ? payload : listOf(payload)
+  const label = item => text(pick(item, ['eventType'], ''))
+  const isProduce = item => ['生产', 'PRODUCE'].includes(label(item))
+  const isInspect = item => ['检验', 'INSPECT'].includes(label(item))
+  const isConsume = item => ['消耗', 'CONSUME'].includes(label(item))
+  if (!rows.length) {
+    return {
+      batchNo: '', materialCode: '', materialName: '', qty: 0, unit: '', orderNo: '',
+      workCenter: '', status: '', supplier: '', receivedAt: '',
+      operations: [], materials: [], inspections: [], shipments: []
+    }
+  }
+  const first = rows[0]
+  const produce = rows.filter(isProduce)
   return {
-    batchNo: text(pick(raw, ['batchNo', 'lotNo', 'batch'])),
-    materialCode: text(pick(raw, ['materialCode', 'productCode'])),
-    materialName: text(pick(raw, ['materialName', 'productName'])),
-    qty: num(pick(raw, ['qty', 'quantity'], 0)),
-    unit: text(pick(raw, ['unit', 'uom'], '')),
-    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
-    workCenter: text(pick(raw, ['workCenter', 'workCenterName'], '')),
-    status: text(pick(raw, ['status', 'state'], '')),
-    supplier: text(pick(raw, ['supplier', 'supplierName'], '')),
-    receivedAt: text(pick(raw, ['receivedAt', 'createdAt'], '')).slice(0, 19),
-    operations: listOf(pick(raw, ['operations', 'processes', 'routes'], [])).map(item => ({
-      seq: text(pick(item, ['seq', 'seqNo', 'sequence'], '')),
-      name: text(pick(item, ['name', 'operationName', 'processName'], '')),
-      workCenter: text(pick(item, ['workCenter', 'workCenterName', 'centerName'], '')),
-      operator: text(pick(item, ['operator', 'operatorName'], '')),
-      start: text(pick(item, ['start', 'startTime'], '')).slice(0, 19),
-      end: text(pick(item, ['end', 'endTime'], '')).slice(0, 19),
-      goodQty: num(pick(item, ['goodQty', 'qualifiedQty'], 0)),
-      defectQty: num(pick(item, ['defectQty', 'unqualifiedQty'], 0)),
-      equipment: text(pick(item, ['equipment', 'equipmentCode'], ''))
+    batchNo: text(pick(first, ['batchNo', 'serialNo'])),
+    materialCode: text(pick(first, ['materialCode'])),
+    materialName: text(pick(first, ['materialName'], '')),
+    qty: produce.reduce((total, item) => total + num(item.quantity), 0) || num(first.quantity),
+    unit: text(pick(first, ['unit'], '')),
+    orderNo: text(pick(first, ['orderNo'], '')),
+    workCenter: text(pick(first, ['remark'], '')),
+    status: text(pick(first, ['status'], '')),
+    supplier: '',
+    receivedAt: localMoment(pick(first, ['occurredAt', 'createdAt'], '')),
+    operations: rows.filter(item => isProduce(item) || ['派工', 'DISPATCH'].includes(label(item)))
+      .map(item => ({
+        seq: text(pick(item, ['operationSeq'], '')),
+        name: label(item) === '派工' || label(item) === 'DISPATCH'
+          ? '工序派工'
+          : `工序 ${text(pick(item, ['operationSeq'], ''))}`,
+        workCenter: '',
+        operator: '',
+        start: localMoment(pick(item, ['occurredAt'], '')),
+        end: localMoment(pick(item, ['occurredAt'], '')),
+        goodQty: isProduce(item) ? num(item.quantity) : 0,
+        defectQty: 0,
+        equipment: '',
+        refNo: text(pick(item, ['refNo'], '')),
+        remark: text(pick(item, ['remark'], ''))
+      })),
+    materials: rows.filter(isConsume).map(item => ({
+      materialCode: text(pick(item, ['materialCode'], '')),
+      materialName: text(pick(item, ['materialName'], '')),
+      batchNo: text(pick(item, ['batchNo'], '')),
+      supplier: '',
+      qty: num(item.quantity)
     })),
-    materials: listOf(pick(raw, ['materials', 'inputMaterials', 'components'], [])).map(item => ({
-      materialCode: text(pick(item, ['materialCode', 'componentCode'], '')),
-      materialName: text(pick(item, ['materialName', 'componentName'], '')),
-      batchNo: text(pick(item, ['batchNo', 'lotNo'], '')),
-      supplier: text(pick(item, ['supplier', 'supplierName'], '')),
-      qty: num(pick(item, ['qty', 'quantity'], 0))
+    inspections: rows.filter(isInspect).map(item => ({
+      inspectionNo: text(pick(item, ['refNo'], '')),
+      type: '',
+      result: mapEnum(INSPECTION_STATUS, text(pick(item, ['remark'], '')).includes('FAIL') ? 'FAIL' : 'PASS', 'PASS'),
+      at: localMoment(pick(item, ['occurredAt'], '')),
+      inspector: ''
     })),
-    inspections: listOf(pick(raw, ['inspections', 'inspectionRecords'], [])).map(item => ({
-      inspectionNo: text(pick(item, ['inspectionNo', 'no'], '')),
-      type: text(pick(item, ['type', 'inspectionType'], '')),
-      result: mapEnum(INSPECTION_STATUS, pick(item, ['result', 'status'], 'PENDING'), 'PENDING'),
-      at: text(pick(item, ['at', 'time', 'createdAt'], '')).slice(0, 19),
-      inspector: text(pick(item, ['inspector', 'inspectorName'], ''))
-    })),
-    shipments: listOf(pick(raw, ['shipments', 'outbounds'], [])).map(item => ({
-      shipmentNo: text(pick(item, ['shipmentNo', 'no', 'deliveryNo'], '')),
-      customer: text(pick(item, ['customer', 'customerName'], '')),
-      qty: num(pick(item, ['qty', 'quantity'], 0)),
-      date: text(pick(item, ['date', 'shipDate'], '')).slice(0, 10),
-      status: text(pick(item, ['status', 'state'], ''))
-    }))
+    shipments: [],
+    records: rows
   }
 }
 
-export function toSpcChart(raw = {}) {
-  const values = pick(raw, ['points', 'values', 'samples'], [])
-  const points = Array.isArray(values)
-    ? values.map((item, index) => {
-      const value = typeof item === 'number' ? item : num(pick(item, ['value', 'measuredValue'], 0))
-      return {
-        index: index + 1,
-        value,
-        outOfControl: typeof item === 'object' && item !== null
-          ? Boolean(item.outOfControl ?? item.abnormal)
-          : false
-      }
+/** 批次候选：契约无批次清单接口，从追溯事件流去重得到 */
+export function toTraceBatches(payload = []) {
+  const rows = Array.isArray(payload) ? payload : listOf(payload)
+  const seen = new Map()
+  rows.forEach(item => {
+    const batchNo = text(pick(item, ['batchNo'], ''))
+    if (!batchNo || seen.has(batchNo)) {
+      return
+    }
+    seen.set(batchNo, {
+      batchNo,
+      materialName: text(pick(item, ['materialName', 'materialCode'], '')),
+      orderNo: text(pick(item, ['orderNo'], '')),
+      status: text(pick(item, ['status'], ''))
     })
-    : []
-  const ucl = num(pick(raw, ['ucl', 'upperControlLimit'], 0))
-  const lcl = num(pick(raw, ['lcl', 'lowerControlLimit'], 0))
-  const marked = points.map(item => ({
-    ...item,
-    outOfControl: item.outOfControl || item.value > ucl || item.value < lcl
-  }))
+  })
+  return [...seen.values()]
+}
+
+/** SPC：契约按子组返回样本，视图按「检验项」聚合为控制图 */
+export function toSpcChart(payload = []) {
+  const samples = (Array.isArray(payload) ? payload : listOf(payload))
+    .slice()
+    .sort((left, right) => num(left.subgroupNo) - num(right.subgroupNo))
+  if (!samples.length) {
+    return {
+      key: '', name: '', unit: '', chartType: 'X̄-R', workCenter: '', equipment: '',
+      sampleSize: 5, usl: null, lsl: null, cl: 0, ucl: 0, lcl: 0, sigma: 0, cp: 0, cpk: 0,
+      outOfControl: 0, points: []
+    }
+  }
+  const last = samples[samples.length - 1]
+  const ucl = num(pick(last, ['ucl'], 0))
+  const lcl = num(pick(last, ['lcl'], 0))
+  const points = samples.map((item, index) => {
+    const value = num(pick(item, ['meanValue', 'value'], 0))
+    return { index: index + 1, value, outOfControl: value > ucl || value < lcl }
+  })
+  const name = text(pick(last, ['itemName'], ''))
   return {
-    key: text(pick(raw, ['key', 'chartKey', 'code'], '')),
-    name: text(pick(raw, ['name', 'chartName', 'title'], '')),
-    unit: text(pick(raw, ['unit', 'uom'], '')),
-    chartType: text(pick(raw, ['chartType', 'type'], 'X̄-R')),
-    workCenter: text(pick(raw, ['workCenter', 'workCenterName'], '')),
-    equipment: text(pick(raw, ['equipment', 'equipmentCode'], '')),
-    sampleSize: num(pick(raw, ['sampleSize', 'subgroupSize'], 5)),
-    usl: num(pick(raw, ['usl', 'upperSpecLimit'], 0)),
-    lsl: num(pick(raw, ['lsl', 'lowerSpecLimit'], 0)),
-    cl: num(pick(raw, ['cl', 'centerLine'], 0)),
+    key: name,
+    name,
+    unit: text(pick(last, ['unit'], '')),
+    chartType: text(pick(last, ['chartType'], 'XBAR_R')) === 'XBAR_R' ? 'X̄-R' : text(pick(last, ['chartType'], '')),
+    workCenter: '',
+    equipment: '',
+    sampleSize: num(pick(last, ['sampleSize'], 5)),
+    usl: null,
+    lsl: null,
+    cl: num(pick(last, ['cl'], 0)),
     ucl,
     lcl,
-    sigma: num(pick(raw, ['sigma'], 0)),
-    cp: num(pick(raw, ['cp'], 0)),
-    cpk: num(pick(raw, ['cpk'], 0)),
-    outOfControl: marked.filter(item => item.outOfControl).length,
-    points: marked
+    sigma: num(pick(last, ['stdDev'], 0)),
+    cp: 0,
+    cpk: 0,
+    outOfControl: points.filter(item => item.outOfControl).length,
+    points
   }
 }
 
-export function toSpcList(payload) {
-  const items = listOf(payload).map(toSpcChart)
+export function toSpcList(payload = []) {
+  const samples = Array.isArray(payload) ? payload : listOf(payload)
+  const groups = new Map()
+  samples.forEach(item => {
+    const key = text(pick(item, ['itemName'], ''))
+    if (!groups.has(key)) {
+      groups.set(key, [])
+    }
+    groups.get(key).push(item)
+  })
+  const items = [...groups.values()].map(group => toSpcChart(group))
   return { items, total: items.length }
 }
 
 // ---------------------------------------------------------------- 设备与 TPM
 const EQUIPMENT_STATUS = {
   RUNNING: 'RUNNING',
-  ACTIVE: 'RUNNING',
-  NORMAL: 'RUNNING',
   IDLE: 'IDLE',
-  STANDBY: 'IDLE',
   MAINTENANCE: 'MAINTENANCE',
-  MAINTAINING: 'MAINTENANCE',
-  REPAIRING: 'MAINTENANCE',
   FAULT: 'FAULT',
-  BREAKDOWN: 'FAULT',
-  ERROR: 'FAULT',
-  SCRAPPED: 'SCRAPPED',
-  RETIRED: 'SCRAPPED'
+  SCRAPPED: 'SCRAPPED'
 }
 
 export function toEquipmentAsset(raw = {}) {
   return {
-    id: text(pick(raw, ['id', 'equipmentId', 'assetId'], '')),
-    code: text(pick(raw, ['code', 'equipmentCode', 'assetCode'])),
-    name: text(pick(raw, ['name', 'equipmentName', 'assetName'])),
-    model: text(pick(raw, ['model', 'spec', 'specification'], '')),
-    category: text(pick(raw, ['category', 'type', 'categoryName'], '')),
+    id: text(pick(raw, ['id', 'equipmentId'], '')),
+    code: text(pick(raw, ['equipmentNo', 'code'])),
+    name: text(pick(raw, ['name', 'equipmentName'])),
+    model: text(pick(raw, ['model'], '')),
+    spec: text(pick(raw, ['spec'], '')),
+    category: text(pick(raw, ['equipmentType', 'category'], '')),
     workCenterCode: text(pick(raw, ['workCenterCode', 'workCenter'], '')),
     workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    location: text(pick(raw, ['location', 'position'], '')),
-    status: mapEnum(EQUIPMENT_STATUS, pick(raw, ['status', 'state'], 'RUNNING'), 'RUNNING'),
-    vendor: text(pick(raw, ['vendor', 'manufacturer', 'supplier'], '')),
-    commissionedAt: text(pick(raw, ['commissionedAt', 'startDate', 'onlineDate'], '')).slice(0, 10),
-    criticality: text(pick(raw, ['criticality', 'criticalLevel'], 'C')),
-    mtbfHours: num(pick(raw, ['mtbfHours', 'mtbf'], 0)),
-    mttrMinutes: num(pick(raw, ['mttrMinutes', 'mttr'], 0)),
+    workCenterId: text(pick(raw, ['workCenterId'], '')),
+    location: text(pick(raw, ['location'], '')),
+    status: mapEnum(EQUIPMENT_STATUS, pick(raw, ['status'], 'RUNNING'), 'RUNNING'),
+    vendor: text(pick(raw, ['vendor', 'manufacturer'], '')),
+    commissionedAt: text(pick(raw, ['commissionedDate', 'commissionedAt'], '')).slice(0, 10),
+    // 契约设备台账不含关键度/MTBF/MTTR/OEE，视图按默认值展示
+    criticality: text(pick(raw, ['criticality'], 'C')),
+    mtbfHours: num(pick(raw, ['mtbfHours'], 0)),
+    mttrMinutes: num(pick(raw, ['mttrMinutes'], 0)),
     oee: ratio(pick(raw, ['oee'], 0)),
-    owner: text(pick(raw, ['owner', 'ownerName'], ''))
+    owner: text(pick(raw, ['owner'], '')),
+    eamAssetNo: text(pick(raw, ['eamAssetNo'], '')),
+    remark: text(pick(raw, ['remark'], ''))
   }
 }
 
@@ -1363,36 +1412,38 @@ export function toEquipmentPage(payload) {
   }
 }
 
-const MAINTENANCE_STATUS = {
-  PENDING: 'PENDING',
-  PLAN: 'PENDING',
-  SCHEDULED: 'PENDING',
-  OVERDUE: 'OVERDUE',
-  DONE: 'DONE',
-  COMPLETED: 'DONE',
-  FINISHED: 'DONE'
-}
+const MAINTENANCE_STATUS = { ACTIVE: 'PENDING', PAUSED: 'PENDING', PENDING: 'PENDING' }
 
+/** 点检/保养计划：契约 planType 为中文标签（点检/保养），视图按周期展示类型 */
 export function toMaintenancePlan(raw = {}) {
+  const planType = text(pick(raw, ['planType'], ''))
+  const cycleDays = num(pick(raw, ['cycleDays'], 0))
+  const type = planType.includes('保养')
+    ? (cycleDays >= 30 ? 'MONTHLY' : 'WEEKLY')
+    : 'DAILY'
   return {
     id: text(pick(raw, ['id', 'planId'], '')),
-    planNo: text(pick(raw, ['planNo', 'no', 'code'])),
-    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
-    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
-    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    type: mapEnum({ DAILY: 'DAILY', WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' },
-      pick(raw, ['type', 'planType', 'maintenanceType'], 'DAILY'), 'DAILY'),
-    cycleDays: num(pick(raw, ['cycleDays', 'cycle'], 1)),
-    nextDue: text(pick(raw, ['nextDue', 'nextDueDate', 'dueDate'], '')).slice(0, 10),
-    status: mapEnum(MAINTENANCE_STATUS, pick(raw, ['status', 'state'], 'PENDING'), 'PENDING'),
-    owner: text(pick(raw, ['owner', 'ownerName', 'assignee'], '')),
-    lastDoneAt: text(pick(raw, ['lastDoneAt', 'lastExecuteAt'], '')).slice(0, 19),
-    lastResult: text(pick(raw, ['lastResult', 'result'], '')),
-    lastRemark: text(pick(raw, ['lastRemark', 'remark'], '')),
-    items: listOf(pick(raw, ['items', 'checkItems', 'tasks'], [])).map(item => ({
-      name: text(pick(item, ['name', 'itemName'], '')),
-      standard: text(pick(item, ['standard', 'requirement', 'spec'], ''))
-    }))
+    planNo: text(pick(raw, ['planNo', 'no'])),
+    equipmentCode: text(pick(raw, ['equipmentNo', 'equipmentCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName'], '')),
+    type,
+    planType,
+    cycleDays: cycleDays || 1,
+    standardMinutes: num(pick(raw, ['standardMinutes'], 0)),
+    nextDue: text(pick(raw, ['nextDueDate', 'nextDue'], '')).slice(0, 10),
+    status: mapEnum(MAINTENANCE_STATUS, pick(raw, ['status'], 'PENDING'), 'PENDING'),
+    owner: text(pick(raw, ['assignee', 'owner'], '')),
+    lastDoneAt: localMoment(pick(raw, ['lastExecuteAt'], '')),
+    lastResult: text(pick(raw, ['result'], '')),
+    lastRemark: text(pick(raw, ['remark'], '')),
+    items: Array.isArray(raw.items)
+      ? raw.items.map(item => ({ name: text(pick(item, ['name', 'itemName'], '')), standard: text(pick(item, ['standard'], '')) }))
+      : text(pick(raw, ['items'], ''))
+        .split(/[;；,]/)
+        .map(name => name.trim())
+        .filter(Boolean)
+        .map(name => ({ name, standard: '' }))
   }
 }
 
@@ -1416,41 +1467,40 @@ export function toMaintenancePage(payload) {
 
 const REPAIR_STATUS = {
   OPEN: 'OPEN',
-  CREATED: 'OPEN',
-  NEW: 'OPEN',
-  PROCESSING: 'PROCESSING',
-  REPAIRING: 'PROCESSING',
   IN_PROGRESS: 'PROCESSING',
-  WAITING_PARTS: 'WAITING_PARTS',
-  WAITING: 'WAITING_PARTS',
-  DONE: 'DONE',
+  COMPLETED: 'DONE',
   CLOSED: 'DONE',
-  FINISHED: 'DONE'
+  CANCELLED: 'DONE'
+}
+
+const REPAIR_LEVEL = {
+  HIGH: 'URGENT',
+  URGENT: 'URGENT',
+  MEDIUM: 'NORMAL',
+  NORMAL: 'NORMAL',
+  LOW: 'PLAN',
+  PLAN: 'PLAN'
 }
 
 export function toRepairOrder(raw = {}) {
   return {
-    id: text(pick(raw, ['id', 'repairId', 'orderId'], '')),
-    repairNo: text(pick(raw, ['repairNo', 'no', 'code'])),
-    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
-    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
-    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    faultType: text(pick(raw, ['faultType', 'category'], '')),
-    level: mapEnum({ URGENT: 'URGENT', HIGH: 'URGENT', NORMAL: 'NORMAL', MEDIUM: 'NORMAL', PLAN: 'PLAN', LOW: 'PLAN' },
-      pick(raw, ['level', 'priority'], 'NORMAL'), 'NORMAL'),
-    description: text(pick(raw, ['description', 'faultDescription', 'content'], '')),
-    reportedBy: text(pick(raw, ['reportedBy', 'createdBy', 'applicant'], '')),
-    reportedAt: text(pick(raw, ['reportedAt', 'createdAt'], '')).slice(0, 19),
-    status: mapEnum(REPAIR_STATUS, pick(raw, ['status', 'state'], 'OPEN'), 'OPEN'),
-    assignee: text(pick(raw, ['assignee', 'owner', 'technician'], '')),
-    downMinutes: num(pick(raw, ['downMinutes', 'downtimeMinutes'], 0)),
-    solution: text(pick(raw, ['solution', 'closeRemark', 'resolution'], '')),
-    closedAt: text(pick(raw, ['closedAt', 'finishedAt'], '')).slice(0, 19),
-    partsUsed: listOf(pick(raw, ['partsUsed', 'parts'], [])).map(item => ({
-      partNo: text(pick(item, ['partNo', 'code'], '')),
-      name: text(pick(item, ['name', 'partName'], '')),
-      qty: num(pick(item, ['qty', 'quantity'], 0))
-    }))
+    id: text(pick(raw, ['id', 'orderId'], '')),
+    repairNo: text(pick(raw, ['orderNo', 'repairNo'])),
+    equipmentCode: text(pick(raw, ['equipmentNo', 'equipmentCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName'], '')),
+    faultType: text(pick(raw, ['maintenanceType', 'faultType'], '')),
+    maintenanceType: text(pick(raw, ['maintenanceType'], '')),
+    level: mapEnum(REPAIR_LEVEL, pick(raw, ['priority', 'level'], 'MEDIUM'), 'NORMAL'),
+    description: text(pick(raw, ['faultDesc', 'description'], '')),
+    reportedBy: text(pick(raw, ['reportedBy'], '')),
+    reportedAt: localMoment(pick(raw, ['reportedAt', 'createdAt'], '')),
+    status: mapEnum(REPAIR_STATUS, pick(raw, ['status'], 'OPEN'), 'OPEN'),
+    assignee: text(pick(raw, ['assignedTo', 'assignee'], '')),
+    downMinutes: num(pick(raw, ['downtimeMinutes', 'downMinutes'], 0)),
+    solution: text(pick(raw, ['remark', 'solution'], '')),
+    closedAt: localMoment(pick(raw, ['completedAt', 'closedAt'], '')),
+    partsUsed: []
   }
 }
 
@@ -1474,16 +1524,16 @@ export function toRepairPage(payload) {
 export function toSparePart(raw = {}) {
   return {
     id: text(pick(raw, ['id', 'partId'], '')),
-    partNo: text(pick(raw, ['partNo', 'no', 'code'])),
-    name: text(pick(raw, ['name', 'partName'], '')),
-    spec: text(pick(raw, ['spec', 'specification', 'model'], '')),
+    partNo: text(pick(raw, ['partNo', 'materialCode', 'code'])),
+    name: text(pick(raw, ['name', 'materialName'], '')),
+    spec: text(pick(raw, ['spec'], '')),
     unit: text(pick(raw, ['unit', 'uom'], 'PCS')),
-    stock: num(pick(raw, ['stock', 'stockQty', 'onHand'], 0)),
-    safetyStock: num(pick(raw, ['safetyStock', 'minStock'], 0)),
-    location: text(pick(raw, ['location', 'bin'], '')),
-    unitPrice: num(pick(raw, ['unitPrice', 'price'], 0)),
-    lastIssuedAt: text(pick(raw, ['lastIssuedAt', 'lastIssueAt'], '')).slice(0, 19),
-    leadTimeDays: num(pick(raw, ['leadTimeDays', 'leadTime'], 0))
+    stock: num(pick(raw, ['stock', 'stockQty'], 0)),
+    safetyStock: num(pick(raw, ['safetyStock'], 0)),
+    location: text(pick(raw, ['location', 'warehouseId'], '')),
+    unitPrice: num(pick(raw, ['unitPrice'], 0)),
+    lastIssuedAt: localMoment(pick(raw, ['lastIssuedAt'], '')),
+    leadTimeDays: num(pick(raw, ['leadTimeDays'], 0))
   }
 }
 
@@ -1496,7 +1546,7 @@ export function toSparePage(payload) {
     summary: {
       total: num(pick(summary, ['total'], items.length)),
       lowStock: num(pick(summary, ['lowStock'], items.filter(item => item.stock < item.safetyStock).length)),
-      stockValue: num(pick(summary, ['stockValue'], items.reduce((total, item) => total + item.stock * item.unitPrice, 0))),
+      stockValue: num(pick(summary, ['stockValue'], 0)),
       issuedQty: num(pick(summary, ['issuedQty'], 0))
     }
   }
@@ -1505,15 +1555,15 @@ export function toSparePage(payload) {
 export function toSpareIssue(raw = {}) {
   return {
     id: text(pick(raw, ['id', 'issueId'], '')),
-    issueNo: text(pick(raw, ['issueNo', 'no', 'code'])),
-    partNo: text(pick(raw, ['partNo', 'partCode'], '')),
-    partName: text(pick(raw, ['partName', 'name'], '')),
-    qty: num(pick(raw, ['qty', 'quantity'], 0)),
-    equipmentCode: text(pick(raw, ['equipmentCode'], '')),
-    repairNo: text(pick(raw, ['repairNo'], '')),
-    applicant: text(pick(raw, ['applicant', 'operator', 'createdBy'], '')),
-    issuedAt: text(pick(raw, ['issuedAt', 'createdAt'], '')).slice(0, 19),
-    status: text(pick(raw, ['status', 'state'], 'ISSUED'))
+    issueNo: text(pick(raw, ['issueNo', 'no'])),
+    partNo: text(pick(raw, ['materialCode', 'partNo'], '')),
+    partName: text(pick(raw, ['materialName', 'partName'], '')),
+    qty: num(pick(raw, ['quantity', 'qty'], 0)),
+    equipmentCode: text(pick(raw, ['equipmentNo', 'equipmentCode'], '')),
+    repairNo: text(pick(raw, ['maintenanceOrderNo', 'repairNo'], '')),
+    applicant: text(pick(raw, ['issuedBy', 'applicant'], '')),
+    issuedAt: localMoment(pick(raw, ['issuedAt', 'createdAt'], '')),
+    status: text(pick(raw, ['status'], 'ISSUED'))
   }
 }
 
@@ -1522,25 +1572,35 @@ export function toSpareIssuePage(payload) {
   return { items, total: items.length }
 }
 
+const DOWNTIME_REASON = {
+  UNPLANNED: 'FAULT',
+  PLANNED: 'MAINTENANCE',
+  SETUP: 'SETUP',
+  IDLE: 'NO_ORDER'
+}
+
 export function toDowntimeRecord(raw = {}) {
-  const start = text(pick(raw, ['start', 'startTime', 'beginTime'], '')).slice(0, 19)
-  const end = text(pick(raw, ['end', 'endTime'], '')).slice(0, 19)
+  const start = localMoment(pick(raw, ['startAt', 'start'], ''))
+  const end = localMoment(pick(raw, ['endAt', 'end'], ''))
   return {
     id: text(pick(raw, ['id', 'recordId'], '')),
-    recordNo: text(pick(raw, ['recordNo', 'no', 'code'])),
-    equipmentCode: text(pick(raw, ['equipmentCode', 'assetCode'], '')),
-    equipmentName: text(pick(raw, ['equipmentName', 'assetName'], '')),
-    workCenterName: text(pick(raw, ['workCenterName', 'centerName'], '')),
-    reasonType: mapEnum({
-      FAULT: 'FAULT', BREAKDOWN: 'FAULT', SETUP: 'SETUP', CHANGEOVER: 'SETUP',
-      MATERIAL: 'MATERIAL', MAINTENANCE: 'MAINTENANCE', NO_ORDER: 'NO_ORDER'
-    }, pick(raw, ['reasonType', 'type', 'category'], 'FAULT'), 'FAULT'),
-    reason: text(pick(raw, ['reason', 'description'], '')),
+    recordNo: text(pick(raw, ['recordNo'], '')),
+    equipmentCode: text(pick(raw, ['equipmentNo', 'equipmentCode'], '')),
+    equipmentName: text(pick(raw, ['equipmentName'], '')),
+    workCenterName: text(pick(raw, ['workCenterName'], '')),
+    // 契约停机类型 UNPLANNED/PLANNED/SETUP/IDLE → 视图原因分类
+    reasonType: ['FAULT', 'SETUP', 'MATERIAL', 'MAINTENANCE', 'NO_ORDER']
+      .includes(text(pick(raw, ['reasonCode'], '')))
+      ? text(pick(raw, ['reasonCode'], ''))
+      : mapEnum(DOWNTIME_REASON, pick(raw, ['downtimeType'], 'UNPLANNED'), 'FAULT'),
+    downtimeType: text(pick(raw, ['downtimeType'], '')),
+    reasonCode: text(pick(raw, ['reasonCode'], '')),
+    reason: text(pick(raw, ['reason'], '')),
     start,
     end,
-    minutes: num(pick(raw, ['minutes', 'durationMinutes'], start && end ? minutesBetween(start, end) : 0)),
-    orderNo: text(pick(raw, ['orderNo', 'workOrderNo'], '')),
-    remark: text(pick(raw, ['remark', 'note'], ''))
+    minutes: num(pick(raw, ['minutes'], start && end ? minutesBetween(start, end) : 0)),
+    orderNo: text(pick(raw, ['orderNo'], '')),
+    remark: text(pick(raw, ['remark'], ''))
   }
 }
 
@@ -1561,23 +1621,28 @@ export function toDowntimeView(payload) {
   }
 }
 
-export function toOeeView(payload = {}) {
-  const rows = listOf(payload, ['items', 'rows', 'records']).map(item => ({
-    equipmentCode: text(pick(item, ['equipmentCode', 'code'], '')),
-    equipmentName: text(pick(item, ['equipmentName', 'name'], '')),
-    workCenterName: text(pick(item, ['workCenterName', 'centerName'], '')),
-    plannedMinutes: num(pick(item, ['plannedMinutes', 'planMinutes'], 0)),
-    runMinutes: num(pick(item, ['runMinutes', 'actualMinutes'], 0)),
-    availability: ratio(pick(item, ['availability', 'availabilityRate'], 0)),
-    performance: ratio(pick(item, ['performance', 'performanceRate'], 0)),
-    quality: ratio(pick(item, ['quality', 'qualityRate'], 0)),
-    oee: ratio(pick(item, ['oee'], 0)),
-    downtimeMinutes: num(pick(item, ['downtimeMinutes', 'downtime'], 0)),
-    setupMinutes: num(pick(item, ['setupMinutes', 'changeoverMinutes'], 0)),
-    speedLossMinutes: num(pick(item, ['speedLossMinutes', 'speedLoss'], 0)),
-    defectQty: num(pick(item, ['defectQty'], 0)),
-    planQty: num(pick(item, ['planQty'], 0))
-  }))
+/** OEE 按设备逐台返回，视图为多设备矩阵 + 汇总 */
+export function toOeeView(payload = []) {
+  const rows = listOf(payload).map(item => {
+    const totalQty = num(pick(item, ['totalQty', 'planQty'], 0))
+    const goodQty = num(pick(item, ['goodQty'], 0))
+    return {
+      equipmentCode: text(pick(item, ['equipmentNo', 'equipmentCode'], '')),
+      equipmentName: text(pick(item, ['equipmentName', 'name'], '')),
+      workCenterName: text(pick(item, ['workCenterName'], '')),
+      plannedMinutes: num(pick(item, ['plannedMinutes'], 0)),
+      runMinutes: num(pick(item, ['runMinutes'], 0)),
+      availability: ratio(pick(item, ['availability'], 0)),
+      performance: ratio(pick(item, ['performance'], 0)),
+      quality: ratio(pick(item, ['quality'], 0)),
+      oee: ratio(pick(item, ['oee'], 0)),
+      downtimeMinutes: num(pick(item, ['downtimeMinutes'], 0)),
+      setupMinutes: num(pick(item, ['setupMinutes'], 0)),
+      speedLossMinutes: num(pick(item, ['speedLossMinutes'], 0)),
+      defectQty: Math.max(0, totalQty - goodQty),
+      planQty: totalQty
+    }
+  })
   const summary = payload?.summary || {}
   const avg = key => (rows.length ? round(rows.reduce((total, item) => total + item[key], 0) / rows.length, 4) : 0)
   const worst = rows.slice().sort((left, right) => left.oee - right.oee)[0]
@@ -1591,8 +1656,8 @@ export function toOeeView(payload = {}) {
       plannedMinutes: num(pick(summary, ['plannedMinutes'], rows.reduce((total, item) => total + item.plannedMinutes, 0))),
       runMinutes: num(pick(summary, ['runMinutes'], rows.reduce((total, item) => total + item.runMinutes, 0))),
       downtimeMinutes: num(pick(summary, ['downtimeMinutes'], rows.reduce((total, item) => total + item.downtimeMinutes, 0))),
-      setupMinutes: num(pick(summary, ['setupMinutes'], rows.reduce((total, item) => total + item.setupMinutes, 0))),
-      speedLossMinutes: num(pick(summary, ['speedLossMinutes'], rows.reduce((total, item) => total + item.speedLossMinutes, 0))),
+      setupMinutes: num(pick(summary, ['setupMinutes'], 0)),
+      speedLossMinutes: num(pick(summary, ['speedLossMinutes'], 0)),
       worstEquipment: text(pick(summary, ['worstEquipment'], worst ? worst.equipmentName : ''))
     }
   }

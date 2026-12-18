@@ -2,14 +2,20 @@
 import { computed, inject, onMounted, reactive, ref } from 'vue'
 import StatusBadge from '../StatusBadge.vue'
 import StatusState from '../StatusState.vue'
+import ModalShell from '../ModalShell.vue'
 import { DOWNTIME_REASONS } from '../../constants'
 import { integer, percent, timeText } from '../../format'
 
-const { client } = inject('mom')
+const { client, showToast } = inject('mom')
 
 const oee = reactive({ loading: true, error: '', rows: [], summary: {} })
 const downtime = reactive({ loading: true, error: '', items: [], total: 0, summary: {} })
 const reasonFilter = ref('')
+const assets = reactive({ items: [] })
+const registering = ref(false)
+const busy = ref(false)
+const formError = ref('')
+const form = reactive({ equipmentCode: '', reasonType: 'FAULT', minutes: 30, reason: '' })
 
 const reasonRows = computed(() => {
   const byReason = downtime.summary?.byReason || {}
@@ -59,9 +65,50 @@ async function loadDowntime() {
   }
 }
 
+async function loadAssets() {
+  try {
+    const data = await client.value.equipmentAssets({})
+    assets.items = data.items || []
+  } catch {
+    assets.items = []
+  }
+}
+
+function openRegister() {
+  form.equipmentCode = assets.items[0]?.code || ''
+  form.reasonType = 'FAULT'
+  form.minutes = 30
+  form.reason = ''
+  formError.value = ''
+  registering.value = true
+}
+
+async function submitRegister() {
+  if (!form.equipmentCode) {
+    formError.value = '请选择停机设备'
+    return
+  }
+  if (!(Number(form.minutes) > 0)) {
+    formError.value = '停机时长必须大于 0 分钟'
+    return
+  }
+  busy.value = true
+  try {
+    await client.value.recordDowntime({ ...form, minutes: Number(form.minutes) })
+    showToast(`${form.equipmentCode} 停机 ${form.minutes} 分钟已登记，OEE 可用率同步刷新`)
+    registering.value = false
+    await Promise.all([loadOee(), loadDowntime()])
+  } catch (error) {
+    formError.value = error.message || '停机登记失败'
+  } finally {
+    busy.value = false
+  }
+}
+
 onMounted(() => {
   loadOee()
   loadDowntime()
+  loadAssets()
 })
 </script>
 
@@ -175,6 +222,7 @@ onMounted(() => {
                 <option v-for="item in DOWNTIME_REASONS" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </label>
+            <button class="mom-btn small" type="button" @click="openRegister">登记停机</button>
             <button class="mom-btn small" type="button" @click="loadDowntime">刷新</button>
           </div>
         </div>
@@ -223,5 +271,45 @@ onMounted(() => {
         </div>
       </div>
     </template>
+    <ModalShell
+      v-if="registering"
+      title="登记停机"
+      subtitle="停机记录直接扣减 OEE 可用率，并投递设备停机事件"
+      width="560px"
+      @close="registering = false"
+    >
+      <div class="mom-form-grid">
+        <label class="mom-field">
+          <span>设备</span>
+          <select v-model="form.equipmentCode" aria-label="选择停机设备">
+            <option value="">请选择设备</option>
+            <option v-for="item in assets.items" :key="item.code" :value="item.code">
+              {{ item.code }} · {{ item.name }}
+            </option>
+          </select>
+        </label>
+        <label class="mom-field">
+          <span>原因类型</span>
+          <select v-model="form.reasonType" aria-label="停机原因">
+            <option v-for="item in DOWNTIME_REASONS" :key="item.value" :value="item.value">{{ item.label }}</option>
+          </select>
+        </label>
+        <label class="mom-field">
+          <span>停机时长（分钟）</span>
+          <input v-model="form.minutes" type="number" min="1" />
+        </label>
+        <label class="mom-field mom-field-full">
+          <span>停机说明</span>
+          <textarea v-model="form.reason" rows="3" placeholder="描述停机现象、影响与处置进展"></textarea>
+        </label>
+      </div>
+      <p v-if="formError" class="mom-form-error">{{ formError }}</p>
+      <template #footer>
+        <button class="mom-btn" type="button" @click="registering = false">取消</button>
+        <button class="mom-btn primary" type="button" :disabled="busy" @click="submitRegister">
+          {{ busy ? '提交中…' : '确认登记' }}
+        </button>
+      </template>
+    </ModalShell>
   </section>
 </template>

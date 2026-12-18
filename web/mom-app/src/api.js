@@ -13,6 +13,7 @@ import {
   toCapacityView,
   toDispatch,
   toDispatchPage,
+  toDowntimeRecord,
   toDowntimeView,
   toEcn,
   toEcnPage,
@@ -45,6 +46,7 @@ import {
   toSpcChart,
   toSpcList,
   toTrace,
+  toTraceBatches,
   toWipView,
   toWorkOrder,
   toWorkOrderPage
@@ -57,6 +59,51 @@ const MOCK_STORAGE_KEY = 'fl.mom.mock'
 const BOM_STATUS_PARAM = { DRAFT: 'DRAFT', RELEASED: 'RELEASED', INACTIVE: 'OBSOLETE' }
 const MPS_STATUS_PARAM = { DRAFT: 'DRAFT', CONFIRMED: 'RELEASED', CLOSED: 'CLOSED' }
 const WORK_ORDER_STATUS_PARAM = { PLANNED: 'DRAFT', RELEASED: 'RELEASED', IN_PROGRESS: 'IN_PROGRESS', DONE: '' }
+
+// 车间执行 / 质量 / 设备：视图枚举 ↔ 契约枚举（mom.yaml）
+const DISPATCH_STATUS_PARAM = {
+  PENDING: '', DISPATCHED: 'DISPATCHED', IN_PROGRESS: 'IN_PROGRESS', DONE: ''
+}
+const ANDON_STATUS_PARAM = { OPEN: 'OPEN', ACK: 'RESPONDED', CLOSED: 'RESOLVED' }
+const ANDON_LEVEL_PARAM = { HIGH: 'L1', MEDIUM: 'L2', LOW: 'L3' }
+const INSPECTION_STATUS_PARAM = {
+  PENDING: 'DRAFT', PASS: 'COMPLETED', FAIL: 'COMPLETED', CONCESSION: 'COMPLETED'
+}
+const INSPECTION_TYPE_CODE = {
+  来料检验: 'IQC', 过程检验: 'IPQC', 出货检验: 'OQC', IQC: 'IQC', IPQC: 'IPQC', OQC: 'OQC'
+}
+const NCR_STATUS_PARAM = { OPEN: 'OPEN', ANALYSIS: 'DISPOSED', ACTION: 'DISPOSED', CLOSED: 'CLOSED' }
+const PLAN_TYPE_PARAM = { DAILY: 'CHECK', WEEKLY: 'MAINTENANCE', MONTHLY: 'MAINTENANCE' }
+const REPAIR_STATUS_PARAM = {
+  OPEN: 'OPEN', PROCESSING: 'IN_PROGRESS', WAITING_PARTS: 'IN_PROGRESS', DONE: 'COMPLETED'
+}
+const REPAIR_LEVEL_PARAM = { URGENT: 'HIGH', NORMAL: 'MEDIUM', PLAN: 'LOW' }
+const DOWNTIME_TYPE_PARAM = {
+  FAULT: 'UNPLANNED', MAINTENANCE: 'PLANNED', SETUP: 'SETUP', MATERIAL: 'UNPLANNED', NO_ORDER: 'IDLE'
+}
+
+function toBarcodeStatus(value) {
+  return { ACTIVE: 'CREATED', VOID: 'HOLD' }[String(value || '').toUpperCase()] || 'CREATED'
+}
+
+function toNcrStatusLabel(value) {
+  return { OPEN: 'OPEN', DISPOSED: 'ACTION', CLOSED: 'CLOSED' }[String(value || '').toUpperCase()] || 'OPEN'
+}
+
+/** 契约 8D 报告（d1~d8）→ 视图八阶段步骤 */
+function toEightDSteps(report) {
+  if (!report) {
+    return []
+  }
+  return ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8'].map((key, index) => ({
+    stage: `D${index + 1}`,
+    title: `D${index + 1}`,
+    content: report[key] || '',
+    owner: report.teamLeader || '',
+    date: String(report.closedAt || report.openedAt || '').slice(0, 10),
+    done: Boolean(report[key])
+  }))
+}
 
 function versionLabel(value) {
   const number = Number(value)
@@ -303,6 +350,120 @@ export function createApi({
       route: route ? { ...route, version: versionLabel(route.version) } : null,
       ecns: (ecnList || []).filter(item => item.targetBomId === id)
     })
+  }
+
+  // ------------------------------------------------ 契约辅助（车间执行 / 质量 / 设备）
+  const aux = { routings: new Map(), workstations: new Map(), teams: null, equipment: null }
+
+  /** 工序工艺路线：按物料取已发布版本（否则取最新版本） */
+  async function routingOfMaterial(materialId) {
+    if (!materialId) {
+      return null
+    }
+    if (!aux.routings.has(materialId)) {
+      const list = await request(withQuery('/api/mom/routings', { materialId }))
+      const rows = Array.isArray(list) ? list : []
+      aux.routings.set(materialId, rows.find(item => item.status === 'RELEASED') || rows[0] || null)
+    }
+    return aux.routings.get(materialId)
+  }
+
+  /** 契约派工必须落到工位；按工序工作中心取首个工位 */
+  async function firstWorkstation(workCenterId) {
+    if (!workCenterId) {
+      return null
+    }
+    if (!aux.workstations.has(workCenterId)) {
+      const list = await request(withQuery('/api/mom/workstations', { workCenterId }))
+      aux.workstations.set(workCenterId, (Array.isArray(list) ? list : [])[0] || null)
+    }
+    return aux.workstations.get(workCenterId)
+  }
+
+  async function teamOf(name) {
+    const keyword = String(name || '').trim()
+    if (!keyword) {
+      return null
+    }
+    if (!aux.teams) {
+      aux.teams = await request('/api/mom/teams').catch(() => [])
+    }
+    return (aux.teams || []).find(item => item.name === keyword || item.code === keyword) || null
+  }
+
+  async function equipmentList() {
+    if (!aux.equipment) {
+      const list = await request('/api/mom/equipment')
+      aux.equipment = Array.isArray(list) ? list : []
+    }
+    return aux.equipment
+  }
+
+  async function equipmentByCode(code) {
+    const keyword = String(code || '').trim()
+    if (!keyword) {
+      throw new Error('请选择设备')
+    }
+    const found = (await equipmentList()).find(item => item.equipmentNo === keyword || item.name === keyword)
+    if (!found) {
+      throw new Error(`设备 ${keyword} 不存在，请先在设备台账维护`)
+    }
+    return found
+  }
+
+  /** 契约无「待派工」单据：由已下达/执行中工单的工艺工序推导，id 为 `orderId:operationSeq` */
+  async function pendingDispatches() {
+    const [orders, dispatches] = await Promise.all([
+      request('/api/mom/production-orders').catch(() => []),
+      request('/api/mom/dispatches').catch(() => [])
+    ])
+    const taken = new Set((dispatches || []).map(item => `${item.orderId}:${item.operationSeq}`))
+    const rows = []
+    for (const order of (orders || []).filter(item => ['RELEASED', 'IN_PROGRESS'].includes(item.status))) {
+      const routing = await routingOfMaterial(order.materialId).catch(() => null)
+      for (const operation of routing?.operations || []) {
+        const key = `${order.id}:${operation.seqNo}`
+        if (taken.has(key)) {
+          continue
+        }
+        const station = await firstWorkstation(operation.workCenterId).catch(() => null)
+        if (!station) {
+          continue
+        }
+        rows.push({
+          id: key,
+          orderNo: order.orderNo,
+          materialCode: order.materialCode,
+          materialName: order.materialName,
+          operationSeq: operation.seqNo,
+          operationName: operation.name,
+          workCenterCode: operation.workCenterCode,
+          workCenterName: operation.workCenterName,
+          workstationCode: station.code,
+          planQty: Number(order.quantity || 0),
+          reportedGood: 0,
+          reportedDefect: 0,
+          planStart: order.plannedStartDate,
+          planEnd: order.plannedEndDate,
+          status: 'PENDING'
+        })
+      }
+    }
+    return rows
+  }
+
+  function dayOffset(days) {
+    const date = new Date()
+    date.setDate(date.getDate() + days)
+    return date.toISOString().slice(0, 10)
+  }
+
+  function filterByKeyword(rows, keyword, keys) {
+    const text = String(keyword || '').trim().toLowerCase()
+    if (!text) {
+      return rows
+    }
+    return rows.filter(row => keys.some(key => String(row[key] || '').toLowerCase().includes(text)))
   }
 
   return {
@@ -552,35 +713,82 @@ export function createApi({
       return toWorkOrder(await request(`/api/mom/production-orders/${id}/release`, { method: 'POST' }))
     },
 
-    // ------------------------------------------------ 车间执行
-    executionDispatches: params => call(
-      withQuery('/api/mom/execution/dispatches', {
-        keyword: params.keyword,
-        status: params.status,
-        workCenter: params.workCenter,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toDispatchPage
-    ),
-    dispatchTask: (id, body = {}) => call(
-      `/api/mom/execution/dispatches/${id}/dispatch`,
-      { method: 'POST', body: { team: body.team, operator: body.operator, shift: body.shift } },
-      toDispatch
-    ),
-    executionReports: params => call(
-      withQuery('/api/mom/execution/reports', {
-        keyword: params.keyword,
-        page: params.page || 1,
-        size: params.size || 50
-      }),
-      {},
-      toReportPage
-    ),
-    submitReport: body => call(
-      '/api/mom/execution/reports',
-      {
+    // ------------------------------------------------ 车间执行（真实路径 /api/mom/dispatches 等）
+    executionDispatches: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/execution/dispatches', {
+          keyword: params.keyword,
+          status: params.status,
+          workCenter: params.workCenter,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toDispatchPage)
+      }
+      const [dispatches, pending] = await Promise.all([
+        request(withQuery('/api/mom/dispatches', {
+          status: DISPATCH_STATUS_PARAM[params.status] || ''
+        })),
+        pendingDispatches().catch(() => [])
+      ])
+      let rows = [...(pending || []), ...(dispatches || []).map(toDispatch)]
+      if (params.workCenter) {
+        rows = rows.filter(row => row.workCenterCode === params.workCenter)
+      }
+      if (params.status) {
+        rows = rows.filter(row => row.status === params.status)
+      }
+      rows = filterByKeyword(rows, params.keyword,
+        ['orderNo', 'materialCode', 'materialName', 'operationName', 'workCenterName'])
+      return toDispatchPage(rows)
+    },
+    dispatchTask: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/execution/dispatches/${id}/dispatch`,
+          { method: 'POST', body: { team: body.team, operator: body.operator, shift: body.shift } },
+          toDispatch)
+      }
+      const [orderId, seq] = String(id).split(':')
+      if (!orderId || !seq) {
+        throw new Error('该派工单已由后端创建，真实接口不支持重复派工')
+      }
+      const order = await request(`/api/mom/production-orders/${orderId}`)
+      const routing = await routingOfMaterial(order.materialId)
+      const operation = (routing?.operations || []).find(item => Number(item.seqNo) === Number(seq))
+      if (!operation) {
+        throw new Error('工单物料未维护对应工序，请先发布工艺路线')
+      }
+      const [station, team] = await Promise.all([firstWorkstation(operation.workCenterId), teamOf(body.team)])
+      if (!station) {
+        throw new Error(`工作中心 ${operation.workCenterCode || operation.workCenterId} 未维护工位`)
+      }
+      return toDispatch(await request('/api/mom/dispatches', {
+        method: 'POST',
+        body: {
+          orderId,
+          operationSeq: Number(seq),
+          workstationId: station.id,
+          teamId: team?.id || null,
+          assignedTo: body.operator || null,
+          remark: body.shift ? `班次 ${body.shift}` : null
+        }
+      }))
+    },
+    executionReports: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/execution/reports', {
+          keyword: params.keyword,
+          page: params.page || 1,
+          size: params.size || 50
+        }), {}, toReportPage)
+      }
+      const list = await request(withQuery('/api/mom/production-reports', {
+        dispatchId: params.dispatchId || ''
+      }))
+      return toReportPage(filterByKeyword(list || [], params.keyword,
+        ['reportNo', 'orderNo', 'operationName']))
+    },
+    submitReport: body => (mock
+      ? call('/api/mom/execution/reports', {
         method: 'POST',
         body: {
           dispatchId: body.dispatchId,
@@ -591,42 +799,88 @@ export function createApi({
           defectReason: body.defectReason || '',
           operator: body.operator || ''
         }
-      },
-      toReport
-    ),
-    barcodes: params => call(
-      withQuery('/api/mom/execution/barcodes', {
-        keyword: params.keyword,
-        status: params.status,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toBarcodePage
-    ),
-    wipRows: params => call(
-      withQuery('/api/mom/execution/wip', {
-        keyword: params.keyword,
-        status: params.status,
-        workCenter: params.workCenter
-      }),
-      {},
-      toWipView
-    ),
-    andons: params => call(
-      withQuery('/api/mom/execution/andons', {
-        keyword: params.keyword,
-        status: params.status,
-        type: params.type,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toAndonPage
-    ),
-    raiseAndon: body => call(
-      '/api/mom/execution/andons',
-      {
+      }, toReport)
+      : call('/api/mom/production-reports', {
+        method: 'POST',
+        // 契约按分钟记录工时，界面按小时填写
+        body: {
+          dispatchId: body.dispatchId,
+          goodQty: Number(body.goodQty || 0),
+          defectQty: Number(body.defectQty || 0),
+          laborMinutes: Math.round(Number(body.workHours || 0) * 60),
+          defectReason: body.defectReason || null
+        }
+      }, toReport)),
+    barcodes: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/execution/barcodes', {
+          keyword: params.keyword,
+          status: params.status,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toBarcodePage)
+      }
+      const list = await request('/api/mom/barcodes')
+      let rows = list || []
+      if (params.status) {
+        rows = rows.filter(row => toBarcodeStatus(row.status) === params.status)
+      }
+      rows = filterByKeyword(rows, params.keyword, ['barcode', 'orderNo', 'batchNo', 'materialCode'])
+      return toBarcodePage(rows)
+    },
+    wipRows: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/execution/wip', {
+          keyword: params.keyword,
+          status: params.status,
+          workCenter: params.workCenter
+        }), {}, toWipView)
+      }
+      const view = toWipView(await request('/api/mom/wip'))
+      let items = view.items
+      if (params.status) {
+        items = items.filter(item => item.status === params.status)
+      }
+      if (params.workCenter) {
+        items = items.filter(item => item.workCenterCode === params.workCenter)
+      }
+      items = filterByKeyword(items, params.keyword, ['orderNo', 'materialCode', 'materialName', 'operationName'])
+      return {
+        ...view,
+        items,
+        total: items.length,
+        summary: {
+          ...view.summary,
+          orders: items.length,
+          active: items.filter(item => item.status !== 'DONE').length,
+          inputQty: items.reduce((total, item) => total + item.inputQty, 0),
+          goodQty: items.reduce((total, item) => total + item.goodQty, 0),
+          defectQty: items.reduce((total, item) => total + item.defectQty, 0)
+        }
+      }
+    },
+    andons: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/execution/andons', {
+          keyword: params.keyword,
+          status: params.status,
+          type: params.type,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toAndonPage)
+      }
+      const list = await request(withQuery('/api/mom/andon-calls', {
+        status: ANDON_STATUS_PARAM[params.status] || ''
+      }))
+      let rows = (list || []).map(toAndon)
+      if (params.type) {
+        rows = rows.filter(row => row.type === params.type)
+      }
+      rows = filterByKeyword(rows, params.keyword, ['andonNo', 'orderNo', 'description', 'workCenterCode'])
+      return toAndonPage(rows)
+    },
+    raiseAndon: async body => (mock
+      ? call('/api/mom/execution/andons', {
         method: 'POST',
         body: {
           type: body.type,
@@ -638,208 +892,516 @@ export function createApi({
           orderNo: body.orderNo || '',
           description: body.description
         }
-      },
-      toAndon
-    ),
-    ackAndon: id => call(`/api/mom/execution/andons/${id}/ack`, { method: 'POST', body: {} }, toAndon),
-    resolveAndon: (id, body = {}) => call(
-      `/api/mom/execution/andons/${id}/resolve`,
-      { method: 'POST', body: { resolution: body.resolution || '' } },
-      toAndon
-    ),
-    executionDashboard: () => call('/api/mom/execution/dashboard', {}, toExecutionDashboard),
+      }, toAndon)
+      : call('/api/mom/andon-calls', {
+        method: 'POST',
+        body: {
+          callType: body.type,
+          callLevel: ANDON_LEVEL_PARAM[body.level] || 'L2',
+          description: body.description
+        }
+      }, toAndon)),
+    ackAndon: id => (mock
+      ? call(`/api/mom/execution/andons/${id}/ack`, { method: 'POST', body: {} }, toAndon)
+      : call(`/api/mom/andon-calls/${id}/respond`, { method: 'POST', body: {} }, toAndon)),
+    resolveAndon: (id, body = {}) => (mock
+      ? call(`/api/mom/execution/andons/${id}/resolve`,
+        { method: 'POST', body: { resolution: body.resolution || '' } }, toAndon)
+      : call(`/api/mom/andon-calls/${id}/resolve`,
+        { method: 'POST', body: { reason: body.resolution || '' } }, toAndon)),
+    executionDashboard: () => (mock
+      ? call('/api/mom/execution/dashboard', {}, toExecutionDashboard)
+      : call('/api/mom/execution/dashboard', {}, toExecutionDashboard)),
 
     // ------------------------------------------------ 质量管理
-    qualityInspections: params => call(
-      withQuery('/api/mom/quality/inspections', {
-        keyword: params.keyword,
-        type: params.type,
-        status: params.status,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toInspectionPage
-    ),
-    qualityInspection: id => call(`/api/mom/quality/inspections/${id}`, {}, toInspection),
-    judgeInspection: (id, body = {}) => call(
-      `/api/mom/quality/inspections/${id}/judge`,
-      {
+    qualityInspections: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/quality/inspections', {
+          keyword: params.keyword,
+          type: params.type,
+          status: params.status,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toInspectionPage)
+      }
+      const list = await request(withQuery('/api/mom/inspections', {
+        inspectionType: params.type || '',
+        status: INSPECTION_STATUS_PARAM[params.status] || ''
+      }))
+      let rows = (list || []).map(toInspection)
+      if (params.status) {
+        rows = rows.filter(row => row.status === params.status)
+      }
+      rows = filterByKeyword(rows, params.keyword, ['inspectionNo', 'materialCode', 'materialName', 'batchNo'])
+      return toInspectionPage(rows)
+    },
+    qualityInspection: id => (mock
+      ? call(`/api/mom/quality/inspections/${id}`, {}, toInspection)
+      : call(`/api/mom/inspections/${id}`, {}, toInspection)),
+    // 契约检验单为「创建即判定」；判定动作按原检验单要素新建一张已完成检验单
+    judgeInspection: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/quality/inspections/${id}/judge`, {
+          method: 'POST',
+          body: {
+            decision: body.decision,
+            acceptQty: Number(body.acceptQty || 0),
+            rejectQty: Number(body.rejectQty || 0),
+            comment: body.comment || ''
+          }
+        }, toInspection)
+      }
+      const source = await request(`/api/mom/inspections/${id}`)
+      const rejectQty = Number(body.rejectQty || 0)
+      const sampleQty = Number(body.acceptQty || 0) + rejectQty || Number(source.sampleQty || 0)
+      return toInspection(await request('/api/mom/inspections', {
         method: 'POST',
         body: {
-          decision: body.decision,
-          acceptQty: Number(body.acceptQty || 0),
-          rejectQty: Number(body.rejectQty || 0),
-          comment: body.comment || ''
+          inspectionType: INSPECTION_TYPE_CODE[source.inspectionType] || 'IPQC',
+          materialId: source.materialId,
+          orderId: source.orderId || null,
+          batchNo: source.batchNo || null,
+          samplingPlanId: source.samplingPlanId || null,
+          lotQty: Number(source.lotQty || 0),
+          sampleQty,
+          inspector: body.operator || null,
+          remark: body.comment || null,
+          items: [{
+            itemName: '抽样判定',
+            itemType: 'ATTRIBUTE',
+            sampleQty,
+            defectQty: rejectQty,
+            remark: body.comment || null
+          }]
         }
-      },
-      toInspection
-    ),
-    samplingPlans: () => call('/api/mom/quality/sampling-plans', {}, toSamplingPage),
-    ncrs: params => call(
-      withQuery('/api/mom/quality/ncrs', {
-        keyword: params.keyword,
-        status: params.status,
-        severity: params.severity,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toNcrPage
-    ),
-    createNcr: body => call(
-      '/api/mom/quality/ncrs',
-      {
-        method: 'POST',
-        body: {
-          inspectionId: body.inspectionId || '',
-          inspectionNo: body.inspectionNo || '',
-          source: body.source || '',
-          materialCode: body.materialCode || '',
-          materialName: body.materialName || '',
-          batchNo: body.batchNo || '',
-          defectQty: Number(body.defectQty || 0),
-          lotQty: Number(body.lotQty || 0),
-          severity: body.severity || 'MAJOR',
-          title: body.title,
-          owner: body.owner || '',
-          dueDate: body.dueDate || '',
-          containment: body.containment || ''
-        }
-      },
-      toNcr
-    ),
-    advanceEightD: (id, body = {}) => call(
-      `/api/mom/quality/ncrs/${id}/eightd`,
-      {
-        method: 'POST',
-        body: {
-          stage: body.stage,
-          content: body.content || '',
-          owner: body.owner || '',
-          done: body.done !== false,
-          date: body.date || ''
-        }
-      },
-      toNcr
-    ),
-    batchTrace: batchNo => call(
-      withQuery('/api/mom/quality/trace', { batchNo }),
-      {},
-      toTrace
-    ),
-    traceBatches: async () => {
-      const data = await request('/api/mom/quality/trace/batches')
-      const items = Array.isArray(data) ? data : (data?.items || [])
-      return items.map(item => ({
-        batchNo: item.batchNo || item.lotNo || '',
-        materialName: item.materialName || item.productName || '',
-        orderNo: item.orderNo || item.workOrderNo || '',
-        status: item.status || item.state || ''
       }))
     },
-    spcCharts: () => call('/api/mom/quality/spc', {}, toSpcList),
-    spcChart: key => call(`/api/mom/quality/spc/${encodeURIComponent(key)}`, {}, toSpcChart),
+    samplingPlans: async () => {
+      if (mock) {
+        return call('/api/mom/quality/sampling-plans', {}, toSamplingPage)
+      }
+      return toSamplingPage(await request('/api/mom/sampling-plans'))
+    },
+    ncrs: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/quality/ncrs', {
+          keyword: params.keyword,
+          status: params.status,
+          severity: params.severity,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toNcrPage)
+      }
+      const [list, reports] = await Promise.all([
+        request(withQuery('/api/mom/ncrs', { status: NCR_STATUS_PARAM[params.status] || '' })),
+        request('/api/mom/8d-reports').catch(() => [])
+      ])
+      const byNcr = new Map()
+      ;(reports || []).forEach(report => {
+        if (!byNcr.has(report.ncrId)) {
+          byNcr.set(report.ncrId, report)
+        }
+      })
+      let rows = (list || []).map(item => {
+        const status = toNcrStatusLabel(item.status)
+        return toNcr({
+          ...item,
+          status,
+          // 8D 报告已在独立接口维护，按 NCR 关联映射为 D1~D8
+          eightD: toEightDSteps(byNcr.get(item.id))
+        })
+      })
+      if (params.status) {
+        rows = rows.filter(row => row.status === params.status)
+      }
+      if (params.severity) {
+        rows = rows.filter(row => row.severity === params.severity)
+      }
+      rows = filterByKeyword(rows, params.keyword, ['ncrNo', 'title', 'materialCode', 'batchNo'])
+      return toNcrPage(rows)
+    },
+    createNcr: async body => {
+      if (mock) {
+        return call('/api/mom/quality/ncrs', {
+          method: 'POST',
+          body: {
+            inspectionId: body.inspectionId || '',
+            inspectionNo: body.inspectionNo || '',
+            source: body.source || '',
+            materialCode: body.materialCode || '',
+            materialName: body.materialName || '',
+            batchNo: body.batchNo || '',
+            defectQty: Number(body.defectQty || 0),
+            lotQty: Number(body.lotQty || 0),
+            severity: body.severity || 'MAJOR',
+            title: body.title,
+            owner: body.owner || '',
+            dueDate: body.dueDate || '',
+            containment: body.containment || ''
+          }
+        }, toNcr)
+      }
+      const material = body.materialCode ? await materialByCode(body.materialCode) : null
+      return toNcr(await request('/api/mom/ncrs', {
+        method: 'POST',
+        body: {
+          inspectionId: body.inspectionId || null,
+          materialId: material?.id || null,
+          batchNo: body.batchNo || null,
+          defectQty: Number(body.defectQty || 1),
+          defectType: 'PROCESS',
+          defectDesc: body.title,
+          severity: body.severity || 'MAJOR',
+          owner: body.owner || null,
+          remark: body.containment || null
+        }
+      }))
+    },
+    // 契约 8D 仅提供创建与关闭：首次推进创建报告，D8 收尾调用关闭
+    advanceEightD: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/quality/ncrs/${id}/eightd`, {
+          method: 'POST',
+          body: {
+            stage: body.stage,
+            content: body.content || '',
+            owner: body.owner || '',
+            done: body.done !== false,
+            date: body.date || ''
+          }
+        }, toNcr)
+      }
+      const reports = await request(withQuery('/api/mom/8d-reports', { ncrId: id }))
+      const report = (reports || [])[0]
+      if (!report) {
+        const ncr = (await request(withQuery('/api/mom/ncrs', {})) || []).find(item => item.id === id)
+        if (!ncr) {
+          throw new Error('NCR 不存在')
+        }
+        const created = await request('/api/mom/8d-reports', {
+          method: 'POST',
+          body: {
+            ncrId: id,
+            title: `${ncr.ncrNo} ${body.stage || 'D1'} 8D 分析`,
+            teamLeader: body.owner || null,
+            [String(body.stage || 'D1').toLowerCase()]: body.content
+          }
+        })
+        return toNcr({ ...ncr, status: toNcrStatusLabel(ncr.status), eightD: toEightDSteps(created) })
+      }
+      if (report.status === 'CLOSED') {
+        throw new Error('8D 报告已关闭')
+      }
+      if (String(body.stage || '').toUpperCase() !== 'D8') {
+        throw new Error('真实接口 8D 仅支持创建（一次提交阶段内容）与关闭；阶段增量更新暂无契约')
+      }
+      const closed = await request(`/api/mom/8d-reports/${report.id}/close`, { method: 'POST' })
+      const ncr = (await request(withQuery('/api/mom/ncrs', {})) || []).find(item => item.id === id)
+      return toNcr({
+        ...(ncr || {}),
+        status: toNcrStatusLabel(ncr?.status),
+        eightD: toEightDSteps(closed)
+      })
+    },
+    batchTrace: async batchNo => {
+      if (mock) {
+        return call(withQuery('/api/mom/quality/trace', { batchNo }), {}, toTrace)
+      }
+      const keyword = String(batchNo || '').trim()
+      const list = await request(withQuery('/api/mom/traceability', keyword ? { batchNo: keyword } : {}))
+      return toTrace(list || [])
+    },
+    traceBatches: async () => {
+      if (mock) {
+        const data = await request('/api/mom/quality/trace/batches')
+        const items = Array.isArray(data) ? data : (data?.items || [])
+        return items.map(item => ({
+          batchNo: item.batchNo || item.lotNo || '',
+          materialName: item.materialName || item.productName || '',
+          orderNo: item.orderNo || item.workOrderNo || '',
+          status: item.status || item.state || ''
+        }))
+      }
+      return toTraceBatches(await request('/api/mom/traceability'))
+    },
+    spcCharts: async () => {
+      if (mock) {
+        return call('/api/mom/quality/spc', {}, toSpcList)
+      }
+      return toSpcList(await request('/api/mom/spc/samples'))
+    },
+    spcChart: async key => {
+      if (mock) {
+        return call(`/api/mom/quality/spc/${encodeURIComponent(key)}`, {}, toSpcChart)
+      }
+      const list = await request(withQuery('/api/mom/spc/samples', { itemName: key }))
+      const rows = (list || []).filter(item => item.itemName === key)
+      return toSpcChart(rows.length ? rows : (list || []))
+    },
 
     // ------------------------------------------------ 设备与 TPM
-    equipmentAssets: params => call(
-      withQuery('/api/mom/equipment/assets', {
+    equipmentAssets: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/equipment/assets', {
+          keyword: params.keyword,
+          status: params.status,
+          criticality: params.criticality
+        }), {}, toEquipmentPage)
+      }
+      const list = await request(withQuery('/api/mom/equipment', {
         keyword: params.keyword,
-        status: params.status,
-        criticality: params.criticality
-      }),
-      {},
-      toEquipmentPage
-    ),
-    maintenancePlans: params => call(
-      withQuery('/api/mom/equipment/maintenance', {
-        keyword: params.keyword,
-        status: params.status,
-        type: params.type,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toMaintenancePage
-    ),
-    executeMaintenance: (id, body = {}) => call(
-      `/api/mom/equipment/maintenance/${id}/execute`,
-      {
+        status: params.status || ''
+      }))
+      const page = toEquipmentPage(list || [])
+      if (!params.criticality) {
+        return page
+      }
+      // 契约设备台账无关键度字段，按视图分类过滤后返回空集
+      const items = page.items.filter(item => item.criticality === params.criticality)
+      return { ...page, items, total: items.length }
+    },
+    maintenancePlans: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/equipment/maintenance', {
+          keyword: params.keyword,
+          status: params.status,
+          type: params.type,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toMaintenancePage)
+      }
+      const list = await request(withQuery('/api/mom/equipment-check-plans', {
+        planType: PLAN_TYPE_PARAM[params.type] || ''
+      }))
+      let rows = (list || []).map(toMaintenancePlan)
+      if (params.status) {
+        rows = rows.filter(row => row.status === params.status)
+      }
+      rows = filterByKeyword(rows, params.keyword, ['planNo', 'equipmentCode', 'equipmentName', 'planType'])
+      return toMaintenancePage(rows)
+    },
+    // 契约点检保养按「任务」回填；执行时取该计划待执行任务，无任务则先生成
+    executeMaintenance: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/equipment/maintenance/${id}/execute`, {
+          method: 'POST',
+          body: {
+            result: body.result || 'OK',
+            remark: body.remark || '',
+            operator: body.operator || ''
+          }
+        }, toMaintenancePlan)
+      }
+      const tasks = await request(withQuery('/api/mom/equipment-check-tasks', {
+        planId: id,
+        status: 'PENDING'
+      }))
+      let task = (tasks || [])[0]
+      if (!task) {
+        const pending = await request(withQuery('/api/mom/equipment-check-tasks', { planId: id }))
+        task = (pending || []).find(item => item.status !== 'DONE')
+      }
+      if (!task) {
+        task = await request('/api/mom/equipment-check-tasks', {
+          method: 'POST',
+          body: { planId: id }
+        })
+      }
+      await request(`/api/mom/equipment-check-tasks/${task.id}/execute`, {
         method: 'POST',
         body: {
           result: body.result || 'OK',
-          remark: body.remark || '',
-          operator: body.operator || ''
+          consumedMinutes: body.consumedMinutes || null,
+          remark: body.remark || null
         }
-      },
-      toMaintenancePlan
-    ),
-    repairOrders: params => call(
-      withQuery('/api/mom/equipment/repairs', {
-        keyword: params.keyword,
-        status: params.status,
-        level: params.level,
-        page: params.page || 1,
-        size: params.size || 100
-      }),
-      {},
-      toRepairPage
-    ),
-    createRepair: body => call(
-      '/api/mom/equipment/repairs',
-      {
+      })
+      const plans = await request(withQuery('/api/mom/equipment-check-plans', {}))
+      return toMaintenancePlan((plans || []).find(item => item.id === id) || {})
+    },
+    repairOrders: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/equipment/repairs', {
+          keyword: params.keyword,
+          status: params.status,
+          level: params.level,
+          page: params.page || 1,
+          size: params.size || 100
+        }), {}, toRepairPage)
+      }
+      const list = await request(withQuery('/api/mom/maintenance-orders', {
+        status: REPAIR_STATUS_PARAM[params.status] || ''
+      }))
+      const rows = (list || []).map(toRepairOrder)
+      const keyword = String(params.keyword || '').trim()
+      const filtered = keyword
+        ? rows.filter(row => [row.equipmentCode, row.repairNo, row.description]
+          .some(value => String(value || '').toLowerCase().includes(keyword.toLowerCase())))
+        : rows
+      return toRepairPage(filtered.filter(row => !params.level || row.level === params.level))
+    },
+    createRepair: async body => {
+      if (mock) {
+        return call('/api/mom/equipment/repairs', {
+          method: 'POST',
+          body: {
+            equipmentCode: body.equipmentCode,
+            faultType: body.faultType || '',
+            level: body.level || 'NORMAL',
+            description: body.description,
+            assignee: body.assignee || ''
+          }
+        }, toRepairOrder)
+      }
+      const equipment = await equipmentByCode(body.equipmentCode)
+      return toRepairOrder(await request('/api/mom/maintenance-orders', {
         method: 'POST',
         body: {
-          equipmentCode: body.equipmentCode,
-          faultType: body.faultType || '',
-          level: body.level || 'NORMAL',
-          description: body.description,
-          assignee: body.assignee || ''
+          equipmentId: equipment.id,
+          maintenanceType: 'REPAIR',
+          priority: REPAIR_LEVEL_PARAM[body.level] || 'MEDIUM',
+          faultDesc: body.description,
+          assignedTo: body.assignee || null
         }
-      },
-      toRepairOrder
-    ),
-    closeRepair: (id, body = {}) => call(
-      `/api/mom/equipment/repairs/${id}/close`,
-      {
+      }))
+    },
+    // 契约完工需先开工：OPEN → IN_PROGRESS → COMPLETED，并回填停机分钟
+    closeRepair: async (id, body = {}) => {
+      if (mock) {
+        return call(`/api/mom/equipment/repairs/${id}/close`, {
+          method: 'POST',
+          body: {
+            solution: body.solution || '',
+            downMinutes: Number(body.downMinutes || 0),
+            assignee: body.assignee || ''
+          }
+        }, toRepairOrder)
+      }
+      const order = await request(`/api/mom/maintenance-orders/${id}`)
+      let current = order
+      if (order.status === 'OPEN') {
+        current = await request(`/api/mom/maintenance-orders/${id}/start`, { method: 'POST' })
+      }
+      return toRepairOrder(await request(`/api/mom/maintenance-orders/${current.id}/complete`, {
         method: 'POST',
         body: {
-          solution: body.solution || '',
-          downMinutes: Number(body.downMinutes || 0),
-          assignee: body.assignee || ''
+          downtimeMinutes: Number(body.downMinutes || 0),
+          remark: body.solution || null
         }
-      },
-      toRepairOrder
-    ),
-    spareParts: params => call(
-      withQuery('/api/mom/equipment/spares', { keyword: params.keyword }),
-      {},
-      toSparePage
-    ),
-    spareIssues: () => call('/api/mom/equipment/spare-issues', {}, toSpareIssuePage),
-    issueSpare: body => call(
-      '/api/mom/equipment/spare-issues',
-      {
+      }))
+    },
+    // 备件主数据在 SCM，制造域只维护领用记录；真实模式备件台账留空（见 README 已知缺口）
+    spareParts: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/equipment/spares', { keyword: params.keyword }), {}, toSparePage)
+      }
+      return toSparePage([])
+    },
+    spareIssues: async () => {
+      if (mock) {
+        return call('/api/mom/equipment/spare-issues', {}, toSpareIssuePage)
+      }
+      return toSpareIssuePage(await request('/api/mom/spare-part-issues'))
+    },
+    issueSpare: async body => {
+      if (mock) {
+        return call('/api/mom/equipment/spare-issues', {
+          method: 'POST',
+          body: {
+            partNo: body.partNo,
+            qty: Number(body.qty || 0),
+            equipmentCode: body.equipmentCode || '',
+            repairNo: body.repairNo || '',
+            applicant: body.applicant || ''
+          }
+        }, toSpareIssue)
+      }
+      const equipment = await equipmentByCode(body.equipmentCode)
+      return toSpareIssue(await request('/api/mom/spare-part-issues', {
         method: 'POST',
         body: {
-          partNo: body.partNo,
-          qty: Number(body.qty || 0),
-          equipmentCode: body.equipmentCode || '',
-          repairNo: body.repairNo || '',
-          applicant: body.applicant || ''
+          equipmentId: equipment.id,
+          scmMaterialId: body.scmMaterialId || `scm_${body.partNo}`,
+          materialCode: body.partNo,
+          materialName: body.partName || null,
+          quantity: Number(body.qty || 0),
+          unit: body.unit || null,
+          remark: body.applicant ? `领用人 ${body.applicant}` : null
         }
-      },
-      toSpareIssue
-    ),
-    downtimeRecords: params => call(
-      withQuery('/api/mom/equipment/downtime', {
-        keyword: params.keyword,
-        reasonType: params.reasonType
-      }),
-      {},
-      toDowntimeView
-    ),
-    oee: () => call('/api/mom/equipment/oee', {}, toOeeView),
+      }))
+    },
+    downtimeRecords: async params => {
+      if (mock) {
+        return call(withQuery('/api/mom/equipment/downtime', {
+          keyword: params.keyword,
+          reasonType: params.reasonType
+        }), {}, toDowntimeView)
+      }
+      const list = await request(withQuery('/api/mom/equipment-downtimes', {
+        equipmentId: params.equipmentId || ''
+      }))
+      const view = toDowntimeView(list || [])
+      let items = view.items
+      if (params.reasonType) {
+        items = items.filter(item => item.reasonType === params.reasonType)
+      }
+      items = filterByKeyword(items, params.keyword, ['equipmentCode', 'reason', 'reasonCode'])
+      return {
+        ...view,
+        items,
+        total: items.length,
+        summary: {
+          total: items.length,
+          minutes: items.reduce((total, item) => total + item.minutes, 0),
+          byReason: items.reduce((result, item) => {
+            result[item.reasonType] = (result[item.reasonType] || 0) + item.minutes
+            return result
+          }, {})
+        }
+      }
+    },
+    /** 停机登记：契约按起止时间落库并投递 fl.mom.equipment.downtime.v1 */
+    recordDowntime: async body => {
+      if (mock) {
+        return { ok: true }
+      }
+      const equipment = await equipmentByCode(body.equipmentCode)
+      const minutes = Number(body.minutes || 0)
+      const end = new Date()
+      const start = new Date(end.getTime() - Math.max(1, minutes) * 60000)
+      // 契约按本地时间（无时区）落库，避免 UTC 偏移导致界面时间错位
+      const pad = value => String(value).padStart(2, '0')
+      const localTime = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+        + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+      return toDowntimeRecord(await request('/api/mom/equipment-downtimes', {
+        method: 'POST',
+        body: {
+          equipmentId: equipment.id,
+          downtimeType: DOWNTIME_TYPE_PARAM[body.reasonType] || 'UNPLANNED',
+          reasonCode: body.reasonType || 'FAULT',
+          reason: body.reason || null,
+          startAt: localTime(start),
+          endAt: localTime(end),
+          remark: body.remark || null
+        }
+      }))
+    },
+    oee: async params => {
+      if (mock) {
+        return call('/api/mom/equipment/oee', {}, toOeeView)
+      }
+      const equipment = await equipmentList()
+      const from = params?.from || dayOffset(-6)
+      const to = params?.to || dayOffset(0)
+      const rows = await Promise.all(equipment.map(async item => {
+        const value = await request(withQuery('/api/mom/equipment/oee', {
+          equipmentId: item.id,
+          from,
+          to
+        })).catch(() => null)
+        return value ? { ...value, equipmentName: item.name, workCenterName: item.workCenterCode } : null
+      }))
+      return toOeeView(rows.filter(Boolean))
+    },
 
     // 兼容旧视图的通用列表映射（保留给未来子资源）
     mapList

@@ -10,10 +10,13 @@ export const MOM_PERMISSIONS = {
   PLAN_RUN: 'mom:plan:run',
   EXEC_READ: 'mom:execution:read',
   EXEC_WRITE: 'mom:execution:write',
+  EXEC_REPORT: 'mom:execution:report',
   QUALITY_READ: 'mom:quality:read',
   QUALITY_WRITE: 'mom:quality:write',
+  QUALITY_INSPECT: 'mom:quality:inspect',
   EQUIPMENT_READ: 'mom:equipment:read',
-  EQUIPMENT_WRITE: 'mom:equipment:write'
+  EQUIPMENT_WRITE: 'mom:equipment:write',
+  EQUIPMENT_MAINTAIN: 'mom:equipment:maintain'
 }
 
 export const PERMISSION_LABELS = {
@@ -25,10 +28,13 @@ export const PERMISSION_LABELS = {
   'mom:plan:run': '执行 MRP 运算与 APS 重新排程',
   'mom:execution:read': '查看派工、报工、条码、在制、安灯与生产看板',
   'mom:execution:write': '执行派工、工序报工与安灯异常处理',
+  'mom:execution:report': '提交工序报工（良品 / 不良 / 返修与工时）',
   'mom:quality:read': '查看检验单、抽样判定、NCR / 8D、批次追溯与 SPC',
-  'mom:quality:write': '执行检验判定、发起 NCR 与推进 8D 措施',
+  'mom:quality:write': '发起 NCR 与推进 8D 措施',
+  'mom:quality:inspect': '执行检验判定与 SPC 子组记录',
   'mom:equipment:read': '查看设备台账、点检保养、维修、备件、停机与 OEE',
-  'mom:equipment:write': '执行点检保养、报修完工与备件领用'
+  'mom:equipment:write': '维护设备台账与设备报修',
+  'mom:equipment:maintain': '执行点检保养、维修完工与备件领用'
 }
 
 // 顶层页签对应工作台两个入口：工艺与 BOM / 生产计划与排程
