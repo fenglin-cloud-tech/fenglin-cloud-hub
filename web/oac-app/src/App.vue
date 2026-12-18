@@ -7,6 +7,8 @@ import DocumentView from './components/DocumentView.vue'
 import MeetingView from './components/MeetingView.vue'
 import ScheduleView from './components/ScheduleView.vue'
 import TaskView from './components/TaskView.vue'
+import ArchiveView from './components/ArchiveView.vue'
+import KnowledgeView from './components/KnowledgeView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   MEETING_ROOMS,
@@ -18,7 +20,6 @@ import {
   canAccessTab,
   createPermissionSet,
   findPersona,
-  hasReadAccess,
   permissionSummary,
   personaByPermissions
 } from './permissions'
@@ -67,6 +68,16 @@ const PAGE_META = {
     kicker: 'TASK COLLABORATION',
     title: '任务',
     desc: '我的任务与团队任务按看板或列表呈现，支持状态流转、评论协作与截止时间跟踪。'
+  },
+  archive: {
+    kicker: 'ARCHIVE MANAGEMENT',
+    title: '档案管理',
+    desc: '按档案分类管理案卷与卷内文件，跟踪保管期限与到期提醒，办理借阅申请、审批与归还并保留访问日志。'
+  },
+  knowledge: {
+    kicker: 'KNOWLEDGE BASE',
+    title: '知识库',
+    desc: '按知识空间与分类沉淀制度、研发与交付经验，支持全文检索、版本历史、评论、附件元数据与发布审核。'
   }
 }
 
@@ -108,7 +119,6 @@ const effectivePermissions = computed(() => {
 })
 
 const permissionSet = computed(() => createPermissionSet(effectivePermissions.value))
-const denied = computed(() => !hasReadAccess(effectivePermissions.value))
 const canWrite = computed(() => permissionSummary(effectivePermissions.value))
 
 const navGroups = computed(() =>
@@ -118,6 +128,8 @@ const navGroups = computed(() =>
   })).filter(group => group.tabs.length))
 
 const allowedTabs = computed(() => navGroups.value.flatMap(group => group.tabs.map(tab => tab.key)))
+// 任一页签可访问即不视为整体拒绝；无任何 oac:* 读权限时才展示 403 说明
+const denied = computed(() => allowedTabs.value.length === 0)
 const initialTab = readParam('tab')
 const activeTab = ref(
   allowedTabs.value.includes(initialTab)
@@ -173,6 +185,32 @@ const tasks = reactive({
   view: readParam('view') === 'list' ? 'list' : 'board',
   filters: { status: 'ALL', keyword: '' },
   items: [], loading: false, error: '',
+  selected: null, detailLoading: false, detailError: '',
+  actionLoading: false, actionError: '', actionNotice: ''
+})
+const archive = reactive({
+  categories: [], items: [], total: 0, loading: false, error: '',
+  filters: {
+    keyword: '',
+    categoryId: 'ALL',
+    retention: 'ALL',
+    retentionStatus: 'ALL',
+    status: 'ALL'
+  },
+  selected: null, detailLoading: false, detailError: '',
+  borrows: [], borrowFilter: 'ALL', borrowsLoading: false, borrowsError: '',
+  actionLoading: false, actionError: '', actionNotice: ''
+})
+const knowledge = reactive({
+  spaces: [], items: [], total: 0, loading: false, error: '',
+  filters: {
+    keyword: '',
+    spaceId: 'ALL',
+    categoryId: 'ALL',
+    status: 'ALL',
+    visibility: 'ALL',
+    sort: 'updated'
+  },
   selected: null, detailLoading: false, detailError: '',
   actionLoading: false, actionError: '', actionNotice: ''
 })
@@ -453,6 +491,273 @@ async function loadTasks(selectId = '') {
   }
 }
 
+async function selectArchive(id) {
+  if (!id) {
+    archive.selected = null
+    return
+  }
+  archive.detailLoading = true
+  archive.detailError = ''
+  try {
+    archive.selected = await client.value.archive(id)
+  } catch (error) {
+    archive.selected = null
+    archive.detailError = errorText(error, '案卷详情加载失败')
+  } finally {
+    archive.detailLoading = false
+  }
+}
+
+async function loadArchiveBorrows(status = archive.borrowFilter) {
+  archive.borrowFilter = status
+  archive.borrowsLoading = true
+  archive.borrowsError = ''
+  try {
+    const data = await client.value.archiveBorrows({ status })
+    archive.borrows = data.items
+  } catch (error) {
+    archive.borrows = []
+    archive.borrowsError = errorText(error, '借阅台账加载失败')
+  } finally {
+    archive.borrowsLoading = false
+  }
+}
+
+async function loadArchive(selectId = '') {
+  archive.loading = true
+  archive.error = ''
+  clearActionState(archive)
+  try {
+    const [categories, data] = await Promise.all([
+      client.value.archiveCategories(),
+      client.value.archives({ ...archive.filters, page: 1, size: 100 })
+    ])
+    archive.categories = categories
+    archive.items = data.items
+    archive.total = data.total
+    await loadArchiveBorrows(archive.borrowFilter)
+    const target = selectId
+      || (archive.selected && data.items.some(item => item.id === archive.selected.id)
+        ? archive.selected.id
+        : data.items[0]?.id)
+    if (target) {
+      await selectArchive(target)
+    } else {
+      archive.selected = null
+    }
+  } catch (error) {
+    archive.items = []
+    archive.total = 0
+    archive.selected = null
+    archive.error = errorText(error, '档案列表加载失败')
+  } finally {
+    archive.loading = false
+  }
+}
+
+function searchArchives(filters) {
+  archive.filters = { ...filters }
+  loadArchive()
+}
+
+async function applyArchiveBorrow(payload) {
+  archive.actionLoading = true
+  clearActionState(archive)
+  try {
+    const created = await client.value.createArchiveBorrow(payload)
+    await loadArchiveBorrows(archive.borrowFilter)
+    await selectArchive(archive.selected?.id)
+    archive.actionNotice = `借阅申请 ${created.code} 已提交，等待档案管理员审批`
+    showToast(archive.actionNotice)
+  } catch (error) {
+    archive.actionError = errorText(error, '借阅申请提交失败')
+  } finally {
+    archive.actionLoading = false
+  }
+}
+
+async function reviewArchiveBorrow({ id, approved, comment }) {
+  archive.actionLoading = true
+  clearActionState(archive)
+  try {
+    const updated = await client.value.reviewArchiveBorrow({ id, approved, comment })
+    await loadArchiveBorrows(archive.borrowFilter)
+    await selectArchive(archive.selected?.id)
+    archive.actionNotice = updated.status === 'APPROVED'
+      ? `借阅申请 ${updated.code} 已通过，应于 ${updated.dueAt} 前归还`
+      : `借阅申请 ${updated.code} 已驳回`
+    showToast(archive.actionNotice)
+  } catch (error) {
+    archive.actionError = errorText(error, '借阅审批失败')
+  } finally {
+    archive.actionLoading = false
+  }
+}
+
+async function returnArchiveBorrow(id) {
+  archive.actionLoading = true
+  clearActionState(archive)
+  try {
+    const updated = await client.value.returnArchiveBorrow(id)
+    await loadArchiveBorrows(archive.borrowFilter)
+    await selectArchive(archive.selected?.id)
+    archive.actionNotice = `借阅记录 ${updated.code} 已登记归还，访问日志已留痕`
+    showToast(archive.actionNotice)
+  } catch (error) {
+    archive.actionError = errorText(error, '归还登记失败')
+  } finally {
+    archive.actionLoading = false
+  }
+}
+
+async function registerArchiveVersion({ id, note }) {
+  archive.actionLoading = true
+  clearActionState(archive)
+  try {
+    const updated = await client.value.registerArchiveVersion({ id, note })
+    archive.selected = updated
+    await loadArchive(id)
+    archive.actionNotice = `案卷已登记新版本 ${updated.versions?.[0]?.version || ''}，访问日志已留痕`
+    showToast(archive.actionNotice)
+  } catch (error) {
+    archive.actionError = errorText(error, '案卷版本登记失败')
+  } finally {
+    archive.actionLoading = false
+  }
+}
+
+async function selectKnowledge(id) {
+  if (!id) {
+    knowledge.selected = null
+    return
+  }
+  knowledge.detailLoading = true
+  knowledge.detailError = ''
+  try {
+    knowledge.selected = await client.value.knowledgeArticle(id)
+  } catch (error) {
+    knowledge.selected = null
+    knowledge.detailError = errorText(error, '文章详情加载失败')
+  } finally {
+    knowledge.detailLoading = false
+  }
+}
+
+async function loadKnowledge(selectId = '') {
+  knowledge.loading = true
+  knowledge.error = ''
+  clearActionState(knowledge)
+  try {
+    const [spaces, data] = await Promise.all([
+      client.value.knowledgeSpaces(),
+      client.value.knowledgeArticles({ ...knowledge.filters, page: 1, size: 100 })
+    ])
+    knowledge.spaces = spaces
+    knowledge.items = data.items
+    knowledge.total = data.total
+    const target = selectId
+      || (knowledge.selected && data.items.some(item => item.id === knowledge.selected.id)
+        ? knowledge.selected.id
+        : data.items[0]?.id)
+    if (target) {
+      await selectKnowledge(target)
+    } else {
+      knowledge.selected = null
+    }
+  } catch (error) {
+    knowledge.items = []
+    knowledge.total = 0
+    knowledge.selected = null
+    knowledge.error = errorText(error, '知识库加载失败')
+  } finally {
+    knowledge.loading = false
+  }
+}
+
+function searchKnowledge(filters) {
+  knowledge.filters = { ...filters }
+  loadKnowledge()
+}
+
+async function createKnowledgeArticle(payload) {
+  knowledge.actionLoading = true
+  clearActionState(knowledge)
+  try {
+    const created = await client.value.createKnowledgeArticle(payload)
+    await loadKnowledge(created.id)
+    knowledge.actionNotice = `文章「${created.title}」已保存为草稿，提交审核后可发布`
+    showToast(knowledge.actionNotice)
+  } catch (error) {
+    knowledge.actionError = errorText(error, '文章创建失败')
+  } finally {
+    knowledge.actionLoading = false
+  }
+}
+
+async function updateKnowledgeArticle(payload) {
+  knowledge.actionLoading = true
+  clearActionState(knowledge)
+  try {
+    const updated = await client.value.updateKnowledgeArticle(payload.id, payload)
+    await loadKnowledge(updated.id)
+    knowledge.actionNotice = `已保存 ${updated.version}，文章回到草稿状态，需重新提交审核`
+    showToast(knowledge.actionNotice)
+  } catch (error) {
+    knowledge.actionError = errorText(error, '文章保存失败')
+  } finally {
+    knowledge.actionLoading = false
+  }
+}
+
+async function submitKnowledgeReview(id) {
+  knowledge.actionLoading = true
+  clearActionState(knowledge)
+  try {
+    const updated = await client.value.submitKnowledgeArticle(id)
+    knowledge.selected = updated
+    await loadKnowledge(id)
+    knowledge.actionNotice = '文章已提交审核，审核通过后按可见性范围发布'
+    showToast(knowledge.actionNotice)
+  } catch (error) {
+    knowledge.actionError = errorText(error, '提交审核失败')
+  } finally {
+    knowledge.actionLoading = false
+  }
+}
+
+async function reviewKnowledgeArticle({ id, approved, comment }) {
+  knowledge.actionLoading = true
+  clearActionState(knowledge)
+  try {
+    const updated = await client.value.reviewKnowledgeArticle({ id, approved, comment })
+    knowledge.selected = updated
+    await loadKnowledge(id)
+    knowledge.actionNotice = approved
+      ? `文章「${updated.title}」已审核通过并发布`
+      : `文章「${updated.title}」已驳回，作者可修改后重新提交`
+    showToast(knowledge.actionNotice)
+  } catch (error) {
+    knowledge.actionError = errorText(error, '文章审核失败')
+  } finally {
+    knowledge.actionLoading = false
+  }
+}
+
+async function addKnowledgeComment({ id, content }) {
+  knowledge.actionLoading = true
+  clearActionState(knowledge)
+  try {
+    knowledge.selected = await client.value.addKnowledgeComment({ id, content })
+    await loadKnowledge(id)
+    knowledge.actionNotice = '评论已发布'
+    showToast(knowledge.actionNotice)
+  } catch (error) {
+    knowledge.actionError = errorText(error, '评论发布失败')
+  } finally {
+    knowledge.actionLoading = false
+  }
+}
+
 function loadTab(key, targetId = '') {
   if (key === 'home') {
     return loadHome()
@@ -471,6 +776,12 @@ function loadTab(key, targetId = '') {
   }
   if (key === 'tasks') {
     return loadTasks(targetId)
+  }
+  if (key === 'archive') {
+    return loadArchive(targetId)
+  }
+  if (key === 'knowledge') {
+    return loadKnowledge(targetId)
   }
   return Promise.resolve()
 }
@@ -753,6 +1064,18 @@ function resetState() {
   tasks.items = []
   tasks.selected = null
   tasks.error = ''
+  archive.categories = []
+  archive.items = []
+  archive.total = 0
+  archive.selected = null
+  archive.error = ''
+  archive.borrows = []
+  archive.borrowsError = ''
+  knowledge.spaces = []
+  knowledge.items = []
+  knowledge.total = 0
+  knowledge.selected = null
+  knowledge.error = ''
 }
 
 async function toggleMock() {
@@ -785,7 +1108,9 @@ const initialSelection = {
   announcement: readParam('announcement'),
   document: readParam('document'),
   meeting: readParam('meeting'),
-  task: readParam('task')
+  task: readParam('task'),
+  archive: readParam('archive'),
+  knowledge: readParam('knowledge')
 }
 
 onMounted(async () => {
@@ -824,7 +1149,9 @@ onBeforeUnmount(() => {
         <span class="oac-kicker">ACCESS DENIED</span>
         <h2>无协同办公访问权限</h2>
         <p class="oac-muted">
-          当前账号缺少 <code>oac:read</code> 权限，无法查看公告、文档、会议、日程与任务。
+          当前账号未获得协同办公任一页签的读权限。查看公告、文档、会议、日程与任务需
+          <code>oac:read</code>；查看档案管理需 <code>oac:archive:read</code>；
+          查看知识库需 <code>oac:knowledge:read</code>。
           请联系租户管理员在角色中授予丰麟云协同·协同办公权限。
         </p>
         <button class="oac-btn primary" type="button" @click="refreshCurrent">重新检查权限</button>
@@ -994,6 +1321,63 @@ onBeforeUnmount(() => {
           @search="searchTasks"
           @retry="loadTasks()"
           @close="tasks.selected = null"
+        />
+
+        <ArchiveView
+          v-else-if="activeTab === 'archive'"
+          :categories="archive.categories"
+          :items="archive.items"
+          :total="archive.total"
+          :loading="archive.loading"
+          :error="archive.error"
+          :filters="archive.filters"
+          :selected="archive.selected"
+          :detail-loading="archive.detailLoading"
+          :detail-error="archive.detailError"
+          :borrows="archive.borrows"
+          :borrow-filter="archive.borrowFilter"
+          :borrows-loading="archive.borrowsLoading"
+          :borrows-error="archive.borrowsError"
+          :can-write="canWrite.archiveWrite"
+          :can-approve="canWrite.archiveApprove"
+          :user-id="employeeId"
+          :action-loading="archive.actionLoading"
+          :action-error="archive.actionError"
+          :action-notice="archive.actionNotice"
+          @search="searchArchives"
+          @select="selectArchive"
+          @retry="loadArchive()"
+          @reload-borrows="loadArchiveBorrows"
+          @apply-borrow="applyArchiveBorrow"
+          @review-borrow="reviewArchiveBorrow"
+          @return-borrow="returnArchiveBorrow"
+          @register-version="registerArchiveVersion"
+        />
+
+        <KnowledgeView
+          v-else-if="activeTab === 'knowledge'"
+          :spaces="knowledge.spaces"
+          :items="knowledge.items"
+          :total="knowledge.total"
+          :loading="knowledge.loading"
+          :error="knowledge.error"
+          :filters="knowledge.filters"
+          :selected="knowledge.selected"
+          :detail-loading="knowledge.detailLoading"
+          :detail-error="knowledge.detailError"
+          :can-write="canWrite.knowledgeWrite"
+          :can-review="canWrite.knowledgeReview"
+          :action-loading="knowledge.actionLoading"
+          :action-error="knowledge.actionError"
+          :action-notice="knowledge.actionNotice"
+          @search="searchKnowledge"
+          @select="selectKnowledge"
+          @retry="loadKnowledge()"
+          @create="createKnowledgeArticle"
+          @update="updateKnowledgeArticle"
+          @submit-review="submitKnowledgeReview"
+          @review="reviewKnowledgeArticle"
+          @comment="addKnowledgeComment"
         />
       </main>
     </div>

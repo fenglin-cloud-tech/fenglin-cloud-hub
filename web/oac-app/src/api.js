@@ -34,8 +34,16 @@
 //   POST   /api/oac/tasks
 //   PUT    /api/oac/tasks/{taskId}               状态流转按 TASK_ACTIONS 换算为 status
 //   POST   /api/oac/tasks/{taskId}/comments
+//
+// 档案管理与知识库：oac.yaml 由后端扩展，契约未就绪期间按 REST 约定实现，
+// 路径、查询参数与出参适配集中在 src/adapters/archive.js 与 src/adapters/knowledge.js。
+//   /api/oac/archive/**.  档案分类、案卷与卷内文件、保管期限到期提醒、借阅审批归还、版本与访问日志
+//   /api/oac/knowledge/**. 知识空间与分类、文章与版本、评论、附件元数据、发布与审核
 import { mockTransport } from './mock/transport'
 import { TASK_ACTIONS } from './constants'
+import { createArchiveApi } from './adapters/archive'
+import { createKnowledgeApi } from './adapters/knowledge'
+import { localIso, toParagraphs } from './adapters/shared'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
 const MOCK_STORAGE_KEY = 'fl.oac.mock'
@@ -101,30 +109,10 @@ function unwrap(payload) {
 
 // ---------------------------------------------------------------- 真实接口适配
 // 后端时间为 UTC ISO-8601，界面统一按本地时区展示与比较，故在此统一转成本地日期时间文本
-function localIso(value) {
-  if (!value) {
-    return ''
-  }
-  const date = new Date(String(value).replace(' ', 'T'))
-  if (Number.isNaN(date.getTime())) {
-    return String(value)
-  }
-  const pad = item => String(item).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
 function todayISO() {
   const now = new Date()
   const pad = item => String(item).padStart(2, '0')
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
-function toParagraphs(text) {
-  return String(text || '')
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean)
 }
 
 function mapAttachment(file) {
@@ -403,8 +391,13 @@ export function createApi({ token, apiBase = BASE, mock = isMockEnabled(), trans
     return mapMeeting(detail, minutes)
   }
 
+  const archiveApi = createArchiveApi({ request, withQuery })
+  const knowledgeApi = createKnowledgeApi({ request, withQuery })
+
   return {
     mock: Boolean(mockLayer),
+    ...archiveApi,
+    ...knowledgeApi,
 
     overview: async () => {
       if (mockLayer) {

@@ -3307,3 +3307,512 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- 档案管理 ---------- */
+
+.oac-archive-layout,
+.oac-knowledge-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.oac-archive-main,
+.oac-knowledge-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.oac-archive-split {
+  grid-template-columns: minmax(300px, 0.95fr) minmax(0, 1.15fr);
+}
+
+.oac-archive-list,
+.oac-knowledge-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.oac-archive-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--oac-line-soft);
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.oac-archive-row:last-child {
+  border-bottom: 0;
+}
+
+.oac-archive-row:hover {
+  background: #f7f9f8;
+}
+
+.oac-archive-row.active {
+  background: var(--oac-azure-soft);
+  box-shadow: inset 3px 0 0 var(--oac-azure);
+}
+
+.oac-archive-glyph {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  border: 1px solid var(--oac-line);
+  border-left: 3px solid var(--oac-brass);
+  background: #fff;
+  color: var(--oac-navy);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.oac-archive-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.oac-archive-name-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oac-archive-name {
+  color: var(--oac-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.oac-archive-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin-top: 4px;
+  color: var(--oac-muted);
+  font-size: 11px;
+}
+
+.oac-archive-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.oac-archive-reminder {
+  margin-top: 8px;
+  padding: 10px 9px;
+  border-top: 1px dashed var(--oac-line);
+  background: var(--oac-brass-soft);
+  border-radius: 3px;
+}
+
+.oac-archive-reminder strong {
+  display: block;
+  margin: 2px 0 7px;
+  color: var(--oac-navy);
+  font-size: 12px;
+}
+
+.oac-reminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--oac-body);
+  font-size: 11.5px;
+}
+
+.oac-archive-reminder p {
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.oac-retention-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--oac-line);
+  border-left: 3px solid var(--oac-brass);
+  background: #fbfaf6;
+}
+
+.oac-retention-banner.is-ok {
+  border-left-color: var(--oac-ok);
+  background: var(--oac-ok-soft);
+}
+
+.oac-retention-banner.is-warn {
+  border-left-color: var(--oac-warn);
+  background: var(--oac-warn-soft);
+}
+
+.oac-retention-banner.is-danger {
+  border-left-color: var(--oac-danger);
+  background: var(--oac-danger-soft);
+}
+
+.oac-retention-banner strong {
+  display: block;
+  color: var(--oac-ink);
+  font-size: 12.5px;
+}
+
+.oac-retention-banner .oac-muted {
+  font-size: 11.5px;
+}
+
+.oac-section-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 14px;
+  border-bottom: 1px solid var(--oac-line);
+  overflow-x: auto;
+}
+
+.oac-section-tab {
+  position: relative;
+  padding: 7px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--oac-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.oac-section-tab:hover {
+  color: var(--oac-navy);
+}
+
+.oac-section-tab.active {
+  color: var(--oac-navy);
+  font-weight: 600;
+}
+
+.oac-section-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--oac-brass);
+}
+
+.oac-file-table th,
+.oac-file-table td {
+  font-size: 11.5px;
+  vertical-align: top;
+}
+
+.oac-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oac-log-item {
+  padding: 9px 11px;
+  border: 1px solid var(--oac-line-soft);
+  background: #fbfcfc;
+}
+
+.oac-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oac-log-head strong {
+  color: var(--oac-ink);
+  font-size: 12px;
+}
+
+.oac-log-item p {
+  margin: 3px 0;
+  font-size: 11.5px;
+  color: var(--oac-body);
+}
+
+.oac-log-item .oac-muted {
+  font-size: 11px;
+}
+
+.oac-borrow-card {
+  padding: 4px 0;
+}
+
+.oac-borrow-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.oac-borrow-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--oac-line-soft);
+}
+
+.oac-borrow-item:last-child {
+  border-bottom: 0;
+}
+
+.oac-borrow-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.oac-borrow-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.oac-borrow-code {
+  color: var(--oac-brass);
+  font-size: 11.5px;
+}
+
+.oac-borrow-title {
+  margin-top: 4px;
+  color: var(--oac-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.oac-borrow-file {
+  margin-top: 2px;
+  color: var(--oac-muted);
+  font-size: 11.5px;
+}
+
+.oac-borrow-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 7px 0 4px;
+}
+
+.oac-borrow-meta dt {
+  color: var(--oac-muted);
+  font-size: 10.5px;
+}
+
+.oac-borrow-meta dd {
+  color: var(--oac-body);
+  font-size: 11.5px;
+}
+
+.oac-borrow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 120px;
+}
+
+.oac-borrow-hint {
+  font-size: 11px;
+  text-align: right;
+}
+
+/* ---------- 知识库 ---------- */
+
+.oac-knowledge-split {
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.12fr);
+}
+
+.oac-knowledge-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--oac-line);
+}
+
+.oac-knowledge-cats > .oac-muted {
+  padding: 2px 6px 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+}
+
+.oac-knowledge-cat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--oac-body);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.oac-knowledge-cat:hover {
+  background: #f4f7f6;
+}
+
+.oac-knowledge-cat.active {
+  background: var(--oac-brass-soft);
+  color: var(--oac-navy);
+  font-weight: 600;
+}
+
+.oac-knowledge-row {
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--oac-line-soft);
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.oac-knowledge-row:last-child {
+  border-bottom: 0;
+}
+
+.oac-knowledge-row:hover {
+  background: #f7f9f8;
+}
+
+.oac-knowledge-row.active {
+  background: var(--oac-azure-soft);
+  box-shadow: inset 3px 0 0 var(--oac-azure);
+}
+
+.oac-knowledge-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oac-knowledge-title {
+  color: var(--oac-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.oac-knowledge-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--oac-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.oac-knowledge-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 7px;
+  color: var(--oac-muted);
+  font-size: 11px;
+}
+
+.oac-knowledge-content {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  line-height: 1.8;
+  resize: vertical;
+}
+
+.oac-knowledge-editor {
+  width: min(760px, 94vw);
+}
+
+/* ---------- 档案与知识响应式 ---------- */
+
+@media (max-width: 1180px) {
+  .oac-archive-layout,
+  .oac-knowledge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oac-archive-split,
+  .oac-knowledge-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oac-archive-layout > .oac-folder-rail,
+  .oac-knowledge-layout > .oac-folder-rail {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .oac-archive-layout .oac-folder-head,
+  .oac-knowledge-layout .oac-folder-head {
+    width: 100%;
+  }
+
+  .oac-archive-layout .oac-folder-item,
+  .oac-knowledge-layout .oac-folder-item {
+    width: auto;
+  }
+
+  .oac-archive-reminder,
+  .oac-knowledge-cats,
+  .oac-knowledge-layout .oac-folder-foot {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .oac-borrow-item {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .oac-borrow-actions {
+    justify-content: flex-start;
+  }
+
+  .oac-borrow-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oac-retention-banner {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+
+@container (max-width: 980px) {
+  .oac-archive-layout,
+  .oac-knowledge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oac-archive-split,
+  .oac-knowledge-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

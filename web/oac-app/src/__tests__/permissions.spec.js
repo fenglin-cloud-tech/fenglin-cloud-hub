@@ -19,8 +19,30 @@ describe('协同办公权限', () => {
       announcement: false,
       document: false,
       meeting: false,
-      task: true
+      task: true,
+      archiveWrite: false,
+      archiveApprove: false,
+      knowledgeWrite: false,
+      knowledgeReview: false
     })
+  })
+
+  it('档案与知识库权限点分别控制页签与动作', () => {
+    expect(canAccessTab([OAC_PERMISSIONS.ARCHIVE_READ], 'archive')).toBe(true)
+    expect(canAccessTab([OAC_PERMISSIONS.READ], 'archive')).toBe(false)
+    expect(canAccessTab([OAC_PERMISSIONS.KNOWLEDGE_READ], 'knowledge')).toBe(true)
+    expect(canAccessTab([OAC_PERMISSIONS.ARCHIVE_READ], 'knowledge')).toBe(false)
+
+    const canWrite = permissionSummary([
+      OAC_PERMISSIONS.ARCHIVE_READ,
+      OAC_PERMISSIONS.ARCHIVE_APPROVE,
+      OAC_PERMISSIONS.KNOWLEDGE_READ,
+      OAC_PERMISSIONS.KNOWLEDGE_REVIEW
+    ])
+    expect(canWrite.archiveApprove).toBe(true)
+    expect(canWrite.archiveWrite).toBe(false)
+    expect(canWrite.knowledgeReview).toBe(true)
+    expect(canWrite.knowledgeWrite).toBe(false)
   })
 
   it('缺少 oac:read 时判定无访问权限', () => {

@@ -143,7 +143,7 @@ const APP_MANIFEST_OVERRIDES = {
   // 协同域占位由前端接管为可启动的协同办公微应用
   'fl-oa': {
     name: '丰麟云协同·协同办公',
-    description: '协同首页、公告与已读回执、文档库与版本、会议室预约与纪要、日程与任务协作',
+    description: '协同首页、公告与已读回执、文档库与版本、会议室预约与纪要、日程与任务协作、档案管理与知识库',
     entryPath: '/apps/oac',
     subscription: 'SUBSCRIBED',
     availability: 'READY'
@@ -237,6 +237,9 @@ export const BI_DASHBOARD_APP_ID = 'fl-bi-dashboard'
 export const BI_ANALYSIS_APP_ID = 'fl-bi-analysis'
 export const BI_METRIC_APP_ID = 'fl-bi-metric'
 
+export const OAC_ARCHIVE_APP_ID = 'fl-oac-archive'
+export const OAC_KNOWLEDGE_APP_ID = 'fl-oac-knowledge'
+
 const BI_DASHBOARD_ENTRY = {
   appId: BI_DASHBOARD_APP_ID,
   name: '经营分析驾驶舱',
@@ -265,6 +268,26 @@ const BI_METRIC_ENTRY = {
   description: '指标口径、版本与负责人、指标血缘，以及数据资产目录、质量规则与业务术语表',
   initial: '标',
   entryPath: '/apps/bi?tab=metric'
+}
+
+const OAC_ARCHIVE_ENTRY = {
+  appId: OAC_ARCHIVE_APP_ID,
+  name: '丰麟云协同·档案管理',
+  brand: '丰麟云协同',
+  domain: 'OA',
+  description: '档案分类、案卷与卷内文件、保管期限与到期提醒、借阅申请审批归还、版本与访问日志',
+  initial: '案',
+  entryPath: '/apps/oac?tab=archive'
+}
+
+const OAC_KNOWLEDGE_ENTRY = {
+  appId: OAC_KNOWLEDGE_APP_ID,
+  name: '丰麟云协同·知识库',
+  brand: '丰麟云协同',
+  domain: 'OA',
+  description: '知识空间与分类、文章与版本历史、评论、附件元数据、全文检索、发布审核与可见性标识',
+  initial: '知',
+  entryPath: '/apps/oac?tab=knowledge'
 }
 
 const PM_EXECUTION_ENTRY = {
@@ -481,6 +504,19 @@ export function appendBiEntries(apps = [], keyword = '') {
   const existing = new Set(list.map(app => app?.appId))
   const text = String(keyword || '').trim().toLowerCase()
   const entries = [BI_DASHBOARD_ENTRY, BI_ANALYSIS_ENTRY, BI_METRIC_ENTRY]
+    .filter(entry => !text || [entry.name, entry.brand, entry.domain]
+      .some(value => String(value).toLowerCase().includes(text)))
+    .filter(entry => !existing.has(entry.appId))
+    .map(entry => ({ ...entry, subscription: 'SUBSCRIBED', availability: 'READY', lastUsedAt: '' }))
+  return [...list, ...entries]
+}
+
+// 协同域档案管理与知识库复用协同办公微应用，按页签深链，后端清单未提供时也并列展示
+export function appendOacEntries(apps = [], keyword = '') {
+  const list = Array.isArray(apps) ? apps : []
+  const existing = new Set(list.map(app => app?.appId))
+  const text = String(keyword || '').trim().toLowerCase()
+  const entries = [OAC_ARCHIVE_ENTRY, OAC_KNOWLEDGE_ENTRY]
     .filter(entry => !text || [entry.name, entry.brand, entry.domain]
       .some(value => String(value).toLowerCase().includes(text)))
     .filter(entry => !existing.has(entry.appId))

@@ -135,3 +135,150 @@ describe('协同办公演示数据服务', () => {
     expect(updated.size).toBe(2600000)
   })
 })
+
+describe('档案管理演示数据服务', () => {
+  it('案卷列表带保管期限与到期提醒，详情含卷内文件、版本与访问日志', () => {
+    const transport = setup()
+    const page = transport.handle('/api/oac/archive/volumes?page=1&size=100')
+
+    expect(page.total).toBe(6)
+    const expired = page.items.find(item => item.id === 'ar_002')
+    const dueSoon = page.items.find(item => item.id === 'ar_003')
+    expect(expired.retentionStatus).toBe('EXPIRED')
+    expect(expired.daysToExpire).toBeLessThan(0)
+    expect(dueSoon.retentionStatus).toBe('DUE_SOON')
+    expect(dueSoon.daysToExpire).toBeGreaterThan(0)
+
+    const detail = transport.handle('/api/oac/archive/volumes/ar_001')
+    expect(detail.files).toHaveLength(4)
+    expect(detail.retention).toBe('PERMANENT')
+
+    const versions = transport.handle('/api/oac/archive/volumes/ar_001/versions')
+    expect(versions[0].current).toBe(true)
+
+    const logs = transport.handle('/api/oac/archive/volumes/ar_001/access-logs')
+    expect(logs.some(item => item.user === '陈亦然')).toBe(true)
+  })
+
+  it('借阅申请、审批与归还形成完整生命周期', () => {
+    const transport = setup()
+    const created = transport.handle('/api/oac/archive/borrows', {
+      method: 'POST',
+      body: {
+        volumeId: 'ar_003',
+        fileId: 'af_022',
+        borrowType: 'COPY',
+        purpose: '核对保密与数据处理条款',
+        days: 5
+      }
+    })
+    expect(created.status).toBe('PENDING')
+
+    expect(() => transport.handle('/api/oac/archive/borrows', {
+      method: 'POST',
+      body: { volumeId: 'ar_003', purpose: '重复申请', days: 3 }
+    })).toThrow('进行中的借阅申请')
+
+    const approved = transport.handle(`/api/oac/archive/borrows/${created.id}/approve`, {
+      method: 'POST',
+      body: { approved: true, comment: '同意复制' }
+    })
+    expect(approved.status).toBe('APPROVED')
+    expect(approved.dueAt).toBeTruthy()
+    expect(approved.approver).toBe('陈亦然')
+
+    const returned = transport.handle(`/api/oac/archive/borrows/${created.id}/return`, {
+      method: 'POST'
+    })
+    expect(returned.status).toBe('RETURNED')
+    expect(returned.returnedAt).toBeTruthy()
+  })
+
+  it('借阅驳回需形成可追溯记录，非待审批记录不可重复审批', () => {
+    const transport = setup()
+    const rejected = transport.handle('/api/oac/archive/borrows/br_001/approve', {
+      method: 'POST',
+      body: { approved: false, comment: '请改为申请财务中心数据证明' }
+    })
+    expect(rejected.status).toBe('REJECTED')
+    expect(rejected.comment).toBe('请改为申请财务中心数据证明')
+
+    expect(() => transport.handle('/api/oac/archive/borrows/br_001/approve', {
+      method: 'POST',
+      body: { approved: true }
+    })).toThrow('只有待审批的借阅申请可以审批')
+  })
+})
+
+describe('知识库演示数据服务', () => {
+  it('按空间、状态与关键词检索文章并返回可见性标识', () => {
+    const transport = setup()
+    const all = transport.handle('/api/oac/knowledge/articles?page=1&size=100')
+    expect(all.total).toBe(6)
+    expect(all.items.find(item => item.id === 'ka_002').visibility).toBe('DEPARTMENT')
+
+    const pending = transport.handle('/api/oac/knowledge/articles?status=PENDING')
+    expect(pending.items.map(item => item.id)).toEqual(['ka_003'])
+
+    const searched = transport.handle('/api/oac/knowledge/articles?keyword=等保三级')
+    expect(searched.items.some(item => item.id === 'ka_002' || item.id === 'ka_005')).toBe(true)
+  })
+
+  it('新建文章经提交审核与审核通过后发布，版本与评论同步留痕', () => {
+    const transport = setup()
+    const created = transport.handle('/api/oac/knowledge/articles', {
+      method: 'POST',
+      body: {
+        spaceId: 'ks_product',
+        categoryId: 'kc_workbench',
+        title: '档案借阅联调说明',
+        summary: '联调口径',
+        content: '第一段\n第二段',
+        visibility: 'DEPARTMENT',
+        tags: ['联调', '档案']
+      }
+    })
+    expect(created.status).toBe('DRAFT')
+    expect(created.content).toEqual(['第一段', '第二段'])
+
+    const submitted = transport.handle(`/api/oac/knowledge/articles/${created.id}/submit`, {
+      method: 'POST'
+    })
+    expect(submitted.status).toBe('PENDING')
+
+    const published = transport.handle(`/api/oac/knowledge/articles/${created.id}/review`, {
+      method: 'POST',
+      body: { approved: true, comment: '同意发布' }
+    })
+    expect(published.status).toBe('PUBLISHED')
+    expect(published.reviewer).toBe('陈亦然')
+
+    const commented = transport.handle(`/api/oac/knowledge/articles/${created.id}/comments`, {
+      method: 'POST',
+      body: { content: '联调通过，补充归档路径。' }
+    })
+    expect(commented.comments.at(-1).content).toBe('联调通过，补充归档路径。')
+  })
+
+  it('编辑已发布文章生成新版本并回退为草稿，需重新提交审核', () => {
+    const transport = setup()
+    const updated = transport.handle('/api/oac/knowledge/articles/ka_001', {
+      method: 'PUT',
+      body: {
+        title: '协同办公公告与已读回执操作指引',
+        content: '更新后的第一段\n更新后的第二段',
+        changeNote: '补充档案借阅章节'
+      }
+    })
+    expect(updated.status).toBe('DRAFT')
+    expect(updated.version).toBe('v1.4')
+    expect(updated.versions[0].version).toBe('v1.4')
+    expect(updated.versions[0].current).toBe(true)
+    expect(updated.versions[1].current).toBe(false)
+
+    expect(() => transport.handle('/api/oac/knowledge/articles/ka_001/review', {
+      method: 'POST',
+      body: { approved: true }
+    })).toThrow('只有待审核的文章可以审核')
+  })
+})
