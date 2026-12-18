@@ -16,7 +16,13 @@ export const FIN_PERMISSIONS = {
   AP_READ: 'fin:ap:read',
   AP_WRITE: 'fin:ap:write',
   AP_REGISTER: 'fin:ap:register',
-  AP_PAYMENT: 'fin:ap:payment'
+  AP_PAYMENT: 'fin:ap:payment',
+  BUDGET_READ: 'fin:budget:read',
+  BUDGET_WRITE: 'fin:budget:write',
+  BUDGET_APPROVE: 'fin:budget:approve',
+  TAX_READ: 'fin:tax:read',
+  TAX_WRITE: 'fin:tax:write',
+  TAX_FILE: 'fin:tax:file'
 }
 
 export const ACCOUNT_CATEGORIES = [
@@ -83,6 +89,8 @@ export const TABS = [
   { key: 'vouchers', label: '凭证', permission: 'fin:read' },
   { key: 'ar', label: '应收与收入', permission: 'fin:ar:read' },
   { key: 'ap', label: '应付与结算', permission: 'fin:ap:read' },
+  { key: 'budget', label: '全面预算', permission: 'fin:budget:read' },
+  { key: 'tax', label: '税务与发票', permission: 'fin:tax:read' },
   { key: 'periods', label: '期间管理', permission: 'fin:read' },
   { key: 'reports', label: '财务报表', permission: 'fin:report:read' }
 ]
@@ -90,6 +98,8 @@ export const TABS = [
 export const TAB_PERMISSION_LABELS = {
   'fin:ar:read': '查看应收与收入',
   'fin:ap:read': '查看应付与结算',
+  'fin:budget:read': '查看全面预算',
+  'fin:tax:read': '查看税务与发票',
   'fin:report:read': '查看财务报表'
 }
 
@@ -124,9 +134,15 @@ export const PERSONAS = [
       'fin:ap:read',
       'fin:ap:write',
       'fin:ap:register',
-      'fin:ap:payment'
+      'fin:ap:payment',
+      'fin:budget:read',
+      'fin:budget:write',
+      'fin:budget:approve',
+      'fin:tax:read',
+      'fin:tax:write',
+      'fin:tax:file'
     ],
-    note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证'
+    note: '全部财务会计权限；受三权分离约束，不能审核/记账本人制单的凭证，也不能审批本人编制的预算版本'
   },
   {
     key: 'maker',
@@ -142,16 +158,30 @@ export const PERSONAS = [
       'fin:ar:issue',
       'fin:ap:read',
       'fin:ap:write',
-      'fin:ap:register'
+      'fin:ap:register',
+      'fin:budget:read',
+      'fin:budget:write',
+      'fin:tax:read',
+      'fin:tax:write',
+      'fin:tax:file'
     ],
-    note: '可维护科目、制单、开票与发票登记，无收款/付款核销权限'
+    note: '可维护科目、制单、开票与发票登记，可编制预算、维护税码，无收款/付款核销与预算审批权限'
   },
   {
     key: 'reviewer',
     label: '审核会计',
     roles: ['FIN_REVIEWER'],
-    permissions: ['fin:read', 'fin:voucher:review', 'fin:report:read', 'fin:ar:read', 'fin:ap:read'],
-    note: '仅审核待审核凭证并查看往来，不可制单、开票或收付款'
+    permissions: [
+      'fin:read',
+      'fin:voucher:review',
+      'fin:report:read',
+      'fin:ar:read',
+      'fin:ap:read',
+      'fin:budget:read',
+      'fin:budget:approve',
+      'fin:tax:read'
+    ],
+    note: '仅审核待审核凭证、审批预算版本并查看往来与税务，不可制单、编制预算或办理涉税业务'
   },
   {
     key: 'readonly',

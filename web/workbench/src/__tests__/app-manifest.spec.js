@@ -135,6 +135,27 @@ describe('工作台应用清单接管', () => {
     expect(ap.availability).toBe('READY')
   })
 
+  it('全面预算与税务占位也接管为可启动入口', () => {
+    const budget = normalizeAppManifest({
+      appId: 'fl-fin-budget',
+      name: '丰麟云财务·全面预算',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    const tax = normalizeAppManifest({
+      appId: 'fl-fin-tax',
+      name: '丰麟云财务·税务与发票',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(budget.entryPath).toBe('/apps/fin?tab=budget')
+    expect(budget.availability).toBe('READY')
+    expect(tax.entryPath).toBe('/apps/fin?tab=tax')
+    expect(tax.availability).toBe('READY')
+  })
+
   it('应收与应付入口在财务会计之后展开并指向对应页签', () => {
     const apps = expandAppEntries([
       { appId: 'fl-fin', name: '丰麟云财务·财务会计', subscription: 'SUBSCRIBED' },
@@ -144,12 +165,18 @@ describe('工作台应用清单接管', () => {
       'fl-fin',
       'fl-fin-ar',
       'fl-fin-ap',
+      'fl-fin-budget',
+      'fl-fin-tax',
       'fl-asset'
     ])
     expect(apps[1].entryPath).toBe('/apps/fin?tab=ar')
     expect(apps[1].name).toBe('丰麟云财务·应收与收入')
     expect(apps[2].entryPath).toBe('/apps/fin?tab=ap')
     expect(apps[2].name).toBe('丰麟云财务·应付与结算')
+    expect(apps[3].entryPath).toBe('/apps/fin?tab=budget')
+    expect(apps[3].name).toBe('丰麟云财务·全面预算')
+    expect(apps[4].entryPath).toBe('/apps/fin?tab=tax')
+    expect(apps[4].name).toBe('丰麟云财务·税务与发票')
   })
 
   it('应收应付入口不重复展开已存在的清单项', () => {

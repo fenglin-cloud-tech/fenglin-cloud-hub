@@ -9,6 +9,8 @@ import PeriodsView from './components/PeriodsView.vue'
 import ReportsView from './components/ReportsView.vue'
 import ArView from './ar/ArView.vue'
 import ApView from './ap/ApView.vue'
+import BudgetView from './budget/BudgetView.vue'
+import TaxView from './tax/TaxView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   FIN_PERMISSIONS,
@@ -89,8 +91,12 @@ function resolveInitialTab() {
 const activeTab = ref(resolveInitialTab())
 const arKey = ref(0)
 const apKey = ref(0)
+const budgetKey = ref(0)
+const taxKey = ref(0)
 const arSection = props.initialTab === 'ar' ? '' : readParam('asec')
 const apSection = props.initialTab === 'ap' ? '' : readParam('psec')
+const budgetSection = props.initialTab === 'budget' ? '' : readParam('bsec')
+const taxSection = props.initialTab === 'tax' ? '' : readParam('tsec')
 
 const client = computed(() =>
   createApi({
@@ -136,10 +142,12 @@ const periods = reactive({ items: [], loading: false, error: '', selectedId: '',
 const editor = reactive({ open: false, mode: 'create', voucher: null, saving: false, error: '' })
 
 const tabs = computed(() => TABS.map(tab => ({ ...tab, locked: !canTab(tab) })))
-const isPartyTab = computed(() => activeTab.value === 'ar' || activeTab.value === 'ap')
+const isPartyTab = computed(() => ['ar', 'ap', 'budget', 'tax'].includes(activeTab.value))
 const headerTitle = computed(() => {
   if (activeTab.value === 'ar') return '应收与收入'
   if (activeTab.value === 'ap') return '应付与结算'
+  if (activeTab.value === 'budget') return '全面预算'
+  if (activeTab.value === 'tax') return '税务与发票'
   return '财务会计'
 })
 const headerSubtitle = computed(() => {
@@ -148,6 +156,12 @@ const headerSubtitle = computed(() => {
   }
   if (activeTab.value === 'ap') {
     return '供应商主数据 · 采购发票 · 付款核销 · 账龄分析 · 预付款'
+  }
+  if (activeTab.value === 'budget') {
+    return '预算模型 · 版本编制 · 提交审批锁定 · 执行数 · 差异分析与预算检查'
+  }
+  if (activeTab.value === 'tax') {
+    return '税率税码 · 发票池 · 查验登记 · 增值税与附加税 · 企业所得税 · 税款缴纳 · 税务台账'
   }
   return '会计科目 · 凭证处理 · 期间关账 · 法定报表'
 })
@@ -347,6 +361,12 @@ function refreshAll() {
   if (activeTab.value === 'ap') {
     apKey.value += 1
   }
+  if (activeTab.value === 'budget') {
+    budgetKey.value += 1
+  }
+  if (activeTab.value === 'tax') {
+    taxKey.value += 1
+  }
 }
 
 function switchTab(key) {
@@ -373,6 +393,12 @@ function switchTab(key) {
   }
   if (key === 'ap') {
     apKey.value += 1
+  }
+  if (key === 'budget') {
+    budgetKey.value += 1
+  }
+  if (key === 'tax') {
+    taxKey.value += 1
   }
 }
 
@@ -554,6 +580,12 @@ function changePersona(key) {
   if (activeTab.value === 'ap') {
     apKey.value += 1
   }
+  if (activeTab.value === 'budget') {
+    budgetKey.value += 1
+  }
+  if (activeTab.value === 'tax') {
+    taxKey.value += 1
+  }
   showToast(`已切换到「${persona.label}」视角（演示）`)
 }
 
@@ -592,7 +624,23 @@ function toggleMock() {
   if (activeTab.value === 'ap') {
     apKey.value += 1
   }
+  if (activeTab.value === 'budget') {
+    budgetKey.value += 1
+  }
+  if (activeTab.value === 'tax') {
+    taxKey.value += 1
+  }
   showToast(mockEnabled.value ? '已切换到演示数据' : '已切换到真实接口 /api/fin/**，请确认网关已就绪')
+}
+
+function openVoucherFromTax(entry) {
+  const target = entry?.voucherNo || ''
+  activeTab.value = 'vouchers'
+  selectedVoucherId.value = ''
+  detail.value = null
+  vouchers.filters = { period: entry?.period || period.value, status: 'ALL', keyword: '' }
+  loadVouchers(1)
+  showToast(target ? `凭证 ${target} 已记账，已跳转至凭证列表` : '已跳转至凭证列表')
 }
 
 onMounted(async () => {
@@ -724,6 +772,24 @@ onBeforeUnmount(() => {
           :client="client"
           :permissions="effectivePermissions"
           :initial-section="apSection"
+        />
+
+        <BudgetView
+          v-else-if="activeTab === 'budget'"
+          :key="`budget-${budgetKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :user-name="activeUserName"
+          :initial-section="budgetSection"
+        />
+
+        <TaxView
+          v-else-if="activeTab === 'tax'"
+          :key="`tax-${taxKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="taxSection"
+          @open-voucher="openVoucherFromTax"
         />
 
         <PeriodsView
