@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expandAppEntries, normalizeAppManifest } from '../constants'
+import { appendBiEntries, expandAppEntries, normalizeAppManifest } from '../constants'
 
 describe('工作台应用清单接管', () => {
   it('资产占位在后端未订阅时也接管为可启动的固定资产入口', () => {
@@ -326,5 +326,31 @@ describe('工作台应用清单接管', () => {
       { appId: 'fl-prj', name: '丰麟云项目', subscription: 'NOT_SUBSCRIBED' }
     ])
     expect(closed.map(item => item.appId)).toEqual(['fl-prj'])
+  })
+
+  it('数据域清单始终并列展开驾驶舱 / 自助分析 / 指标资产三个入口', () => {
+    const apps = appendBiEntries([
+      { appId: 'fl-exp', name: '丰麟云财务·费用报销', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-exp',
+      'fl-bi-dashboard',
+      'fl-bi-analysis',
+      'fl-bi-metric'
+    ])
+    expect(apps[1].entryPath).toBe('/apps/bi?tab=dashboard')
+    expect(apps[2].entryPath).toBe('/apps/bi?tab=analysis')
+    expect(apps[3].entryPath).toBe('/apps/bi?tab=metric')
+    expect(apps.slice(1).every(item => item.subscription === 'SUBSCRIBED')).toBe(true)
+  })
+
+  it('数据域入口不重复追加，关键词搜索只保留匹配入口', () => {
+    const existing = appendBiEntries([
+      { appId: 'fl-bi-dashboard', name: '经营分析驾驶舱', subscription: 'SUBSCRIBED' }
+    ])
+    expect(existing.filter(item => item.appId === 'fl-bi-dashboard')).toHaveLength(1)
+
+    const searched = appendBiEntries([], '指标')
+    expect(searched.map(item => item.appId)).toEqual(['fl-bi-metric'])
   })
 })

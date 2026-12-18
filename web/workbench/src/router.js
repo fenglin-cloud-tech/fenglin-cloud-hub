@@ -16,6 +16,7 @@ import OacAppView from './views/OacAppView.vue'
 import ScmAppView from './views/ScmAppView.vue'
 import CrmAppView from './views/CrmAppView.vue'
 import PmAppView from './views/PmAppView.vue'
+import BiAppView from './views/BiAppView.vue'
 
 const routes = [
   { path: '/', redirect: '/workbench' },
@@ -34,7 +35,8 @@ const routes = [
   { path: '/apps/oac', name: 'oac', component: OacAppView, meta: { requiresTenant: true } },
   { path: '/apps/scm', name: 'scm', component: ScmAppView, meta: { requiresTenant: true } },
   { path: '/apps/crm', name: 'crm', component: CrmAppView, meta: { requiresTenant: true } },
-  { path: '/apps/pm', name: 'pm', component: PmAppView, meta: { requiresTenant: true } }
+  { path: '/apps/pm', name: 'pm', component: PmAppView, meta: { requiresTenant: true } },
+  { path: '/apps/bi', name: 'bi', component: BiAppView, meta: { requiresTenant: true } }
 ]
 
 export const router = createRouter({
