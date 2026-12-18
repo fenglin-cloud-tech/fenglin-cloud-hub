@@ -38,6 +38,7 @@
     <module>domains/scm</module>
     <module>domains/crm</module>
     <module>domains/pm</module>
+    <module>domains/bi</module>
   </modules>
 
   <properties>

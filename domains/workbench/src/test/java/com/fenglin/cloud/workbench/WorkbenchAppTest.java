@@ -35,9 +35,9 @@ class WorkbenchAppTest {
     void catalogReturnsSubscribedAndAvailableApps() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(29))
+                .andExpect(jsonPath("$.data.subscribedCount").value(31))
                 .andExpect(jsonPath("$.data.availableCount").value(2))
-                .andExpect(jsonPath("$.data.items.length()").value(31))
+                .andExpect(jsonPath("$.data.items.length()").value(33))
                 .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-exp"))
                 .andExpect(jsonPath("$.data.subscribed[0].availability").value("READY"))
                 .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/expense"))
@@ -63,10 +63,14 @@ class WorkbenchAppTest {
     void keywordMatchesNameBrandAndDomain() throws Exception {
         mockMvc.perform(as(get("/api/workbench/apps?keyword=资产"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-asset"))
-                .andExpect(jsonPath("$.data.subscribed[0].name").value("固定资产"))
-                .andExpect(jsonPath("$.data.subscribed[0].entryPath").value("/apps/eam"));
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.subscribed[0].appId").value("fl-bi-metric"))
+                .andExpect(jsonPath("$.data.subscribed[0].name").value("指标与数据资产"))
+                .andExpect(jsonPath("$.data.subscribed[0].entryPath")
+                        .value("/apps/bi?tab=metric"))
+                .andExpect(jsonPath("$.data.subscribed[1].appId").value("fl-asset"))
+                .andExpect(jsonPath("$.data.subscribed[1].name").value("固定资产"))
+                .andExpect(jsonPath("$.data.subscribed[1].entryPath").value("/apps/eam"));
     }
 
     @Test
@@ -103,7 +107,7 @@ class WorkbenchAppTest {
 
         mockMvc.perform(as(get("/api/workbench/apps"), "tnt_demo", "workbench:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscribedCount").value(30))
+                .andExpect(jsonPath("$.data.subscribedCount").value(32))
                 .andExpect(jsonPath("$.data.availableCount").value(1));
     }
 
