@@ -8,6 +8,8 @@ import DirectoryView from './components/DirectoryView.vue'
 import EmployeeForm from './components/EmployeeForm.vue'
 import StatusState from './components/StatusState.vue'
 import AttendanceView from './attendance/AttendanceView.vue'
+import RecruitView from './recruit/RecruitView.vue'
+import PerformanceView from './performance/PerformanceView.vue'
 import { createApi, isMockEnabled, persistMockEnabled } from './api'
 import {
   HCM_PERMISSIONS,
@@ -16,7 +18,7 @@ import {
   personaByPermissions,
   resolveViewMode
 } from './permissions'
-import { PERSONAS, SELF_TABS, TABS } from './constants'
+import { PERSONAS, SELF_TABS, TAB_PERMISSION_LABELS, TABS } from './constants'
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -75,13 +77,40 @@ const client = computed(() => createApi({
   mock: mockEnabled.value
 }))
 
-const activeTab = ref(
-  [...TABS, ...SELF_TABS].some(item => item.key === readParam('tab'))
-    ? readParam('tab')
-    : (viewMode.value === 'self' ? 'me' : 'org')
-)
+const activeTab = ref(resolveInitialTab())
 const attendanceSection = readParam('att')
-const tabs = computed(() => (viewMode.value === 'self' ? SELF_TABS : TABS))
+const recruitSection = readParam('rsec')
+const performanceSection = readParam('psec')
+const recruitCandidateId = readParam('candidate')
+const performanceCycleId = readParam('cycle')
+const tabs = computed(() => {
+  const base = viewMode.value === 'self' ? [...SELF_TABS] : [...TABS]
+  // 员工自助视图按权限补充可访问的业务页签（如招聘、绩效），无权限页签不展示
+  if (viewMode.value === 'self') {
+    TABS.filter(tab => tab.permission && permissionSet.value.has(tab.permission))
+      .forEach(tab => {
+        if (!base.some(item => item.key === tab.key)) {
+          base.splice(1, 0, tab)
+        }
+      })
+  }
+  return base
+})
+
+function canTab(tab) {
+  return !tab.permission || permissionSet.value.has(tab.permission)
+}
+
+function resolveInitialTab() {
+  const requested = [...TABS, ...SELF_TABS].find(item => item.key === readParam('tab'))
+  if (requested) {
+    const allowed = !requested.permission || permissionSet.value.has(requested.permission)
+    if (allowed) {
+      return requested.key
+    }
+  }
+  return viewMode.value === 'self' ? 'me' : 'org'
+}
 
 const viewLabel = computed(() => {
   if (viewMode.value === 'admin') return 'HR 管理员视图'
@@ -91,12 +120,24 @@ const viewLabel = computed(() => {
 })
 
 const showAttendance = computed(() => activeTab.value === 'attendance')
-const headerTitle = computed(() => (showAttendance.value ? '考勤与排班' : '组织人事'))
-const headerSubtitle = computed(() =>
-  showAttendance.value
+const showRecruit = computed(() => activeTab.value === 'recruit')
+const showPerformance = computed(() => activeTab.value === 'performance')
+const headerTitle = computed(() => {
+  if (showRecruit.value) return '招聘与人才'
+  if (showPerformance.value) return '绩效与目标'
+  return showAttendance.value ? '考勤与排班' : '组织人事'
+})
+const headerSubtitle = computed(() => {
+  if (showRecruit.value) {
+    return '招聘需求 · 候选人管道 · 面试反馈 · Offer 审批 · 转员工'
+  }
+  if (showPerformance.value) {
+    return '绩效周期 · 目标与 OKR · 自评互评 · 校准与结果'
+  }
+  return showAttendance.value
     ? '今日打卡 · 我的考勤 · 请假加班 · 异常申诉 · 团队与月结'
     : '组织架构 · 编制 · 员工全生命周期 · 通讯录'
-)
+})
 
 const meta = ref({ departments: [], positions: [] })
 const attendanceMeta = ref(null)
@@ -124,7 +165,10 @@ const roster = reactive({
 
 const directory = reactive({ items: [], loading: false, error: '' })
 
-const form = reactive({ open: false, mode: 'onboard', employee: null, key: 0 })
+const form = reactive({ open: false, mode: 'onboard', employee: null, prefill: null, key: 0 })
+const recruitKey = ref(0)
+const performanceKey = ref(0)
+const pendingConversion = ref(null)
 const toast = ref('')
 let toastTimer = null
 
@@ -327,6 +371,15 @@ async function loadSelf(force = false) {
   }
 }
 
+function openTab(tab) {
+  if (!canTab(tab)) {
+    const reason = TAB_PERMISSION_LABELS[tab.permission] || tab.permission
+    showToast(`无法打开「${tab.label}」：当前账号缺少 ${tab.permission} 权限（${reason}）`)
+    return
+  }
+  switchTab(tab.key)
+}
+
 function switchTab(key) {
   activeTab.value = key
   selectedEmployeeId.value = ''
@@ -367,9 +420,10 @@ function resetRoster() {
   loadRoster(1)
 }
 
-function openForm(mode, employee = null) {
+function openForm(mode, employee = null, prefill = null) {
   form.mode = mode
   form.employee = employee
+  form.prefill = prefill
   form.open = true
   form.key += 1
 }
@@ -377,6 +431,26 @@ function openForm(mode, employee = null) {
 function closeForm() {
   form.open = false
   form.employee = null
+  form.prefill = null
+  pendingConversion.value = null
+}
+
+// 招聘「转员工」入口：带候选人信息打开入职办理，提交入职后回写招聘状态
+function handleCandidateConvert(candidate) {
+  if (!candidate) {
+    return
+  }
+  pendingConversion.value = candidate
+  openForm('onboard', null, {
+    name: candidate.name || '',
+    gender: candidate.gender || '男',
+    phone: candidate.phone || '',
+    email: candidate.email || '',
+    departmentId: candidate.departmentId || '',
+    positionId: candidate.positionId || '',
+    employmentType: '全职'
+  })
+  showToast(`已带出候选人「${candidate.name}」的入职信息，请补充工号与入职日期后提交`)
 }
 
 async function handleFormSubmit(payload) {
@@ -396,7 +470,20 @@ async function handleFormSubmit(payload) {
 
 function onFormSubmitted(result) {
   const employee = result?.employee || result
-  showToast(`${form.mode === 'onboard' ? '入职办理' : '员工变更'}已提交：${employee?.name || ''} ${employee?.employeeNo || ''}`.trim())
+  const conversion = pendingConversion.value
+  pendingConversion.value = null
+  if (conversion && employee?.id) {
+    client.value.convertCandidate(conversion.id, { employeeId: employee.id })
+      .then(() => {
+        recruitKey.value += 1
+        showToast(`候选人「${conversion.name}」已转为员工：${employee.name || ''} ${employee.employeeNo || ''}`.trim())
+      })
+      .catch(e => {
+        showToast(`入职已提交，但招聘状态回写失败：${e.message || '请稍后重试'}`)
+      })
+  } else {
+    showToast(`${form.mode === 'onboard' ? '入职办理' : '员工变更'}已提交：${employee?.name || ''} ${employee?.employeeNo || ''}`.trim())
+  }
   loadOrg()
   if (activeTab.value === 'roster') {
     loadRoster(roster.page)
@@ -453,8 +540,20 @@ function changePersona(key) {
   }
   selectedEmployeeId.value = ''
   detail.value = null
-  if (activeTab.value === 'attendance') {
-    attendanceKey.value += 1
+  if (['attendance', 'recruit', 'performance'].includes(activeTab.value)) {
+    const current = [...TABS, ...SELF_TABS].find(item => item.key === activeTab.value)
+    if (current?.permission && !persona.permissions.includes(current.permission)) {
+      activeTab.value = key === 'self' ? 'me' : 'org'
+      if (key === 'self') {
+        loadSelf(true)
+      }
+    } else if (activeTab.value === 'attendance') {
+      attendanceKey.value += 1
+    } else if (activeTab.value === 'recruit') {
+      recruitKey.value += 1
+    } else {
+      performanceKey.value += 1
+    }
     showToast(`已切换到「${persona.label}」视角（演示）`)
     return
   }
@@ -485,6 +584,8 @@ function resetData() {
   directory.error = ''
   attendanceMeta.value = null
   attendanceKey.value += 1
+  recruitKey.value += 1
+  performanceKey.value += 1
 }
 
 function toggleMock() {
@@ -520,6 +621,12 @@ function refreshAll() {
   if (activeTab.value === 'attendance') {
     loadAttendanceMeta()
     attendanceKey.value += 1
+  }
+  if (activeTab.value === 'recruit') {
+    recruitKey.value += 1
+  }
+  if (activeTab.value === 'performance') {
+    performanceKey.value += 1
   }
 }
 
@@ -569,11 +676,14 @@ onBeforeUnmount(() => {
             v-for="tab in tabs"
             :key="tab.key"
             class="hcm-tab"
-            :class="{ active: activeTab === tab.key }"
+            :class="{ active: activeTab === tab.key, 'is-locked': !canTab(tab) }"
             type="button"
-            @click="switchTab(tab.key)"
+            :aria-disabled="!canTab(tab)"
+            :title="canTab(tab) ? tab.label : `缺少 ${tab.permission} 权限，无法打开${tab.label}`"
+            @click="openTab(tab)"
           >
             {{ tab.label }}
+            <span v-if="!canTab(tab)" class="hcm-tab-lock">无权限</span>
           </button>
         </nav>
         <button class="hcm-btn small" type="button" @click="refreshAll">刷新</button>
@@ -651,6 +761,28 @@ onBeforeUnmount(() => {
           @view="openEmployee"
         />
 
+        <RecruitView
+          v-else-if="activeTab === 'recruit'"
+          :key="`recruit-${recruitKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="recruitSection"
+          :initial-candidate-id="recruitCandidateId"
+          :departments="departmentOptions"
+          :positions="positionOptions"
+          @convert="handleCandidateConvert"
+          @changed="loadOrg"
+        />
+
+        <PerformanceView
+          v-else-if="activeTab === 'performance'"
+          :key="`performance-${performanceKey}`"
+          :client="client"
+          :permissions="effectivePermissions"
+          :initial-section="performanceSection"
+          :initial-cycle-id="performanceCycleId"
+        />
+
         <AttendanceView
           v-else-if="activeTab === 'attendance'"
           :key="`attendance-${attendanceKey}`"
@@ -667,6 +799,7 @@ onBeforeUnmount(() => {
       :key="form.key"
       :mode="form.mode"
       :employee="form.employee"
+      :prefill="form.prefill"
       :departments="departmentOptions"
       :positions="positionOptions"
       :options="meta"

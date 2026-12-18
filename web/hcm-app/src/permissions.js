@@ -7,7 +7,13 @@ export const HCM_PERMISSIONS = {
   READ: 'hcm:read',
   EMPLOYEE_WRITE: 'hcm:employee:write',
   ORG_WRITE: 'hcm:org:write',
-  OFFBOARD: 'hcm:employee:offboard'
+  OFFBOARD: 'hcm:employee:offboard',
+  RECRUIT_READ: 'hcm:recruit:read',
+  RECRUIT_WRITE: 'hcm:recruit:write',
+  RECRUIT_APPROVE: 'hcm:recruit:approve',
+  PERF_READ: 'hcm:perf:read',
+  PERF_WRITE: 'hcm:perf:write',
+  PERF_CLOSE: 'hcm:perf:close'
 }
 
 export function createPermissionSet(permissions = []) {
