@@ -2362,3 +2362,106 @@ SPRING_PROFILES_ACTIVE=postgres ...          # PostgreSQL 17：356 项，0 失�
 | P2 | 法律风险概率/影响在契约中是 `LOW/MEDIUM/HIGH`，视图为 1-5 级刻度 | 适配层按 1-2→LOW、3→MEDIUM、4-5→HIGH 近似映射 |
 | P2 | 差旅改签契约只支持数量与原因，出发城市、发票张数等字段缺失 | 视图对应列留空，日期变更需重新预订 |
 | P2 | 冒烟脚本重复执行会因计数断言累积失败 | 需脚本内清理或每次重建库 |
+
+## 16. P2 交付总览（`p2-complete`，2026-12-19）
+
+P2 共 18 个单元，按四个批次交付完毕：批次一制造 5、批次二财务与合同 5、批次三供应链与客户 4、批次四通用智能 4。基线 `3a721e8e`（`p2-batch4-common`，批次四前三个单元）合并 DAI-04 后形成 `p2-complete`。
+
+### 16.1 18 个单元交付矩阵
+
+| 批次 | 单元 | 正式名 | 业务域 | 完成版本（后端 / 前端合并提交） | 后端服务 | 前端入口 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 一 · 制造 | P2-01 | MOM-05 工艺与 BOM | 制造 | `3ead882` / `e6cf5e5` | `fl-biz-mom`（8098） | `/apps/mom?tab=bom` |
+| 一 · 制造 | P2-02 | MOM-01 生产计划与排程 | 制造 | `3ead882` / `e6cf5e5` | `fl-biz-mom`（8098） | `/apps/mom?tab=planning` |
+| 一 · 制造 | P2-03 | MOM-02 生产执行 | 制造 | `48cacf2` / `3f421ce` | `fl-biz-mom`（8098） | `/apps/mom?tab=execution` |
+| 一 · 制造 | P2-04 | MOM-03 质量管理 | 制造 | `48cacf2` / `3f421ce` | `fl-biz-mom`（8098） | `/apps/mom?tab=quality` |
+| 一 · 制造 | P2-05 | MOM-04 设备与 TPM | 制造 | `48cacf2` / `3f421ce` | `fl-biz-mom`（8098） | `/apps/mom?tab=equipment` |
+| 二 · 财务与合同 | P2-06 | FIN-02 商旅与差旅 | 财务 | `e966ee2` / `dc6d300` | `fl-biz-fin`（8088） | `/apps/fin?tab=travel` |
+| 二 · 财务与合同 | P2-07 | FIN-06 资金与银企 | 财务 | `e966ee2` / `dc6d300` | `fl-biz-fin`（8088） | `/apps/fin?tab=treasury` |
+| 二 · 财务与合同 | P2-08 | FIN-09 集团合并 | 财务 | `e966ee2` / `dc6d300` | `fl-biz-fin`（8088） | `/apps/fin?tab=consolidation` |
+| 二 · 财务与合同 | P2-09 | GRC-02 法务与诉讼 | 合同 | `0d4a4fb` / `d6c444f` | `fl-biz-grc`（8091） | `/apps/grc?tab=legal` |
+| 二 · 财务与合同 | P2-10 | GRC-03 内控与审计 | 合同 | `0d4a4fb` / `d6c444f` | `fl-biz-grc`（8091） | `/apps/grc?tab=audit` |
+| 三 · 供应链与客户 | P2-11 | SCM-04 物流与运输 | 供应链 | `f6e3101` / `909775d` | `fl-biz-scm`（8094） | `/apps/scm?tab=logistics` |
+| 三 · 供应链与客户 | P2-12 | SCM-05 需求计划与补货 | 供应链 | `f6e3101` / `909775d` | `fl-biz-scm`（8094） | `/apps/scm?tab=replenishment` |
+| 三 · 供应链与客户 | P2-13 | CRM-05 售后服务与工单 | 客户 | `001db04` / `aa02f15` | `fl-biz-crm`（8095） | `/apps/crm?tab=service` |
+| 三 · 供应链与客户 | P2-14 | CRM-06 渠道与经销 | 客户 | `001db04` / `aa02f15` | `fl-biz-crm`（8095） | `/apps/crm?tab=channel` |
+| 四 · 通用智能 | P2-15 | HCM-06 培训与学习 | 人力 | `b5bd2ee` / `32a9ecb` | `fl-biz-hcm`（8087） | `/apps/hcm?tab=training` |
+| 四 · 通用智能 | P2-16 | EAM-02 设施与空间 | 资产 | `7a45972` / `32b137b` | `fl-biz-eam`（8089） | `/apps/eam?tab=facility` |
+| 四 · 通用智能 | P2-17 | OAC-03 行政服务 | 协同 | `82a5b09` / `0118785` | `fl-biz-oac`（8093） | `/apps/oac?tab=admin` |
+| 四 · 通用智能 | P2-18 | DAI-04 智能预测与 AI 应用 | 智能 | `p2-complete`（`ffbbb54` / `dd7ab23`） | `fl-biz-ai`（8099） | `/apps/ai?tab=forecast｜risk｜audit｜assistant` |
+
+DAI-04 交付内容：新服务 `fl-biz-ai`（8099、库 `fl_ai`、21 个接口、15 张表、5 类事件）、微应用 `web/ai-app`（5187，四个页签）、工作台四个应用入口（智能预测 / 风险预警 / 智能审单 / 智能问答）。Flyway 编号按集成基线顺延避让：工作台 `V30__ai_apps.sql`、IAM `V35__ai_permissions.sql`（脚本内容与 AI 包一致）。
+
+### 16.2 服务端口表
+
+| 服务 | 端口 | 说明 |
+| --- | --- | --- |
+| `fl-gateway` | 8080 | 用户端网关（`/api/**` 统一入口，`/api/ai/**` → 8099） |
+| `fl-mid-iam` | 8081 | 身份与权限（含 `ai:forecast:*`、`ai:risk:read`、`ai:audit:*`、`ai:assistant:ask`） |
+| `fl-mid-tenant` | 8082 | 租户与订阅 |
+| `fl-mid-authz` | 8083 | 数据权限与策略 |
+| `fl-mid-audit` | 8084 | 审计留痕 |
+| `fl-biz-expense` | 8085 | 费用 |
+| `fl-biz-workbench` | 8086 | 工作台聚合（应用清单 54 已订阅 + 2 未开通） |
+| `fl-biz-hcm` | 8087 | 组织人事（含培训与学习） |
+| `fl-biz-fin` | 8088 | 财务会计（含商旅 / 资金 / 合并） |
+| `fl-biz-eam` | 8089 | 固定资产（含设施与空间） |
+| `fl-admin-gateway` | 8090 | 管理端网关 |
+| `fl-biz-grc` | 8091 | 合同全生命周期（含法务 / 内控审计） |
+| `fl-biz-pay` | 8092 | 薪酬与个税 |
+| `fl-biz-oac` | 8093 | 协同办公（含行政服务） |
+| `fl-biz-scm` | 8094 | 供应链（含物流 / 补货） |
+| `fl-biz-crm` | 8095 | 客户域（含服务工单 / 渠道经销） |
+| `fl-biz-pm` | 8096 | 项目域 |
+| `fl-biz-bi` | 8097 | 数据域 |
+| `fl-biz-mom` | 8098 | 制造域 |
+| `fl-biz-ai` | 8099 | 智能域（预测 / 风险 / 审单 / 问答） |
+
+### 16.3 微应用入口表
+
+| 微应用 | 端口 | 入口 |
+| --- | --- | --- |
+| 统一工作台 | 5173 | `http://localhost:5173`（/apps/{hcm,fin,eam,grc,pay,oac,scm,crm,pm,bi,mom,ai}） |
+| 管理端 | 5174 | `http://localhost:5174` |
+| 费用 | 5175 | `/apps/expense` |
+| 组织人事 | 5176 | `/apps/hcm?tab=training`（P2 新增） |
+| 财务会计 | 5177 | `/apps/fin?tab=travel｜treasury｜consolidation`（P2 新增） |
+| 固定资产 | 5178 | `/apps/eam?tab=facility`（P2 新增） |
+| 合同全生命周期 | 5179 | `/apps/grc?tab=legal｜audit`（P2 新增） |
+| 薪酬与个税 | 5180 | `/apps/pay` |
+| 协同办公 | 5181 | `/apps/oac?tab=admin`（P2 新增） |
+| 供应链 | 5182 | `/apps/scm?tab=logistics｜replenishment`（P2 新增） |
+| 客户域 | 5183 | `/apps/crm?tab=service｜channel`（P2 新增） |
+| 项目域 | 5184 | `/apps/pm` |
+| 数据域 | 5185 | `/apps/bi?tab=dashboard｜analysis｜metric` |
+| 制造域 | 5186 | `/apps/mom?tab=bom｜planning｜execution｜quality｜equipment`（P2 新增） |
+| 智能域 | 5187 | `/apps/ai?tab=forecast｜risk｜audit｜assistant`（P2 新增） |
+
+### 16.4 测试与冒烟计数
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 `mvn -B test` | 23 个模块 **584 个用例全部通过**（其中 `fl-biz-ai` 39 个） |
+| 前端单元测试 | 工作台 53 + 微应用 770（hcm 110 / fin 139 / eam 102 / oac 81 / crm 79 / scm 56 / grc 53 / ai 45 / mom 35 / pm 26 / bi 24 / pay 20） |
+| 前端构建 | `npm install` + `npm run build` 全部工作区产物构建成功（`web/ai-app` ESM 372.10 kB） |
+| 工作台应用计数 | 已订阅 54 + 未开通 2 = 56 个清单项；订阅一个未开通项后已订阅 55 |
+| 冒烟 `scripts/smoke-test.py` | H2 与 `postgres` profile 均 **388 项断言全绿**（智能域新增 24 项，含四个入口启动与跨租户隔离） |
+
+智能域真实模式浏览器走查（租户管理员 `tenantadmin` / `tnt_demo`）：预测页「手动重算」生成新批次并回显回测准确率 99.272%（MAPE 0.728%）、置信区间；风险页流失分层「高 2 / 中 1 / 低 1」与四类特征贡献；异常检测 4 个事件（P1/P2、已确认/待确认）；审单抽屉命中规则与证据、建议动作确认后出队并写入审计留痕；问答返回带数值的答案与 3 项来源/口径引用，未知主体返回 `NO_DATA`。
+
+### 16.5 主要已知缺口
+
+| 优先级 | 缺口 | 影响与后续 |
+| --- | --- | --- |
+| P1 | 契约未提供风险跟进写入端点，真实模式下「记录跟进」禁用 | 跟进记录由 CRM 客户成功流程维护；如需闭环需后端补 `POST /risk/churn/{id}/follow-ups` |
+| P1 | 契约无异常事件详情与观测序列端点，前端按列表缓存展示 | 详情以「实际 / 期望 / Z 分数」单点对比替代历史曲线；后端补序列查询后可恢复折线图 |
+| P1 | 审单无批量复核端点，批量按单笔逐条提交 | 请求数随勾选数线性增长；状态已流转单据跳过并回显原因 |
+| P1 | 审单列表不返回命中规则明细 | 列表「命中规则」显示「命中待查」，需进详情查看 |
+| P2 | 流失契约未下发 ARR、负责人、合约到期、健康分、NPS | 对应列与详情位显示「—」，以订单频次 / 金额 / 投诉工单等契约字段替代 |
+| P2 | 问答每次提问为独立记录，无多轮会话上下文 | 历史会话按单条问答回放；追问不继承上文 |
+| P2 | 预测结果不含同比、RMSE 与区间覆盖率 | 前端显示「—」，不虚构指标 |
+| P2 | 冒烟脚本重复执行会因计数与状态断言累积失败 | 与 P1 一致的已知限制，需每次重建库或脚本内置清理 |
+
+### 16.6 产品矩阵结论
+
+P0 8 个单元 + P1 21 个单元 + P2 18 个单元 = **47 个单元全部落地**，覆盖「微服务中台 + 业务域产品矩阵 + 开放 API 生态」三层架构：20 个后端服务、15 个前端入口（工作台 + 管理端 + 13 个微应用）、15 份 OpenAPI 契约与统一工作台单一入口。后续迭代以补齐 16.5 缺口、扩大真实模式联调覆盖面与等保三级整改为主线。
