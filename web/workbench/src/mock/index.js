@@ -214,7 +214,13 @@ export function createMockTransport(seed = createSeed(), options = {}) {
           'scm:logistics:claim',
           'scm:replenish:read',
           'scm:replenish:write',
-          'scm:replenish:approve'
+          'scm:replenish:approve',
+          'ai:forecast:read',
+          'ai:forecast:run',
+          'ai:risk:read',
+          'ai:audit:read',
+          'ai:audit:review',
+          'ai:assistant:ask'
         ]
       }
     }

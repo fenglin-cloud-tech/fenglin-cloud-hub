@@ -17,6 +17,7 @@ import ScmAppView from './views/ScmAppView.vue'
 import CrmAppView from './views/CrmAppView.vue'
 import PmAppView from './views/PmAppView.vue'
 import BiAppView from './views/BiAppView.vue'
+import AiAppView from './views/AiAppView.vue'
 import MomAppView from './views/MomAppView.vue'
 
 const routes = [
@@ -38,6 +39,7 @@ const routes = [
   { path: '/apps/crm', name: 'crm', component: CrmAppView, meta: { requiresTenant: true } },
   { path: '/apps/pm', name: 'pm', component: PmAppView, meta: { requiresTenant: true } },
   { path: '/apps/bi', name: 'bi', component: BiAppView, meta: { requiresTenant: true } },
+  { path: '/apps/ai', name: 'ai', component: AiAppView, meta: { requiresTenant: true } },
   { path: '/apps/mom', name: 'mom', component: MomAppView, meta: { requiresTenant: true } }
 ]
 

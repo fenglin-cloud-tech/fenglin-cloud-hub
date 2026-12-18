@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendBiEntries, appendMomEntries, appendOacEntries, expandAppEntries, normalizeAppManifest } from '../constants'
+import { appendAiEntries, appendBiEntries, appendMomEntries, appendOacEntries, expandAppEntries, normalizeAppManifest } from '../constants'
 
 describe('工作台应用清单接管', () => {
   it('资产占位在后端未订阅时也接管为可启动的固定资产入口', () => {
@@ -584,5 +584,89 @@ describe('工作台应用清单接管', () => {
     expect(app.entryPath).toBe('/apps/mom?tab=bom')
     expect(app.subscription).toBe('SUBSCRIBED')
     expect(app.availability).toBe('READY')
+  })
+
+  it('智能域占位接管为可启动的经营预测入口', () => {
+    const app = normalizeAppManifest({
+      appId: 'fl-ai',
+      name: '丰麟云智能',
+      brand: '丰麟云智能',
+      domain: 'AIA',
+      description: '经营预测、风险预警与智能问答',
+      subscription: 'NOT_SUBSCRIBED',
+      availability: 'PLANNED',
+      entryPath: null
+    })
+    expect(app.name).toBe('丰麟云智能·经营预测')
+    expect(app.entryPath).toBe('/apps/ai?tab=forecast')
+    expect(app.subscription).toBe('SUBSCRIBED')
+    expect(app.availability).toBe('READY')
+  })
+
+  it('经营预测之后展开风险预警、智能审单与智能问答入口', () => {
+    const apps = expandAppEntries([
+      { appId: 'fl-ai', name: '丰麟云智能·经营预测', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-ai',
+      'fl-ai-risk',
+      'fl-ai-audit',
+      'fl-ai-assistant',
+      'fl-asset'
+    ])
+    expect(apps[1].name).toBe('丰麟云智能·风险预警')
+    expect(apps[1].entryPath).toBe('/apps/ai?tab=risk')
+    expect(apps[2].name).toBe('丰麟云智能·智能审单')
+    expect(apps[2].entryPath).toBe('/apps/ai?tab=audit')
+    expect(apps[3].name).toBe('丰麟云智能·智能问答')
+    expect(apps[3].entryPath).toBe('/apps/ai?tab=assistant')
+  })
+
+  it('智能域子入口不重复展开，未订阅时不展开', () => {
+    const expanded = expandAppEntries([
+      { appId: 'fl-ai', name: '丰麟云智能·经营预测', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-ai-risk', name: '丰麟云智能·风险预警', subscription: 'SUBSCRIBED' }
+    ])
+    expect(expanded.filter(item => item.appId === 'fl-ai-risk')).toHaveLength(1)
+    expect(expanded.filter(item => item.appId === 'fl-ai-audit')).toHaveLength(1)
+    expect(expanded.filter(item => item.appId === 'fl-ai-assistant')).toHaveLength(1)
+
+    const closed = expandAppEntries([
+      { appId: 'fl-ai', name: '丰麟云智能', subscription: 'NOT_SUBSCRIBED' }
+    ])
+    expect(closed.map(item => item.appId)).toEqual(['fl-ai'])
+  })
+
+  it('智能域清单未提供时并列补齐四个入口，支持关键词过滤', () => {
+    const apps = appendAiEntries([
+      { appId: 'fl-exp', name: '丰麟云财务·费用报销', subscription: 'SUBSCRIBED' }
+    ])
+    expect(apps.map(item => item.appId)).toEqual([
+      'fl-exp',
+      'fl-ai',
+      'fl-ai-risk',
+      'fl-ai-audit',
+      'fl-ai-assistant'
+    ])
+    expect(apps[1].entryPath).toBe('/apps/ai?tab=forecast')
+    expect(apps[2].entryPath).toBe('/apps/ai?tab=risk')
+    expect(apps[3].entryPath).toBe('/apps/ai?tab=audit')
+    expect(apps[4].entryPath).toBe('/apps/ai?tab=assistant')
+    expect(apps.slice(1).every(item => item.subscription === 'SUBSCRIBED' && item.availability === 'READY')).toBe(true)
+
+    const searched = appendAiEntries([], '问答')
+    expect(searched.map(item => item.appId)).toEqual(['fl-ai-assistant'])
+  })
+
+  it('智能域入口不重复追加已存在的清单项', () => {
+    const existing = appendAiEntries([
+      { appId: 'fl-ai', name: '丰麟云智能·经营预测', subscription: 'SUBSCRIBED' },
+      { appId: 'fl-ai-audit', name: '丰麟云智能·智能审单', subscription: 'SUBSCRIBED' }
+    ])
+    expect(existing.filter(item => item.appId === 'fl-ai')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-ai-audit')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-ai-risk')).toHaveLength(1)
+    expect(existing.filter(item => item.appId === 'fl-ai-assistant')).toHaveLength(1)
   })
 })

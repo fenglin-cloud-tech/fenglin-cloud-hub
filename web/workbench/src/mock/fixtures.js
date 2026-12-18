@@ -445,6 +445,17 @@ export function createSeed() {
         lastUsedAt: null
       },
       {
+        appId: 'fl-ai',
+        name: '丰麟云智能',
+        brand: '丰麟云智能',
+        domain: 'AIA',
+        description: '经营预测、风险预警、智能审单与智能问答',
+        subscription: 'SUBSCRIBED',
+        availability: 'PLANNED',
+        entryPath: null,
+        lastUsedAt: null
+      },
+      {
         appId: 'fl-asset',
         name: '丰麟云资产',
         brand: '丰麟云资产',
