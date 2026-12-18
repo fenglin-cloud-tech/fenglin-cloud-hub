@@ -132,24 +132,24 @@ describe('工作台应用清单接管', () => {
     expect(apps[3].name).toBe('丰麟云人力·绩效与目标')
     expect(apps[4].entryPath).toBe('/apps/hcm?tab=training')
     expect(apps[4].name).toBe('丰麟云人力·培训与学习')
-    expect(apps[5].entryPath).toBe('/apps/eam?tab=facility')
-    expect(apps[5].name).toBe('丰麟云资产·设施与空间')
+    expect(apps[6].entryPath).toBe('/apps/eam?tab=facility')
+    expect(apps[6].name).toBe('丰麟云资产·设施与空间')
   })
 
   it('后端已返回 fl-eam-facility 时不再重复展开设施与空间入口', () => {
-    const apps = expandAppEntries([
-      { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' },
-      { appId: 'fl-eam-facility', name: '设施与空间', subscription: 'SUBSCRIBED' }
-    ])
-    expect(apps.filter(item => item.entryPath === '/apps/eam?tab=facility')).toHaveLength(1)
-    const normalized = normalizeAppManifest({
+    const manifest = normalizeAppManifest({
       appId: 'fl-eam-facility',
       name: '设施与空间',
       subscription: 'SUBSCRIBED',
       availability: 'READY'
     })
-    expect(normalized.name).toBe('丰麟云资产·设施与空间')
-    expect(normalized.entryPath).toBe('/apps/eam?tab=facility')
+    const apps = expandAppEntries([
+      { appId: 'fl-asset', name: '丰麟云资产·固定资产', subscription: 'SUBSCRIBED' },
+      manifest
+    ])
+    expect(apps.filter(item => item.entryPath === '/apps/eam?tab=facility')).toHaveLength(1)
+    expect(manifest.name).toBe('丰麟云资产·设施与空间')
+    expect(manifest.entryPath).toBe('/apps/eam?tab=facility')
   })
 
   it('招聘、绩效与培训入口不重复展开已存在的清单项', () => {
