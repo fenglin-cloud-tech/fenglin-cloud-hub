@@ -81,6 +81,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         }
 
         ServerHttpRequest request = sanitized.getRequest().mutate()
+                .headers(headers -> headers.remove(HttpHeaders.AUTHORIZATION))
                 .header("X-FL-Request-Id", requestId)
                 .header("X-FL-User", claims.userId())
                 .header("X-FL-User-Name", encode(claims.userName()))
