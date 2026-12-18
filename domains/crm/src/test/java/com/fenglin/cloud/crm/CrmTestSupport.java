@@ -12,7 +12,9 @@ final class CrmTestSupport {
     static final String ALL_PERMISSIONS = "crm:account:read,crm:account:write,"
             + "crm:lead:read,crm:lead:write,crm:opportunity:read,crm:opportunity:write,"
             + "crm:quote:read,crm:quote:write,crm:quote:approve,crm:contract:read,"
-            + "crm:contract:write";
+            + "crm:contract:write,crm:order:read,crm:order:write,crm:order:confirm,"
+            + "crm:order:ship,crm:member:read,crm:member:write,crm:campaign:read,"
+            + "crm:campaign:write";
 
     private CrmTestSupport() {
     }
@@ -115,6 +117,120 @@ final class CrmTestSupport {
         return """
                 {"comment":"集成测试意见","reason":"%s"}
                 """.formatted(reason);
+    }
+
+    // ---------------------------------------------------------------- 订单与履约
+
+    static String orderBody(String name, String accountId, double quantity, double unitPrice) {
+        return """
+                {"name":"%s","accountId":"%s","orderDate":"2026-12-18","ownerId":"u_test_sales",
+                 "ownerName":"测试销售","remark":"集成测试订单",
+                 "lines":[{"productCode":"PRD-ORDER-001","productName":"测试订单产品",
+                 "spec":"标准版","unit":"套","quantity":%s,"listPrice":%s,"unitPrice":%s}]}
+                """.formatted(name, accountId, quantity, unitPrice, unitPrice);
+    }
+
+    static String allocateBody(String warehouseId) {
+        return """
+                {"warehouseId":"%s","warehouseName":"集成测试仓"}
+                """.formatted(warehouseId);
+    }
+
+    static String shipBody(String warehouseId, String carrier) {
+        return """
+                {"warehouseId":"%s","warehouseName":"集成测试仓","carrier":"%s",
+                 "trackingNo":"TRACK-0001","remark":"集成测试发货"}
+                """.formatted(warehouseId, carrier);
+    }
+
+    static String receiveBody(String receiverName) {
+        return """
+                {"receiverName":"%s","remark":"集成测试签收"}
+                """.formatted(receiverName);
+    }
+
+    static String returnBody(String orderLineId, double quantity, String reason) {
+        return """
+                {"reason":"%s","lines":[{"orderLineId":"%s","quantity":%s}]}
+                """.formatted(reason, orderLineId, quantity);
+    }
+
+    static String paymentBody(double amount) {
+        return """
+                {"amount":%s,"method":"BANK_TRANSFER","remark":"集成测试回款"}
+                """.formatted(amount);
+    }
+
+    static String invoiceBody(String invoiceNo, double amount) {
+        return """
+                {"invoiceNo":"%s","invoiceDate":"2026-12-18","amount":%s,"status":"ISSUED",
+                 "remark":"集成测试发票"}
+                """.formatted(invoiceNo, amount);
+    }
+
+    // ---------------------------------------------------------------- 会员与营销
+
+    static String memberBody(String name, String mobile) {
+        return """
+                {"name":"%s","mobile":"%s","email":"crm-member@example.com","gender":"MALE",
+                 "birthday":"1990-01-01","status":"ACTIVE","tags":["集成测试","新会员"],
+                 "remark":"集成测试会员"}
+                """.formatted(name, mobile);
+    }
+
+    static String pointsBody(String changeType, int points) {
+        return """
+                {"changeType":"%s","points":%s,"source":"TEST","businessNo":"BIZ-TEST-001",
+                 "remark":"集成测试积分"}
+                """.formatted(changeType, points);
+    }
+
+    static String levelBody(String levelCode, String reason) {
+        return """
+                {"levelCode":"%s","reason":"%s"}
+                """.formatted(levelCode, reason);
+    }
+
+    static String couponBody(String name, String memberId, String validTo) {
+        return """
+                {"name":"%s","type":"AMOUNT","faceValue":100,"minAmount":500,"memberId":"%s",
+                 "validFrom":"2026-12-01","validTo":"%s","remark":"集成测试优惠券"}
+                """.formatted(name, memberId, validTo);
+    }
+
+    static String campaignBody(String name, String segmentId) {
+        return """
+                {"name":"%s","type":"PROMOTION","channel":"WECHAT","segmentId":%s,
+                 "budget":30000,"startDate":"2026-12-18","endDate":"2027-01-31","goal":100,
+                 "description":"集成测试营销活动"}
+                """.formatted(name, nullable(segmentId));
+    }
+
+    static String campaignMemberBody(String memberId) {
+        return """
+                {"memberId":"%s","remark":"集成测试活动成员"}
+                """.formatted(memberId);
+    }
+
+    static String metricBody(int impressions, int clicks, int leads, int conversions, double cost,
+                             double revenue) {
+        return """
+                {"metricDate":"2026-12-18","impressions":%s,"clicks":%s,"leads":%s,
+                 "conversions":%s,"cost":%s,"revenue":%s}
+                """.formatted(impressions, clicks, leads, conversions, cost, revenue);
+    }
+
+    static String segmentBody(String name) {
+        return """
+                {"name":"%s","criteria":"total_points>=1000","memberCount":2,"status":"ACTIVE"}
+                """.formatted(name);
+    }
+
+    static String marketingEventBody(String memberId, String campaignId) {
+        return """
+                {"memberId":"%s","campaignId":"%s","eventType":"CLICKED","channel":"WECHAT",
+                 "occurredAt":"2026-12-18T10:00:00Z","payload":"{\\"link\\":\\"landing\\"}"}
+                """.formatted(memberId, campaignId);
     }
 
     static String readId(MvcResult result) throws Exception {

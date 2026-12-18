@@ -40,6 +40,28 @@ final class CrmSupport {
     static final Set<String> CONTRACT_STATUSES =
             Set.of("DRAFT", "PENDING", "SIGNED", "PERFORMING", "COMPLETED", "TERMINATED");
 
+    static final Set<String> ORDER_SOURCES = Set.of("QUOTE", "CONTRACT", "MANUAL");
+    static final Set<String> ORDER_STATUSES = Set.of("DRAFT", "CONFIRMED", "ALLOCATED",
+            "SHIPPED", "RECEIVED", "CLOSED", "CANCELLED");
+    static final Set<String> ORDER_OPEN_STATUSES =
+            Set.of("DRAFT", "CONFIRMED", "ALLOCATED", "SHIPPED", "RECEIVED");
+    static final Set<String> PAYMENT_STATUSES =
+            Set.of("UNPAID", "PARTIALLY_PAID", "PAID");
+    static final Set<String> INVOICE_STATUSES =
+            Set.of("NOT_INVOICED", "PARTIALLY_INVOICED", "INVOICED");
+    static final Set<String> PAYMENT_METHODS =
+            Set.of("BANK_TRANSFER", "CASH", "CHECK", "ONLINE", "OTHER");
+    static final Set<String> MEMBER_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    static final Set<String> POINTS_CHANGE_TYPES = Set.of("EARN", "REDEEM", "ADJUST", "EXPIRE");
+    static final Set<String> COUPON_TYPES = Set.of("AMOUNT", "DISCOUNT");
+    static final Set<String> COUPON_STATUSES = Set.of("UNUSED", "USED", "EXPIRED");
+    static final Set<String> CAMPAIGN_STATUSES =
+            Set.of("DRAFT", "LAUNCHED", "COMPLETED", "CANCELLED");
+    static final Set<String> CAMPAIGN_TYPES =
+            Set.of("PROMOTION", "NEW_PRODUCT", "LEAD_GEN", "RETENTION");
+    static final Set<String> CAMPAIGN_MEMBER_STATUSES =
+            Set.of("INVITED", "JOINED", "CONVERTED");
+
     private CrmSupport() {
     }
 
@@ -85,6 +107,11 @@ final class CrmSupport {
             throw ApiException.badRequest(field + "不能为负数");
         }
         return resolved;
+    }
+
+    /** 只读展示用单价精度，不参与校验。 */
+    static BigDecimal unitPriceValue(BigDecimal value) {
+        return (value == null ? ZERO_QTY : value).setScale(4, RoundingMode.HALF_UP);
     }
 
     /** 折扣率口径为小数（0.10 = 10%），取值 0-1，四位小数。 */
@@ -323,6 +350,107 @@ final class CrmSupport {
             case "COMPLETED" -> "已完成";
             case "TERMINATED" -> "已终止";
             default -> status;
+        };
+    }
+
+    static String orderSourceLabel(String source) {
+        return switch (source == null ? "" : source) {
+            case "QUOTE" -> "报价转入";
+            case "CONTRACT" -> "合同转入";
+            case "MANUAL" -> "手工录入";
+            default -> source;
+        };
+    }
+
+    static String orderStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "CONFIRMED" -> "已确认";
+            case "ALLOCATED" -> "已分配";
+            case "SHIPPED" -> "已发货";
+            case "RECEIVED" -> "已签收";
+            case "CLOSED" -> "已关闭";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String paymentStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "UNPAID" -> "未回款";
+            case "PARTIALLY_PAID" -> "部分回款";
+            case "PAID" -> "已回款";
+            default -> status;
+        };
+    }
+
+    static String invoiceStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "NOT_INVOICED" -> "未开票";
+            case "PARTIALLY_INVOICED" -> "部分开票";
+            case "INVOICED" -> "已开票";
+            default -> status;
+        };
+    }
+
+    static String shipmentStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "SHIPPED" -> "已发货";
+            case "RECEIVED" -> "已签收";
+            default -> status;
+        };
+    }
+
+    static String returnStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "APPLIED" -> "已申请";
+            case "COMPLETED" -> "已完成";
+            default -> status;
+        };
+    }
+
+    static String memberStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "ACTIVE" -> "正常";
+            case "INACTIVE" -> "已停用";
+            default -> status;
+        };
+    }
+
+    static String couponTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "AMOUNT" -> "满减券";
+            case "DISCOUNT" -> "折扣券";
+            default -> type;
+        };
+    }
+
+    static String couponStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "UNUSED" -> "未使用";
+            case "USED" -> "已使用";
+            case "EXPIRED" -> "已过期";
+            default -> status;
+        };
+    }
+
+    static String campaignStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "DRAFT" -> "草稿";
+            case "LAUNCHED" -> "已启动";
+            case "COMPLETED" -> "已完成";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    static String campaignTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "PROMOTION" -> "促销活动";
+            case "NEW_PRODUCT" -> "新品推广";
+            case "LEAD_GEN" -> "线索获取";
+            case "RETENTION" -> "会员留存";
+            default -> type;
         };
     }
 
