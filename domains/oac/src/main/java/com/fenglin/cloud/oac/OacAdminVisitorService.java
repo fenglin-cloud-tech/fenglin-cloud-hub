@@ -42,12 +42,14 @@ public class OacAdminVisitorService {
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
     private final OacEamFacilityClient eamClient;
+    private final OacAudit audit;
 
     public OacAdminVisitorService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
-                                  OacEamFacilityClient eamClient) {
+                                  OacEamFacilityClient eamClient, OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
         this.eamClient = eamClient;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 访客
@@ -95,13 +97,14 @@ public class OacAdminVisitorService {
             eamClient.verifyVisit(tenantId, eamVisitId);
         }
         String id = OacSupport.id("vis");
+        String visitNo = OacSupport.docNo("VS");
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_visitor (id, tenant_id, visit_no, visitor_name, company,
                     phone, host_id, host_name, purpose, visit_start, visit_end, status,
                     eam_visit_id, remark, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("VS"),
+                """, id, tenantId, visitNo,
                 OacSupport.requireText(request.visitorName(), "访客姓名", 64),
                 OacSupport.optionalText(request.company(), 128, "来访单位"),
                 OacSupport.optionalText(request.phone(), 32, "联系电话"),
@@ -110,6 +113,7 @@ public class OacAdminVisitorService {
                 OacSupport.optionalText(request.purpose(), 500, "来访事由"),
                 Timestamp.valueOf(start), Timestamp.valueOf(end), eamVisitId,
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
+        audit.record("OAC_ADMIN_VISITOR_CREATE", "oac_admin_visitor", id, "登记访客：" + visitNo);
         return visitor(id);
     }
 
@@ -135,6 +139,8 @@ public class OacAdminVisitorService {
                 approved.visitNo(), approved.visitorName() + " 来访 " + approved.hostName(),
                 approved.hostId(), approved.hostName(), OacSupport.operatorId(),
                 OacSupport.operatorName(), null, now, tenantId);
+        audit.record("OAC_ADMIN_VISITOR_APPROVE", "oac_admin_visitor", visitorId,
+                "批准访客申请：" + approved.visitNo());
         return toVisitor(approved);
     }
 
@@ -157,6 +163,8 @@ public class OacAdminVisitorService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, reason, now, tenantId,
                 visitorId);
         OacAdminSupport.requireUpdated(rows, "访客申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_VISITOR_REJECT", "oac_admin_visitor", visitorId,
+                "驳回访客申请：" + current.visitNo());
         return visitor(visitorId);
     }
 
@@ -186,6 +194,8 @@ public class OacAdminVisitorService {
                      WHERE tenant_id = ? AND visitor_id = ? AND status = 'ISSUED'
                     """, eamAccessId, now, tenantId, visitorId);
         }
+        audit.record("OAC_ADMIN_VISITOR_CHECKIN", "oac_admin_visitor", visitorId,
+                "访客入访登记：" + current.visitNo());
         return visitor(visitorId);
     }
 
@@ -209,6 +219,8 @@ public class OacAdminVisitorService {
                        revoked_at = ?, updated_at = ?
                  WHERE tenant_id = ? AND visitor_id = ? AND status = 'ISSUED'
                 """, OacSupport.operatorId(), now, now, tenantId, visitorId);
+        audit.record("OAC_ADMIN_VISITOR_CHECKOUT", "oac_admin_visitor", visitorId,
+                "访客离访登记：" + current.visitNo());
         return visitor(visitorId);
     }
 
@@ -226,6 +238,8 @@ public class OacAdminVisitorService {
                  WHERE tenant_id = ? AND id = ? AND status IN ('PENDING', 'APPROVED')
                 """, now, tenantId, visitorId);
         OacAdminSupport.requireUpdated(rows, "访客申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_VISITOR_CANCEL", "oac_admin_visitor", visitorId,
+                "取消访客申请：" + current.visitNo());
         return visitor(visitorId);
     }
 
@@ -270,18 +284,21 @@ public class OacAdminVisitorService {
             eamClient.verifyAccess(tenantId, eamAccessId);
         }
         String id = OacSupport.id("pass");
+        String passNo = OacSupport.docNo("AP");
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_access_pass (id, tenant_id, visitor_id, pass_no, gate_id,
                     area, valid_from, valid_to, status, eam_access_id, issued_by, issued_by_name,
                     issued_at, remark, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId, visitor.id(), OacSupport.docNo("AP"),
+                """, id, tenantId, visitor.id(), passNo,
                 OacSupport.requireText(request.gateId(), "gateId", 64),
                 OacSupport.optionalText(request.area(), 128, "通行区域"),
                 Timestamp.valueOf(from), Timestamp.valueOf(to), eamAccessId,
                 OacSupport.operatorId(), OacSupport.operatorName(), now,
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
+        audit.record("OAC_ADMIN_PASS_CREATE", "oac_admin_access_pass", id,
+                "签发门禁通行证：" + passNo);
         return passes(null, null).stream().filter(pass -> pass.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("门禁通行证签发失败，请重试"));
     }
@@ -301,6 +318,8 @@ public class OacAdminVisitorService {
                  WHERE tenant_id = ? AND id = ? AND status = 'ISSUED'
                 """, OacSupport.operatorId(), now, now, tenantId, passId);
         OacAdminSupport.requireUpdated(rows, "门禁通行证已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_PASS_REVOKE", "oac_admin_access_pass", passId,
+                "撤销门禁通行证：" + current.passNo());
         return passes(null, null).stream().filter(pass -> pass.id().equals(passId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("门禁通行证不存在：" + passId));
     }

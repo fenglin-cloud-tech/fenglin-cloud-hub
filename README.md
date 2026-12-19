@@ -2557,3 +2557,70 @@ psql -d fl_audit -f docs/compliance/05-技术加固/postgres/audit-immutability-
 ```
 
 > 本次未修改任何业务接口、状态机与前端逻辑；`V101` 仅新增触发器/注释，H2 本地测试不加载该目录。生产启用前请按 `docs/compliance/03-整改清单.md` 的 P0-01~P0-18 顺序执行，并先在预发验证。
+
+### 18.5 P3 安全底座实施说明（`p3-security`，2026-12-19）
+
+本节基于 `p3-baseline`（`788629f`）只落地等保 P0 中与“安全底座”相关的项，不涉及制度模板与客户侧事项，
+不改动业务语义与既有接口契约（仅新增审计校验/检索/导出接口）。
+
+#### 18.5.1 传输加密（P0-07 技术部分）
+
+| 变更 | 文件 |
+| --- | --- |
+| 网关可启用 HTTPS，证书路径/口令全部可配，缺失即失败 | `platform/gateway/src/main/resources/application.yml`、`TlsConfigurationGuard.java` |
+| TLS 1.2/1.3、AEAD 套件、HSTS、CSP、X-Frame-Options、nosniff、Referrer-Policy、80→443、登录限速 | `deploy/nginx/fenglin-tls.conf.template`、`deploy/nginx/fenglin-proxy.conf` |
+| 本地开发保留 HTTP，但 compose 端口只绑定 `127.0.0.1`；生产用 `--profile tls` 起 Nginx 入口 | `deploy/docker-compose.yml`、`deploy/nginx.conf` |
+| 私有化 k8s：Secret/ConfigMap/Ingress TLS/NetworkPolicy/PostgreSQL（ClusterIP） | `deploy/k8s/` |
+
+启用方式：`FL_TLS_ENABLED=true` + `FL_TLS_KEY_STORE` / `FL_TLS_KEY_STORE_PASSWORD`（网关直连 TLS），
+或使用 Nginx/Ingress 终止 TLS。两种模式均不允许把明文入口暴露到集群/主机外。
+
+#### 18.5.2 密钥与凭据（P0-09 技术部分）
+
+- 删除 JWT、数据库口令等全部默认值：`${FL_JWT_SECRET:}`、`${FL_DB_PASSWORD:}`；缺失或弱值由
+  `SecretPolicy` / `SecurityBootstrapEnvironmentPostProcessor` 在容器刷新前 fail-fast，报错只提示变量名。
+- JWT 支持 `kid` + `FL_JWT_PREVIOUS_SECRETS` 双密钥并存轮换；签发始终使用主密钥。
+- MFA 动态口令种子改为 AES-256-GCM 字段加密（`TotpSecretCipher`），盐来自 `FL_CRYPTO_SALT`。
+- `scripts/compliance/check-hardcoded-secrets.sh --strict` 接入 CI（`.github/workflows/ci.yml`）；
+  现有命中已清零：生产默认值全部移除，测试固定值/合规文档/dev-only 演示值在
+  `scripts/compliance/secret-scan-allowlist.txt` 逐条登记。
+
+#### 18.5.3 审计可信与覆盖（P0-04/05/06）
+
+| 能力 | 实现 |
+| --- | --- |
+| 每条审计记录含 `chain_scope/chain_seq/prev_hash/record_hash`，按租户 SHA-256 串行 | `V102__audit_hash_chain.sql`、`AuditIngestService` |
+| 链校验接口与篡改检测测试 | `GET /api/audit/chain/verify`、`AuditHashChainTest` |
+| 管理端审计检索与 CSV 导出（含哈希列，UTF-8 BOM） | `GET /api/audit/search`、`GET /api/audit/export` |
+| 180 天留存与受控归档（归档边界强校验、批次留痕） | `V103__audit_retention.sql`、`scripts/compliance/audit-archive.sh` |
+| OAC 公告/文档/会议/任务/档案/知识/行政变更类操作全覆盖 | `OacAudit` + 13 个写服务 + `OacAuditCoverageTest` |
+| 全链校验运维脚本 | `scripts/compliance/audit-verify.sh` |
+
+审计留存与归档的操作步骤、容量估算与故障处置见
+[`docs/compliance/05-技术加固/审计留存与归档手册.md`](docs/compliance/05-技术加固/审计留存与归档手册.md)。
+
+#### 18.5.4 配置基线
+
+新增 [`docs/compliance/05-技术加固/安全配置基线.md`](docs/compliance/05-技术加固/安全配置基线.md)，
+覆盖网关、Nginx、PostgreSQL、JVM、容器五类配置，每项标注等保控制点编号与核对命令，
+供私有化交付直接复用。
+
+#### 18.5.6 本轮验证结果
+
+| 验证项 | 命令 | 结果 |
+| --- | --- | --- |
+| 后端全量测试 | `mvn -B test` | 249 个测试类、593 用例，0 失败 / 0 错误 / 0 跳过 |
+| 前端构建 | `npm run build` | workbench / admin / expense-app 均构建成功 |
+| 密钥扫描 | `scripts/compliance/check-hardcoded-secrets.sh --strict` | PASS（0 命中） |
+| H2 冒烟 | `scripts/smoke-test.py`（默认 profile） | 全部用例通过 |
+| PostgreSQL 冒烟 | `SPRING_PROFILES_ACTIVE=postgres scripts/smoke-test.py` | 全部用例通过；`V102/V103/V36` 迁移成功 |
+| 审计链校验 | `GET /api/audit/chain/verify` | `tnt_demo` / `tnt_second` / `__platform__` 三条链均 valid |
+| 归档保护 | `fl_audit_archive(now()-30d, ...)` | 正确拒绝（保留期不足 180 天） |
+
+#### 18.5.7 迁移与兼容
+
+- 新增迁移：`platform/audit` 的 `db/migration/V102__audit_hash_chain.sql`（H2/PG 通用）、
+  `db/postgresql/V103__audit_retention.sql`（仅 postgres profile）。
+- 未改动 AI/SCM/BI/MOM 与 eventbus 模块的迁移号段，避免与并行缺陷修复分支冲突。
+- 历史审计记录 `chain_seq` 为 NULL，校验报告计入 `legacyRows`，不参与链计算，无需回填。
+- 本地启动脚本在未注入密钥时生成一次性随机密钥，仅当次运行有效；生产必须显式注入。

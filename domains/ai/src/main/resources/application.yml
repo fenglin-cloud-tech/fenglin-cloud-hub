@@ -45,7 +45,7 @@ spring:
     url: jdbc:postgresql://${FL_DB_HOST:localhost}:${FL_DB_PORT:5432}/fl_ai
     driver-class-name: org.postgresql.Driver
     username: ${FL_DB_USER:fenglin}
-    password: ${FL_DB_PASSWORD:fenglin_p0}
+    password: ${FL_DB_PASSWORD:}
   flyway:
     locations: classpath:db/migration,classpath:db/postgresql
 

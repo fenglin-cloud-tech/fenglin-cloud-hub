@@ -59,10 +59,13 @@ public class OacMeetingService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacMeetingService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacMeetingService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
+                             OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 会议室
@@ -79,18 +82,20 @@ public class OacMeetingService {
     public MeetingRoom createRoom(MeetingRoomRequest request) {
         String tenantId = OacSupport.requireTenant();
         String id = OacSupport.id("room");
+        String code = OacSupport.requireText(request.code(), "会议室编码", 32).toUpperCase();
+        String name = OacSupport.requireText(request.name(), "会议室名称", 128);
         jdbc.update("""
                 INSERT INTO oac_meeting_room (id, tenant_id, code, name, location, capacity,
                     equipment, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId,
-                OacSupport.requireText(request.code(), "会议室编码", 32).toUpperCase(),
-                OacSupport.requireText(request.name(), "会议室名称", 128),
+                """, id, tenantId, code, name,
                 OacSupport.optionalText(request.location(), 200, "位置"),
                 OacSupport.intValue(request.capacity(), 10, "capacity", 1, 1000),
                 OacSupport.optionalText(request.equipment(), 200, "设备"),
                 OacSupport.enumValue(request.status(), Set.of("ACTIVE", "INACTIVE"), "status",
                         "ACTIVE"), Timestamp.from(Instant.now()));
+        audit.record("OAC_MEETING_ROOM_CREATE", "oac_meeting_room", id,
+                "新建会议室：" + code + " " + name);
         return rooms().stream().filter(item -> item.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("会议室创建失败，请重试"));
     }
@@ -153,13 +158,14 @@ public class OacMeetingService {
         requireTimeRange(start, end);
         requireNoConflict(tenantId, room.id(), start, end, null);
         String id = OacSupport.id("meet");
+        String title = OacSupport.requireText(request.title(), "会议主题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_meeting (id, tenant_id, title, room_id, room_name, organizer_id,
                     organizer_name, start_time, end_time, status, agenda, reminder_minutes,
                     created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.requireText(request.title(), "会议主题", 200),
+                """, id, tenantId, title,
                 room.id(), room.name(), OacSupport.operatorId(), OacSupport.operatorName(),
                 OacSupport.timestamp(start), OacSupport.timestamp(end),
                 OacSupport.optionalText(request.agenda(), 2000, "会议议程"),
@@ -167,6 +173,8 @@ public class OacMeetingService {
                 now, now);
         List<Participant> participants = saveParticipants(tenantId, id, request.participants());
         publishCreated(tenantId, id, room, start, end, participants);
+        audit.record("OAC_MEETING_CREATE", "oac_meeting", id,
+                "预约会议：" + title + "，会议室：" + room.name());
         return meeting(tenantId, require(tenantId, id));
     }
 
@@ -189,13 +197,14 @@ public class OacMeetingService {
         requireTimeRange(resolvedStart, resolvedEnd);
         requireNoConflict(tenantId, room == null ? current.roomId() : room.id(), resolvedStart,
                 resolvedEnd, meetingId);
+        String title = request.title() == null ? current.title()
+                : OacSupport.requireText(request.title(), "会议主题", 200);
         jdbc.update("""
                 UPDATE oac_meeting
                    SET title = ?, room_id = ?, room_name = ?, start_time = ?, end_time = ?,
                        agenda = ?, reminder_minutes = ?, updated_at = ?
                  WHERE tenant_id = ? AND id = ?
-                """, request.title() == null ? current.title()
-                                : OacSupport.requireText(request.title(), "会议主题", 200),
+                """, title,
                 room == null ? current.roomId() : room.id(),
                 room == null ? current.roomName() : room.name(),
                 OacSupport.timestamp(resolvedStart), OacSupport.timestamp(resolvedEnd),
@@ -210,6 +219,7 @@ public class OacMeetingService {
                     + " WHERE tenant_id = ? AND meeting_id = ?", tenantId, meetingId);
             saveParticipants(tenantId, meetingId, request.participants());
         }
+        audit.record("OAC_MEETING_UPDATE", "oac_meeting", meetingId, "更新会议：" + title);
         return meeting(tenantId, require(tenantId, meetingId));
     }
 
@@ -224,6 +234,8 @@ public class OacMeetingService {
         jdbc.update("UPDATE oac_meeting SET status = 'CANCELLED', updated_at = ?"
                 + " WHERE tenant_id = ? AND id = ?", Timestamp.from(Instant.now()), tenantId,
                 meetingId);
+        audit.record("OAC_MEETING_CANCEL", "oac_meeting", meetingId,
+                "取消会议：" + current.title());
         return meeting(tenantId, require(tenantId, meetingId));
     }
 
@@ -242,7 +254,7 @@ public class OacMeetingService {
     @Transactional
     public Minutes saveMinutes(String meetingId, MinutesRequest request) {
         String tenantId = OacSupport.requireTenant();
-        require(tenantId, meetingId);
+        MeetingRow meeting = require(tenantId, meetingId);
         String content = OacSupport.requireText(request.content(), "纪要内容", 8000);
         Timestamp now = Timestamp.from(Instant.now());
         MinutesRow existing = findMinutes(tenantId, meetingId);
@@ -261,6 +273,8 @@ public class OacMeetingService {
                     """, content, OacSupport.operatorId(), OacSupport.operatorName(), now,
                     tenantId, meetingId);
         }
+        audit.record("OAC_MEETING_MINUTES_SAVE", "oac_meeting", meetingId,
+                "撰写会议纪要：" + meeting.title());
         return minutesDto(findMinutes(tenantId, meetingId));
     }
 

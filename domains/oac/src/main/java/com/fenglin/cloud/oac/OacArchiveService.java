@@ -70,10 +70,12 @@ public class OacArchiveService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacArchiveService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacArchiveService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher, OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     public ArchiveMetaOptions metaOptions() {
@@ -114,6 +116,8 @@ public class OacArchiveService {
                 OacSupport.intValue(request.retentionYears(), 10, "retentionYears", 1, 100),
                 OacSupport.intValue(request.sortOrder(), 100, "sortOrder", 0, 9999),
                 Timestamp.from(Instant.now()));
+        audit.record("OAC_ARCHIVE_CATEGORY_CREATE", "oac_archive_category", id,
+                "新建档案分类：" + code + " " + name);
         return categories().stream().filter(category -> category.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("档案分类创建失败，请重试"));
     }
@@ -186,6 +190,7 @@ public class OacArchiveService {
         int retentionYears = OacSupport.intValue(request.retentionYears(),
                 category.retentionYears(), "retentionYears", 1, 100);
         String id = OacSupport.id("arc");
+        String title = OacSupport.requireText(request.title(), "档案题名", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_archive_record (id, tenant_id, category_id, parent_id, archive_no,
@@ -193,8 +198,7 @@ public class OacArchiveService {
                     custodian_id, custodian_name, storage_location, retention_years,
                     retention_until, status, current_version, archived_at, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'DRAFT', 1, NULL, ?, ?)
-                """, id, tenantId, category.id(), parentId, archiveNo,
-                OacSupport.requireText(request.title(), "档案题名", 200),
+                """, id, tenantId, category.id(), parentId, archiveNo, title,
                 OacSupport.optionalText(request.description(), 4000, "档案说明"), archiveLevel,
                 securityLevel, OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 OacSupport.trimToNull(request.custodianId()) == null ? OacSupport.operatorId()
@@ -206,6 +210,8 @@ public class OacArchiveService {
         insertVersion(tenantId, id, 1, request.title(), request.description(),
                 OacSupport.optionalText(request.changeNote(), 500, "变更说明"), now);
         log(id, "CREATE", "新建档案：" + archiveNo);
+        audit.record("OAC_ARCHIVE_RECORD_CREATE", "oac_archive_record", id,
+                "新建档案：" + archiveNo + " " + title);
         return detail(id);
     }
 
@@ -261,6 +267,8 @@ public class OacArchiveService {
                 retentionYears, retentionUntil == null ? null : java.sql.Date.valueOf(retentionUntil),
                 version, now, tenantId, recordId);
         log(recordId, "UPDATE", contentChanged ? "更新元数据并升版至 v" + version : "更新档案元数据");
+        audit.record("OAC_ARCHIVE_RECORD_UPDATE", "oac_archive_record", recordId,
+                "更新档案：" + current.archiveNo() + "（v" + version + "）");
         return detail(recordId);
     }
 
@@ -286,6 +294,8 @@ public class OacArchiveService {
         log(recordId, "ARCHIVE", "归档，保管期 " + current.retentionYears() + " 年至 "
                 + retentionUntil);
         publishArchived(tenantId, current, retentionUntil, now);
+        audit.record("OAC_ARCHIVE_RECORD_ARCHIVE", "oac_archive_record", recordId,
+                "档案归档：" + current.archiveNo() + "，保管期至 " + retentionUntil);
         return detail(recordId);
     }
 
@@ -311,6 +321,9 @@ public class OacArchiveService {
         log(recordId, "RENEW", "保管期续期 " + additionalYears + " 年至 " + retentionUntil
                 + (OacSupport.trimToNull(request.reason()) == null ? ""
                 : "：" + request.reason().trim()));
+        audit.record("OAC_ARCHIVE_RETENTION_RENEW", "oac_archive_record", recordId,
+                "保管期续期：" + current.archiveNo() + "，续期 " + additionalYears + " 年至 "
+                        + retentionUntil);
         return detail(recordId);
     }
 
@@ -434,6 +447,8 @@ public class OacArchiveService {
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"), reason, now,
                 dueDate);
         log(record.id(), "BORROW_REQUEST", "提交借阅申请：" + reason);
+        audit.record("OAC_ARCHIVE_BORROW_REQUEST", "oac_archive_borrow", id,
+                "提交借阅申请：" + record.archiveNo());
         return requireBorrow(tenantId, id);
     }
 
@@ -457,6 +472,8 @@ public class OacArchiveService {
                 java.sql.Date.valueOf(dueDate), tenantId, borrowId);
         log(current.recordId(), "BORROW_APPROVE", "批准借阅，约定 " + dueDate + " 前归还");
         publishBorrowed(tenantId, current, dueDate, now);
+        audit.record("OAC_ARCHIVE_BORROW_APPROVE", "oac_archive_borrow", borrowId,
+                "批准借阅：" + current.archiveNo() + "，约定 " + dueDate + " 前归还");
         return requireBorrow(tenantId, borrowId);
     }
 
@@ -478,6 +495,8 @@ public class OacArchiveService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(),
                 Timestamp.from(Instant.now()), reason, tenantId, borrowId);
         log(current.recordId(), "BORROW_REJECT", "驳回借阅：" + reason);
+        audit.record("OAC_ARCHIVE_BORROW_REJECT", "oac_archive_borrow", borrowId,
+                "驳回借阅：" + current.archiveNo());
         return requireBorrow(tenantId, borrowId);
     }
 
@@ -499,6 +518,8 @@ public class OacArchiveService {
                  WHERE tenant_id = ? AND id = ? AND status = 'APPROVED'
                 """, Timestamp.from(Instant.now()), tenantId, borrowId);
         log(current.recordId(), "RETURN", "归还档案");
+        audit.record("OAC_ARCHIVE_BORROW_RETURN", "oac_archive_borrow", borrowId,
+                "归还档案：" + current.archiveNo());
         return requireBorrow(tenantId, borrowId);
     }
 

@@ -35,9 +35,11 @@ public class OacAdminDormService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final OacAudit audit;
 
-    public OacAdminDormService(JdbcTemplate jdbc) {
+    public OacAdminDormService(JdbcTemplate jdbc, OacAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 宿舍房间
@@ -83,6 +85,8 @@ public class OacAdminDormService {
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_DORM_ROOM_STATUSES,
                         "status", "ACTIVE"),
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
+        audit.record("OAC_ADMIN_DORM_ROOM_CREATE", "oac_admin_dorm_room", id,
+                "新建宿舍房间：" + building + " " + roomNo);
         return rooms(null, null).stream().filter(room -> room.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("宿舍房间创建失败，请重试"));
     }
@@ -174,6 +178,8 @@ public class OacAdminDormService {
                  WHERE tenant_id = ? AND id = ?
                 """, occupied, occupied >= room.capacity() ? "FULL" : "ACTIVE", now, tenantId,
                 room.id());
+        audit.record("OAC_ADMIN_DORM_ASSIGN", "oac_admin_dorm_assignment", id,
+                "宿舍入住分配：" + room.building() + " " + room.roomNo());
         return requireAssignment(tenantId, id);
     }
 
@@ -207,6 +213,8 @@ public class OacAdminDormService {
                  WHERE tenant_id = ? AND id = ?
                 """, occupied, "FULL".equals(room.status()) && occupied < room.capacity()
                         ? "ACTIVE" : room.status(), now, tenantId, room.id());
+        audit.record("OAC_ADMIN_DORM_CHECKOUT", "oac_admin_dorm_assignment", assignmentId,
+                "宿舍退宿：" + current.building() + " " + current.roomNo());
         return requireAssignment(tenantId, assignmentId);
     }
 

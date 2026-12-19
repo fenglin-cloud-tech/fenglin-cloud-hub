@@ -23,14 +23,17 @@ public class MfaService {
     private final TotpService totpService;
     private final PasswordEncoder passwordEncoder;
     private final MfaProperties properties;
+    private final TotpSecretCipher secretCipher;
     private final SecureRandom random = new SecureRandom();
 
     public MfaService(MfaCredentialRepository repository, TotpService totpService,
-                      PasswordEncoder passwordEncoder, MfaProperties properties) {
+                      PasswordEncoder passwordEncoder, MfaProperties properties,
+                      TotpSecretCipher secretCipher) {
         this.repository = repository;
         this.totpService = totpService;
         this.passwordEncoder = passwordEncoder;
         this.properties = properties;
+        this.secretCipher = secretCipher;
     }
 
     public EnrollResult enroll(String userId, String username) {
@@ -43,7 +46,7 @@ public class MfaService {
                 .map(code -> passwordEncoder.encode(normalize(code)))
                 .reduce((a, b) -> a + "," + b)
                 .orElse("");
-        repository.savePending(userId, secret, hashed);
+        repository.savePending(userId, secretCipher.encrypt(secret), hashed);
         return new EnrollResult(secret,
                 totpService.otpauthUri(properties.getIssuer(), username, secret), recoveryCodes);
     }
@@ -54,7 +57,8 @@ public class MfaService {
         if ("ACTIVE".equals(credential.status())) {
             throw ApiException.badRequest("该账号已绑定动态口令");
         }
-        if (!totpService.verify(credential.secret(), code, Instant.now().getEpochSecond())) {
+        if (!totpService.verify(secretCipher.decrypt(credential.secret()), code,
+                Instant.now().getEpochSecond())) {
             throw ApiException.unauthorized("动态验证码无效");
         }
         repository.activate(userId);
@@ -65,7 +69,8 @@ public class MfaService {
         if (credential == null || !"ACTIVE".equals(credential.status())) {
             return Verification.NOT_ENROLLED;
         }
-        if (totpService.verify(credential.secret(), code, Instant.now().getEpochSecond())) {
+        if (totpService.verify(secretCipher.decrypt(credential.secret()), code,
+                Instant.now().getEpochSecond())) {
             repository.touch(userId);
             return Verification.TOTP;
         }

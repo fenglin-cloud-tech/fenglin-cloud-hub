@@ -66,12 +66,14 @@ public class OacAnnouncementService {
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
     private final OacAttachmentService attachmentService;
+    private final OacAudit audit;
 
     public OacAnnouncementService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
-                                  OacAttachmentService attachmentService) {
+                                  OacAttachmentService attachmentService, OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
         this.attachmentService = attachmentService;
+        this.audit = audit;
     }
 
     public MetaOptions metaOptions() {
@@ -171,16 +173,18 @@ public class OacAnnouncementService {
         String tenantId = OacSupport.requireTenant();
         String categoryId = resolveCategory(tenantId, request.categoryId());
         String id = OacSupport.id("ann");
+        String title = OacSupport.requireText(request.title(), "标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_announcement (id, tenant_id, category_id, title, summary, content,
                     status, pinned, publisher_id, publisher_name, published_at, withdrawn_at,
                     view_count, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, NULL, NULL, NULL, NULL, 0, ?, ?)
-                """, id, tenantId, categoryId, OacSupport.requireText(request.title(), "标题", 200),
+                """, id, tenantId, categoryId, title,
                 OacSupport.optionalText(request.summary(), 500, "摘要"),
                 OacSupport.requireText(request.content(), "正文", 8000),
                 Boolean.TRUE.equals(request.pinned()), now, now);
+        audit.record("OAC_ANNOUNCEMENT_CREATE", "oac_announcement", id, "新建公告：" + title);
         return detail(id);
     }
 
@@ -193,20 +197,22 @@ public class OacAnnouncementService {
         }
         String categoryId = request.categoryId() == null ? current.categoryId()
                 : resolveCategory(tenantId, request.categoryId());
+        String title = request.title() == null ? current.title()
+                : OacSupport.requireText(request.title(), "标题", 200);
         jdbc.update("""
                 UPDATE oac_announcement
                    SET category_id = ?, title = ?, summary = ?, content = ?, pinned = ?,
                        updated_at = ?
                  WHERE tenant_id = ? AND id = ?
-                """, categoryId,
-                request.title() == null ? current.title()
-                        : OacSupport.requireText(request.title(), "标题", 200),
+                """, categoryId, title,
                 request.summary() == null ? current.summary()
                         : OacSupport.optionalText(request.summary(), 500, "摘要"),
                 request.content() == null ? current.content()
                         : OacSupport.requireText(request.content(), "正文", 8000),
                 request.pinned() == null ? current.pinned() : request.pinned(),
                 Timestamp.from(Instant.now()), tenantId, announcementId);
+        audit.record("OAC_ANNOUNCEMENT_UPDATE", "oac_announcement", announcementId,
+                "更新公告：" + title);
         return detail(announcementId);
     }
 
@@ -229,6 +235,8 @@ public class OacAnnouncementService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, now, tenantId,
                 announcementId);
         publishEvent(tenantId, current, now);
+        audit.record("OAC_ANNOUNCEMENT_PUBLISH", "oac_announcement", announcementId,
+                "发布公告：" + current.title());
         return detail(announcementId);
     }
 
@@ -246,6 +254,8 @@ public class OacAnnouncementService {
                    SET status = 'WITHDRAWN', withdrawn_at = ?, updated_at = ?
                  WHERE tenant_id = ? AND id = ?
                 """, now, now, tenantId, announcementId);
+        audit.record("OAC_ANNOUNCEMENT_WITHDRAW", "oac_announcement", announcementId,
+                "撤回公告：" + current.title());
         return detail(announcementId);
     }
 
@@ -260,13 +270,15 @@ public class OacAnnouncementService {
         jdbc.update("UPDATE oac_announcement SET pinned = ?, updated_at = ?"
                 + " WHERE tenant_id = ? AND id = ?", target, Timestamp.from(Instant.now()),
                 tenantId, announcementId);
+        audit.record("OAC_ANNOUNCEMENT_PIN", "oac_announcement", announcementId,
+                (target ? "置顶公告：" : "取消置顶公告：") + current.title());
         return detail(announcementId);
     }
 
     @Transactional
     public ReadReceipt markRead(String announcementId) {
         String tenantId = OacSupport.requireTenant();
-        require(tenantId, announcementId);
+        AnnouncementRow current = require(tenantId, announcementId);
         String userId = OacSupport.operatorId();
         boolean alreadyRead = !jdbc.query("""
                         SELECT user_id FROM oac_announcement_read
@@ -286,6 +298,10 @@ public class OacAnnouncementService {
                         WHERE tenant_id = ? AND announcement_id = ? AND user_id = ?
                         """, (rs, index) -> OacSupport.iso(rs.getTimestamp("read_at")), tenantId,
                         announcementId, userId).stream().findFirst().orElse(OacSupport.iso(now));
+        if (!alreadyRead) {
+            audit.record("OAC_ANNOUNCEMENT_READ", "oac_announcement", announcementId,
+                    "公告已读回执：" + current.title());
+        }
         return new ReadReceipt(announcementId, userId, OacSupport.operatorName(), readAt,
                 alreadyRead, readCount);
     }

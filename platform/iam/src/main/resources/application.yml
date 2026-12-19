@@ -29,8 +29,14 @@ management:
 
 fl:
   jwt:
-    secret: ${FL_JWT_SECRET:fenglin-cloud-hub-p0-dev-secret-change-me-0123456789}
+    # 禁止内置默认值：缺失或弱值启动失败（SecretPolicy 校验，≥32 字符）
+    secret: ${FL_JWT_SECRET:}
+    # 轮换过渡期历史密钥（逗号分隔），旧令牌全部过期后清空
+    previous-secrets: ${FL_JWT_PREVIOUS_SECRETS:}
     ttl-seconds: ${FL_JWT_TTL_SECONDS:1800}
+  security:
+    # 字段级加密盐（MFA 动态口令种子等），缺失启动失败；轮换需重加密存量数据
+    crypto-salt: ${FL_CRYPTO_SALT:}
   audit:
     base-url: ${FL_AUDIT_URI:http://localhost:8084}
   mfa:
@@ -55,7 +61,7 @@ spring:
     url: jdbc:postgresql://${FL_DB_HOST:localhost}:${FL_DB_PORT:5432}/fl_iam
     driver-class-name: org.postgresql.Driver
     username: ${FL_DB_USER:fenglin}
-    password: ${FL_DB_PASSWORD:fenglin_p0}
+    password: ${FL_DB_PASSWORD:}
   flyway:
     locations: classpath:db/migration,classpath:db/postgresql
 

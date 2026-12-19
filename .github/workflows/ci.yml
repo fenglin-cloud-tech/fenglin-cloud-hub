@@ -33,3 +33,26 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build
         run: npm run build
+
+  security-baseline:
+    name: Security baseline (secrets / shell)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Hardcoded secrets gate
+        run: ./scripts/compliance/check-hardcoded-secrets.sh --strict
+      - name: Shell syntax
+        run: |
+          bash -n scripts/compliance/check-hardcoded-secrets.sh \
+                  scripts/compliance/audit-verify.sh \
+                  scripts/compliance/audit-archive.sh \
+                  scripts/backup/pg-backup.sh \
+                  scripts/backup/pg-restore.sh
+      - name: Nginx template sanity
+        run: |
+          test -f deploy/nginx/fenglin-tls.conf.template
+          grep -q "listen 443 ssl" deploy/nginx/fenglin-tls.conf.template
+          grep -q "return 301 https" deploy/nginx/fenglin-tls.conf.template
+          grep -q "Strict-Transport-Security" deploy/nginx/fenglin-tls.conf.template

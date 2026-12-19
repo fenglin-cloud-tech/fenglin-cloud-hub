@@ -42,10 +42,13 @@ public class OacAdminExpenseService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacAdminExpenseService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacAdminExpenseService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
+                                  OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 费用申请
@@ -93,21 +96,25 @@ public class OacAdminExpenseService {
             throw ApiException.badRequest("occurredOn 不能为空");
         }
         String id = OacSupport.id("aexp");
+        String expenseNo = OacSupport.docNo("AE");
+        String title = OacSupport.requireText(request.title(), "费用事由", 200);
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_expense (id, tenant_id, expense_no, category, title, amount,
                     occurred_on, department_id, applicant_id, applicant_name, status, description,
                     created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("AE"),
+                """, id, tenantId, expenseNo,
                 OacSupport.enumValue(request.category(), OacSupport.ADMIN_EXPENSE_CATEGORIES,
                         "category", null),
-                OacSupport.requireText(request.title(), "费用事由", 200),
+                title,
                 OacSupport.decimal(request.amount(), "amount", 0.01, 99999999),
                 Date.valueOf(occurredOn),
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 OacSupport.operatorId(), OacSupport.operatorName(),
                 OacSupport.optionalText(request.description(), 1000, "费用说明"), now, now);
+        audit.record("OAC_ADMIN_EXPENSE_CREATE", "oac_admin_expense", id,
+                "新建行政费用：" + expenseNo + "，" + title);
         return expense(id);
     }
 
@@ -126,6 +133,8 @@ public class OacAdminExpenseService {
                  WHERE tenant_id = ? AND id = ? AND status = 'DRAFT'
                 """, now, now, tenantId, expenseId);
         OacAdminSupport.requireUpdated(rows, "费用申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_EXPENSE_SUBMIT", "oac_admin_expense", expenseId,
+                "提交费用审批：" + current.expenseNo());
         return expense(expenseId);
     }
 
@@ -151,6 +160,8 @@ public class OacAdminExpenseService {
                 approved.expenseNo(), approved.title(), approved.applicantId(),
                 approved.applicantName(), OacSupport.operatorId(), OacSupport.operatorName(),
                 approved.amount(), now, tenantId);
+        audit.record("OAC_ADMIN_EXPENSE_APPROVE", "oac_admin_expense", expenseId,
+                "批准费用申请：" + approved.expenseNo());
         return toExpense(approved);
     }
 
@@ -173,6 +184,8 @@ public class OacAdminExpenseService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, reason, now, tenantId,
                 expenseId);
         OacAdminSupport.requireUpdated(rows, "费用申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_EXPENSE_REJECT", "oac_admin_expense", expenseId,
+                "驳回费用申请：" + current.expenseNo());
         return expense(expenseId);
     }
 
@@ -224,12 +237,13 @@ public class OacAdminExpenseService {
         BigDecimal totalAmount = candidates.stream().map(ExpenseRow::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         String id = OacSupport.id("claim");
+        String claimNo = OacSupport.docNo("AC");
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_expense_claim (id, tenant_id, claim_no, period,
                     expense_count, total_amount, status, remark, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'COLLECTED', ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("AC"), period, candidates.size(), totalAmount,
+                """, id, tenantId, claimNo, period, candidates.size(), totalAmount,
                 OacSupport.optionalText(request == null ? null : request.remark(), 500, "备注"),
                 now, now);
         jdbc.update("""
@@ -237,6 +251,9 @@ public class OacAdminExpenseService {
                  WHERE tenant_id = ? AND status = 'APPROVED' AND claim_id IS NULL
                    AND occurred_on >= ? AND occurred_on < ?
                 """, id, now, tenantId, Date.valueOf(monthStart), Date.valueOf(monthEnd));
+        audit.record("OAC_ADMIN_CLAIM_CREATE", "oac_admin_expense_claim", id,
+                "生成报销批次：" + claimNo + "，期间 " + period + "，共 " + candidates.size()
+                        + " 笔");
         return claim(id);
     }
 
@@ -257,6 +274,8 @@ public class OacAdminExpenseService {
                  WHERE tenant_id = ? AND id = ? AND status = 'COLLECTED'
                 """, reportId, now, now, tenantId, claimId);
         OacAdminSupport.requireUpdated(rows, "报销批次已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_CLAIM_SUBMIT", "oac_admin_expense_claim", claimId,
+                "提交报销批次：" + current.claimNo() + "，报销单 " + reportId);
         return claim(claimId);
     }
 

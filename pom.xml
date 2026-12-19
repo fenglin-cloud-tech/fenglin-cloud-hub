@@ -75,4 +75,24 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!--
+            测试专用固定凭据：仅注入单元测试 JVM，与生产默认值无关。
+            扫描脚本 allowlist 中登记为“测试固定值”，不得复制到部署配置。
+          -->
+          <systemPropertyVariables>
+            <FL_JWT_SECRET>fl-test-jwt-signing-key-7f4c2b9e1a6d8c3f5b0e</FL_JWT_SECRET>
+            <FL_CRYPTO_SALT>fl-test-crypto-salt-9a3f7c1e5b2d8a46</FL_CRYPTO_SALT>
+            <FL_DB_PASSWORD>fl-test-db-cred-3c9e7a1f5d2b8c46</FL_DB_PASSWORD>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

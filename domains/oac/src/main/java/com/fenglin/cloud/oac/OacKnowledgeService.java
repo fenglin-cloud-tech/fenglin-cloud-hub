@@ -59,12 +59,14 @@ public class OacKnowledgeService {
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
     private final OacAttachmentService attachmentService;
+    private final OacAudit audit;
 
     public OacKnowledgeService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
-                               OacAttachmentService attachmentService) {
+                               OacAttachmentService attachmentService, OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
         this.attachmentService = attachmentService;
+        this.audit = audit;
     }
 
     public KnowledgeMetaOptions metaOptions() {
@@ -116,14 +118,17 @@ public class OacKnowledgeService {
             throw ApiException.badRequest("部门可见的知识空间必须指定 departmentId");
         }
         String id = OacSupport.id("ksp");
+        String name = OacSupport.requireText(request.name(), "空间名称", 128);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_knowledge_space (id, tenant_id, code, name, description, visibility,
                     department_id, owner_id, owner_name, status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-                """, id, tenantId, code, OacSupport.requireText(request.name(), "空间名称", 128),
+                """, id, tenantId, code, name,
                 OacSupport.optionalText(request.description(), 500, "空间说明"), visibility,
                 departmentId, OacSupport.operatorId(), OacSupport.operatorName(), now, now);
+        audit.record("OAC_KNOWLEDGE_SPACE_CREATE", "oac_knowledge_space", id,
+                "新建知识空间：" + code + " " + name);
         return toSpace(requireSpace(tenantId, id));
     }
 
@@ -156,14 +161,14 @@ public class OacKnowledgeService {
             throw OacSupport.conflict("同一知识空间下分类名称已存在：" + name);
         }
         String id = OacSupport.id("kcat");
+        int sortOrder = OacSupport.intValue(request.sortOrder(), 100, "sortOrder", 0, 9999);
         jdbc.update("""
                 INSERT INTO oac_knowledge_category (id, tenant_id, space_id, name, sort_order,
                     created_at) VALUES (?, ?, ?, ?, ?, ?)
-                """, id, tenantId, spaceId, name,
-                OacSupport.intValue(request.sortOrder(), 100, "sortOrder", 0, 9999),
-                Timestamp.from(Instant.now()));
-        return new KnowledgeCategory(id, spaceId, name,
-                OacSupport.intValue(request.sortOrder(), 100, "sortOrder", 0, 9999));
+                """, id, tenantId, spaceId, name, sortOrder, Timestamp.from(Instant.now()));
+        audit.record("OAC_KNOWLEDGE_CATEGORY_CREATE", "oac_knowledge_category", id,
+                "新建知识分类：" + name);
+        return new KnowledgeCategory(id, spaceId, name, sortOrder);
     }
 
     // ---------------------------------------------------------------- 文章
@@ -210,6 +215,7 @@ public class OacKnowledgeService {
             throw ApiException.badRequest("部门可见的知识文章必须指定 departmentId");
         }
         String id = OacSupport.id("kar");
+        String title = OacSupport.requireText(request.title(), "文章标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_knowledge_article (id, tenant_id, space_id, category_id, title,
@@ -218,14 +224,15 @@ public class OacKnowledgeService {
                     reject_reason, view_count, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'DRAFT', NULL, NULL, NULL, NULL,
                     NULL, 0, ?, ?)
-                """, id, tenantId, spaceId, categoryId,
-                OacSupport.requireText(request.title(), "文章标题", 200),
+                """, id, tenantId, spaceId, categoryId, title,
                 OacSupport.optionalText(request.summary(), 500, "摘要"),
                 OacSupport.requireText(request.content(), "文章正文", 8000),
                 OacSupport.optionalText(request.keywords(), 200, "关键词"), visibility,
                 departmentId, OacSupport.operatorId(), OacSupport.operatorName(), now, now);
         insertVersion(tenantId, id, 1, request.title(), request.content(),
                 OacSupport.optionalText(request.changeNote(), 500, "变更说明"), now);
+        audit.record("OAC_KNOWLEDGE_ARTICLE_CREATE", "oac_knowledge_article", id,
+                "新建知识文章：" + title);
         return detail(id);
     }
 
@@ -282,6 +289,8 @@ public class OacKnowledgeService {
                 request.keywords() == null ? current.keywords()
                         : OacSupport.optionalText(request.keywords(), 200, "关键词"),
                 visibility, departmentId, version, status, rejectReason, now, tenantId, articleId);
+        audit.record("OAC_KNOWLEDGE_ARTICLE_UPDATE", "oac_knowledge_article", articleId,
+                "更新知识文章：" + title + "（v" + version + "）");
         return detail(articleId);
     }
 
@@ -300,6 +309,8 @@ public class OacKnowledgeService {
                 UPDATE oac_knowledge_article SET status = 'IN_REVIEW', reject_reason = NULL,
                     updated_at = ? WHERE tenant_id = ? AND id = ?
                 """, now, tenantId, articleId);
+        audit.record("OAC_KNOWLEDGE_ARTICLE_SUBMIT", "oac_knowledge_article", articleId,
+                "提交知识文章审核：" + current.title());
         return detail(articleId);
     }
 
@@ -319,6 +330,8 @@ public class OacKnowledgeService {
                 """, now, OacSupport.operatorId(), OacSupport.operatorName(), now, now, tenantId,
                 articleId);
         publishEvent(tenantId, current, now);
+        audit.record("OAC_KNOWLEDGE_ARTICLE_PUBLISH", "oac_knowledge_article", articleId,
+                "发布知识文章：" + current.title());
         return detail(articleId);
     }
 
@@ -339,6 +352,8 @@ public class OacKnowledgeService {
                  WHERE tenant_id = ? AND id = ? AND status = 'IN_REVIEW'
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, reason, now,
                 tenantId, articleId);
+        audit.record("OAC_KNOWLEDGE_ARTICLE_REJECT", "oac_knowledge_article", articleId,
+                "驳回知识文章：" + current.title());
         return detail(articleId);
     }
 
@@ -375,7 +390,8 @@ public class OacKnowledgeService {
     @Transactional
     public KnowledgeComment comment(String articleId, KnowledgeCommentRequest request) {
         String tenantId = OacSupport.requireTenant();
-        requireReadable(require(tenantId, articleId));
+        ArticleRow article = require(tenantId, articleId);
+        requireReadable(article);
         if (!OacSupport.isPlatformAdmin() && !OacSupport.canWrite("oac:knowledge:write")) {
             throw ApiException.forbidden("缺少知识库维护权限，无法评论");
         }
@@ -386,6 +402,8 @@ public class OacKnowledgeService {
                     author_name, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, id, tenantId, articleId, OacSupport.operatorId(), OacSupport.operatorName(),
                 OacSupport.requireText(request.content(), "评论内容", 1000), now);
+        audit.record("OAC_KNOWLEDGE_COMMENT_CREATE", "oac_knowledge_comment", id,
+                "知识文章评论：" + article.title());
         return listComments(tenantId, articleId).stream()
                 .filter(item -> item.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("评论写入失败，请重试"));
