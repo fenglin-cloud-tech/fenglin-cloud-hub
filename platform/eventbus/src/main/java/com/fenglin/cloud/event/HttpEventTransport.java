@@ -63,7 +63,9 @@ public class HttpEventTransport implements EventTransport {
                     .body(message.payload())
                     .retrieve()
                     .toBodilessEntity();
-            log.info("[eventbus-http] 已投递 eventId={} topic={} subscriber={}",
+            // 逐条投递日志降到 DEBUG：写压测下这里是 200 万行/分钟级别的日志（每条事件 1 行 × 订阅方数），
+            // 既拖慢中继本身，也把磁盘 IO 抢走。需要排障时用 --logging.level.com.fenglin.cloud.event=DEBUG 打开。
+            log.debug("[eventbus-http] 已投递 eventId={} topic={} subscriber={}",
                     message.id(), message.topic(), subscriber);
         }
     }

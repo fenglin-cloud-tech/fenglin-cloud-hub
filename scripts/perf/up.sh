@@ -8,6 +8,11 @@
 #   4) 失败即退出，输出每个服务的健康检查端口。
 set -euo pipefail
 
+# 沙箱/CI 常驻 DEBUG=true（第三方工具用），Spring Boot 会把同名环境变量当成 `debug` 开关，
+# 导致 root=DEBUG、每条 JDBC 语句都打 SQL 日志（实测 200 VU 时单服务日志 40+ MB/min，污染 I/O 与 CPU）。
+# 这里在拉起业务 JVM 前显式清掉，保证「日志级别 = INFO」这一压测前提真实生效。
+unset DEBUG
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUN="${FL_PERF_RUN_DIR:-$ROOT/.run/perf}"
 LOGS="$RUN/logs"
@@ -62,9 +67,20 @@ export FL_SCM_INTERNAL_URI="$FL_SCM_URI"
 
 JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 HEAP="${FL_PERF_HEAP:-320m}"
+# BI 堆单独放大到 512m（见 heap_for 注释）
+FL_PERF_HEAP_FL_BIZ_BI="${FL_PERF_HEAP_FL_BIZ_BI:-512m}"
 META="${FL_PERF_METASPACE:-192m}"
 JVM_COMMON="-Xms96m -Xmx$HEAP -XX:MaxMetaspaceSize=$META -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Dfile.encoding=UTF-8"
 LOG_ARGS="--logging.level.root=INFO --logging.level.com.fenglin=INFO --logging.level.org.springframework=INFO"
+
+# 按服务覆盖堆：BI 需要容纳「数据集快照 + 聚合工作集」（10,000 行 Map ≈ 15MB/数据集），
+# 默认 320m 在多组件并发刷新时余量不足（P4 复现 OOM），单独给 512m；
+# 其它服务保持 320m，避免 13 个 JVM 把 9GB 机器吃满。
+heap_for() {
+  local key
+  key="FL_PERF_HEAP_$(echo "$1" | tr 'a-z-' 'A-Z_')"
+  echo "${!key:-$HEAP}"
+}
 
 start() {
   local name="$1" port="$2" jar="$3"
@@ -74,8 +90,11 @@ start() {
     return 0
   fi
   [ -f "$jar" ] || { echo "缺少构建产物：$jar，请先 mvn -B -DskipTests package"; exit 1; }
+  local jvm="$JVM_COMMON" heap
+  heap="$(heap_for "$name")"
+  [ "$heap" != "$HEAP" ] && jvm="$jvm -Xmx$heap"
   # shellcheck disable=SC2086
-  setsid nohup "$JAVA_BIN" $JVM_COMMON -jar "$jar" "--server.port=$port" $LOG_ARGS "$@" \
+  setsid nohup "$JAVA_BIN" $jvm -jar "$jar" "--server.port=$port" $LOG_ARGS "$@" \
     >"$LOGS/$name.log" 2>&1 &
   echo $! >"$RUN/$name.pid"
   echo "  - $name 启动中（pid $(cat "$RUN/$name.pid")，端口 $port）"
@@ -119,7 +138,9 @@ start fl-biz-scm "$SCM_PORT" "$ROOT/domains/scm/target/fl-biz-scm-0.1.0-SNAPSHOT
 start fl-biz-mom "$MOM_PORT" "$ROOT/domains/mom/target/fl-biz-mom-0.1.0-SNAPSHOT.jar"
 start fl-biz-bi "$BI_PORT" "$ROOT/domains/bi/target/fl-biz-bi-0.1.0-SNAPSHOT.jar"
 start fl-biz-ai "$AI_PORT" "$ROOT/domains/ai/target/fl-biz-ai-0.1.0-SNAPSHOT.jar"
-FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:8088/internal/events" \
+# 费用域 → 工作台/财务 的领域事件订阅方：财务端口必须跟随 $FIN_PORT（默认 8088 在云桌面被占用时
+# 会改成 8188，写死 8088 会让投递打到无关进程，返回 405 并触发 Outbox 重试风暴，污染写链路压测）。
+FL_EXPENSE_EVENT_SUBSCRIBERS="http://localhost:8086/internal/events,http://localhost:$FIN_PORT/internal/events" \
   FL_EXPENSE_HCM_SYNC_ENABLED="true" \
   start fl-biz-expense 8085 "$ROOT/domains/expense/target/fl-biz-expense-0.1.0-SNAPSHOT.jar"
 wait_health fl-biz-workbench 8086

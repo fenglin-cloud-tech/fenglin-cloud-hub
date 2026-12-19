@@ -3,6 +3,12 @@ server:
   # 请求头上限：权限位图 X-FL-Perms/JWT 在 8KB 处会被 Tomcat/Netty 拒绝（400/431），统一放宽到 32KB；网关仍限流。
   max-http-request-header-size: 32KB
   shutdown: graceful
+  # 响应压缩（仅性能项，不动 TLS）：BI/工作台/库存等 JSON 响应 1KB 以上可压掉 60%~80% 字节，
+  # 50 并发下省的是网关到客户端的带宽与序列化拷贝时间；<1KB 的响应不压缩，避免无效开销。
+  compression:
+    enabled: ${FL_GW_COMPRESSION:true}
+    mime-types: application/json,text/plain,text/csv,text/html
+    min-response-size: 1024
   # 默认 HTTP 仅用于本地开发；对外部署置 FL_TLS_ENABLED=true 并提供证书。
   ssl:
     enabled: ${FL_TLS_ENABLED:false}
@@ -24,6 +30,17 @@ spring:
     name: fl-gateway
   cloud:
     gateway:
+      # 上游连接池（性能项）：Reactor Netty 默认每目标主机连接数很少（≈2×核数），
+      # 200 VU 时报文需要在网关内排队等上游连接，表现为「网关自身耗时」上升。
+      # 固定池 + 空闲回收：既避免每次新建 TCP，又不会长期占用后端线程。
+      httpclient:
+        connect-timeout: ${FL_GW_CONNECT_TIMEOUT_MS:2000}
+        response-timeout: ${FL_GW_RESPONSE_TIMEOUT:30s}
+        pool:
+          type: fixed
+          max-connections: ${FL_GW_POOL_MAX_CONNECTIONS:512}
+          max-idle-time: ${FL_GW_POOL_MAX_IDLE:15s}
+          acquire-timeout: ${FL_GW_POOL_ACQUIRE_MS:5000}
       globalcors:
         cors-configurations:
           '[/**]':

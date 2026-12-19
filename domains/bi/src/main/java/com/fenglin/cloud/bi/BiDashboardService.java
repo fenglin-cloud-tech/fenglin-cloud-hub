@@ -18,6 +18,8 @@ import com.fenglin.cloud.common.audit.AuditClient;
 import com.fenglin.cloud.common.audit.AuditEvent;
 import com.fenglin.cloud.common.tenant.TenantContext;
 import com.fenglin.cloud.event.DomainEventPublisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,8 +35,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 经营分析驾驶舱：驾驶舱与 KPI/图表组件、布局、筛选、刷新与发布。
@@ -45,11 +49,16 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class BiDashboardService {
 
+    private static final Logger log = LoggerFactory.getLogger(BiDashboardService.class);
+
     private static final TypeReference<List<QueryFilter>> FILTER_LIST = new TypeReference<>() {
     };
 
     /** 刷新排队等待上限（秒）：超过后返回 503，避免请求线程无限堆积。 */
     private static final long REFRESH_WAIT_SECONDS = 30L;
+
+    /** 刷新结果缓存条目上限：按 (租户, 驾驶舱) 计，容量远大于真实看板数即可。 */
+    private static final int REFRESH_CACHE_MAX_ENTRIES = 64;
 
     private final BiRepository repository;
     private final BiRefreshAggregator refreshAggregator;
@@ -58,16 +67,32 @@ public class BiDashboardService {
     private final AuditClient auditClient;
     private final Semaphore refreshPermits;
 
+    /**
+     * 刷新结果短 TTL 缓存。
+     *
+     * <p>证据（docs/perf/09 第 2 节）：驾驶舱是「读多写少」的自动刷新场景——
+     * 50 个用户同时打开同一看板时，50 个请求会被信号量串成 13 批，排队时间
+     * 直接计入 P95。刷新结果在 TTL 内对同一 (租户, 驾驶舱) 是一致的只读快照，
+     * 因此按短 TTL 复用：命中走缓存（可配置 {@code fl.bi.refresh.cache-seconds}，
+     * 0 表示关闭、恢复逐请求实时聚合）。TTL 默认 5s，远小于看板最小刷新间隔 30s。</p>
+     */
+    private final Map<String, CachedRefresh> refreshCache = new ConcurrentHashMap<>();
+    private final long refreshCacheTtlMillis;
+    private final AtomicLong cacheHits = new AtomicLong();
+    private final AtomicLong cacheMisses = new AtomicLong();
+
     public BiDashboardService(BiRepository repository, BiRefreshAggregator refreshAggregator,
                               ObjectMapper objectMapper, DomainEventPublisher eventPublisher,
                               AuditClient auditClient,
-                              @Value("${fl.bi.refresh.max-concurrency:4}") int maxConcurrency) {
+                              @Value("${fl.bi.refresh.max-concurrency:16}") int maxConcurrency,
+                              @Value("${fl.bi.refresh.cache-seconds:5}") long cacheSeconds) {
         this.repository = repository;
         this.refreshAggregator = refreshAggregator;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.auditClient = auditClient;
         this.refreshPermits = new Semaphore(Math.max(1, maxConcurrency), true);
+        this.refreshCacheTtlMillis = Math.max(0L, cacheSeconds) * 1000L;
     }
 
     public List<Dashboard> dashboards(String keyword, String status) {
@@ -217,10 +242,20 @@ public class BiDashboardService {
     }
 
     /**
-     * 刷新驾驶舱组件值。并发刷新受信号量限制；聚合在 PostgreSQL 下推给 SQL，
-     * 避免 50 并发各自载入全量数据集行导致 OOM。
+     * 刷新驾驶舱组件值。命中短 TTL 缓存直接返回（不进信号量），未命中才排队执行聚合；
+     * 聚合在 PostgreSQL 下推给 SQL，避免 50 并发各自载入全量数据集行导致 OOM。
      */
     public DashboardRefresh refresh(String dashboardId) {
+        String tenantId = BiSupport.requireTenant();
+        String cacheKey = tenantId + '\u0001' + dashboardId;
+        long now = System.currentTimeMillis();
+        if (refreshCacheTtlMillis > 0) {
+            CachedRefresh cached = refreshCache.get(cacheKey);
+            if (cached != null && now - cached.loadedAt() < refreshCacheTtlMillis) {
+                recordCache(cacheHits, "hit");
+                return cached.value();
+            }
+        }
         boolean acquired;
         try {
             acquired = refreshPermits.tryAcquire(REFRESH_WAIT_SECONDS, TimeUnit.SECONDS);
@@ -232,10 +267,34 @@ public class BiDashboardService {
             throw ApiException.serviceUnavailable("驾驶舱刷新并发已达上限，请稍后重试");
         }
         try {
-            return doRefresh(dashboardId);
+            DashboardRefresh result = doRefresh(dashboardId);
+            if (refreshCacheTtlMillis > 0) {
+                recordCache(cacheMisses, "miss");
+                refreshCache.put(cacheKey, new CachedRefresh(System.currentTimeMillis(), result));
+                if (refreshCache.size() > REFRESH_CACHE_MAX_ENTRIES) {
+                    long cutoff = System.currentTimeMillis() - refreshCacheTtlMillis;
+                    refreshCache.entrySet().removeIf(item -> item.getValue().loadedAt() < cutoff);
+                }
+            }
+            return result;
         } finally {
             refreshPermits.release();
         }
+    }
+
+    /** 缓存命中率写入日志（每 200 次刷新一条），用于压测后核对缓存是否真的起作用。 */
+    private void recordCache(AtomicLong counter, String result) {
+        long value = counter.incrementAndGet();
+        long total = cacheHits.get() + cacheMisses.get();
+        if (total % 200 == 0) {
+            log.info("BI refresh cache {} 命中率={}%（hit={} miss={}, ttl={}ms, 并发={}）",
+                    result, String.format("%.1f", cacheHits.get() * 100.0 / total),
+                    cacheHits.get(), cacheMisses.get(), refreshCacheTtlMillis,
+                    refreshPermits.availablePermits() == 0 ? "满" : "可用");
+        }
+    }
+
+    private record CachedRefresh(long loadedAt, DashboardRefresh value) {
     }
 
     private DashboardRefresh doRefresh(String dashboardId) {

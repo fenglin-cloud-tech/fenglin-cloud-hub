@@ -12,6 +12,13 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+    hikari:
+      # 工作台是写事件的下游消费者（wb_todo/wb_message/wb_activity 三张表 × 每条报销事件），
+      # 200 VU 写压测里它的消费事务与查询共用连接池；原默认 10 条会与读请求互相排队。
+      maximum-pool-size: ${FL_DB_POOL_MAX:30}
+      minimum-idle: ${FL_DB_POOL_MIN:8}
+      connection-timeout: ${FL_DB_POOL_TIMEOUT_MS:5000}
+      pool-name: fl-workbench
   flyway:
     enabled: true
     locations: classpath:db/migration

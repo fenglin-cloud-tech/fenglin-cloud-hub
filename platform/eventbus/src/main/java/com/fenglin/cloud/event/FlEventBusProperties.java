@@ -15,7 +15,18 @@ public class FlEventBusProperties {
 
     private boolean enabled = true;
     private String transport = "logging";
-    private boolean inlineFlush = true;
+
+    /**
+     * 提交后是否在**请求线程内**同步投递一次（内联 flush）。
+     *
+     * <p>P4 压测定位：默认 true 时，写接口（如报销提交）要在请求线程内同步 POST
+     * 审计中心 + 每个领域事件订阅方，写链路 P95 的绝大部分是这几段下游 HTTP 等待
+     * （线程转储里请求线程停在 {@code SocketInputStream.read}）。
+     * 改为 false 后仍「同事务写 Outbox → 中继按 interval 异步投递」，
+     * 审计不丢、不弱化（仍是事务性 Outbox + 至少一次 + 幂等消费），
+     * 只是把投递延迟从「请求内」变成「≤ 一个中继周期」。</p>
+     */
+    private boolean inlineFlush = false;
     private final Relay relay = new Relay();
     private final Kafka kafka = new Kafka();
     private final Http http = new Http();
@@ -62,7 +73,13 @@ public class FlEventBusProperties {
     }
 
     public static class Relay {
-        private int batchSize = 50;
+        /**
+         * 单次抢占批量：写压测 200 VU ≈ 1,400 rps（审计 + 领域事件 ≈ 2 条/请求 ⇒ ≈2,900 条/s），
+         * 原 50 条/批在 1s 周期下最多 50 条/s，Outbox 会持续积压并放大审计可见延迟。
+         * 500 条/批 × 200ms 周期 = 抢占能力 2,500 条/s，配合批内按 topic 并行投递（OutboxRelay）
+         * 才能与写入速率持平。
+         */
+        private int batchSize = 500;
         private int maxAttempts = 8;
         private long backoffMillis = 1000;
         private long staleMillis = 300_000;

@@ -16,14 +16,17 @@ import java.util.concurrent.ConcurrentHashMap;
  * 每个数据集只保留一份解析结果（容量上限 {@value #MAX_ENTRIES} 个数据集），
  * 并发请求通过 {@link ConcurrentHashMap#compute} 等待同一个加载结果。</p>
  *
- * <p>PostgreSQL 部署下刷新聚合已下推到 SQL，不会走到本快照；本组件服务于
- * H2/本地等不支持 JSON 下推的场景，并作为聚合语义的基准实现。</p>
+ * <p>PostgreSQL 部署下刷新聚合已下推到 SQL，不会走到本快照；自助分析查询
+ * （{@code /api/bi/datasets/{id}/query}）在两种部署下都复用本快照，
+ * 避免「每个请求解析 1 万行 JSON」把堆打爆（P4 50 并发 OOM 的根因）。</p>
  */
 @Component
 public class BiSnapshotCache {
 
     private static final long TTL_MILLIS = 5_000L;
-    private static final int MAX_ENTRIES = 32;
+    // 每个条目是一份 10,000 行的 Map 列表（≈15MB），把同时驻留的数据集数压到 8 个，
+    // 保证「快照总量 ≤ 120MB」这条堆硬边界（BI 堆 512m），避免多数据集轮询时再次吃满堆。
+    private static final int MAX_ENTRIES = 8;
     private static final int MAX_ROWS = BiSupport.MAX_QUERY_LIMIT * 10;
 
     private final BiRepository repository;

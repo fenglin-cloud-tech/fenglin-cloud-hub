@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,24 @@ public class MomBomService {
     List<BomLineRow> linesOf(String tenantId, String bomId) {
         return jdbc.query("SELECT * FROM mom_bom_line WHERE tenant_id = ? AND bom_id = ?"
                 + " ORDER BY line_no", MomRepository.BOM_LINE_MAPPER, tenantId, bomId);
+    }
+
+    /**
+     * 一次取回本租户全部 BOM 行，按 BOM 分组。
+     *
+     * <p>MRP 展开会遍历全部已发布 BOM（压测数据 253 个 BOM / 1,159 行），
+     * 逐 BOM 调用 {@link #linesOf} 会产生 250+ 次往返；批量预加载后只剩 1 次。
+     * 顺序仍按 {@code bom_id, line_no}，与单查结果一致，展开顺序不变。</p>
+     */
+    Map<String, List<BomLineRow>> linesByBom(String tenantId) {
+        Map<String, List<BomLineRow>> grouped = new HashMap<>();
+        jdbc.query("SELECT * FROM mom_bom_line WHERE tenant_id = ? ORDER BY bom_id, line_no",
+                (rs, i) -> {
+                    BomLineRow row = MomRepository.BOM_LINE_MAPPER.mapRow(rs, i);
+                    grouped.computeIfAbsent(row.bomId(), key -> new ArrayList<>()).add(row);
+                    return row;
+                }, tenantId);
+        return grouped;
     }
 
     /**
