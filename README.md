@@ -2502,3 +2502,58 @@ python3 docs/perf/report.py --baseline docs/perf/results/baseline --after docs/p
 - **写侧**：报销提交 184 rps、P50 416ms；待办审批与 AI 预测在新一轮并发下暴露两个并发缺陷（批次号 `COUNT+1` 撞号、幂等插入导致事务 aborted），已列入缺陷清单。
 - **优化 5 处热点**（工作台统计聚合、财务报表双扫、HCM 全量姓名快照 + 模糊检索、MRP 物料 N+1、BI 刷新重复取数），改前/改后同场景数据见报告。
 - **不能外推**：沙箱为「压测机 + 13 个 JVM + 单库同机 5 vCPU」，与生产的分布式形态差异巨大；5 万 QPS / 10 万并发的结论必须由生产集群压测给出，容量模型与生产压测方案见 `docs/perf/05-容量模型与生产压测方案.md`。
+
+---
+
+## 18. 等保三级合规（`p3-compliance`，2026-12-19）
+
+本节对应 P47 交付：以 `p2-complete`（`fd29ab3`）为基线，对 GB/T 22239-2019 第三级十大类控制项做测评前差距评估，并落地可执行的技术加固与制度模板。**结论：当前不能直接送测**，需先完成 P0 整改。
+
+### 18.1 交付物
+
+| 文件 | 内容 |
+| --- | --- |
+| [`docs/compliance/README.md`](docs/compliance/README.md) | 合规交付包索引与阅读路径 |
+| [`docs/compliance/01-等保三级差距评估报告.md`](docs/compliance/01-等保三级差距评估报告.md) | 101 个控制点逐项评估、12 项重点能力核实、文档偏差、送测可行性 |
+| [`docs/compliance/02-控制项对照表.md`](docs/compliance/02-控制项对照表.md) / [`.csv`](docs/compliance/02-控制项对照表.csv) | 控制项对照表（CSV 可直接导入 Excel） |
+| [`docs/compliance/03-整改清单.md`](docs/compliance/03-整改清单.md) | P0 18 项 / P1 15 项 / P2 6 项，含人日、验收、24 项缺失证据 |
+| [`docs/compliance/04-测评前T-30-T-14-T-7行动清单.md`](docs/compliance/04-测评前T-30-T-14-T-7行动清单.md) | 倒排 30 天行动与 Go/No-Go 门槛 |
+| [`docs/compliance/05-技术加固/`](docs/compliance/05-技术加固/README.md) | Nginx TLS/安全头、PostgreSQL 审计与留存、备份恢复、密钥清单、日志脱敏 |
+| [`docs/compliance/06-制度模板/`](docs/compliance/06-制度模板/README.md) | 制度、人员、建设运维、应急预案、演练记录模板（标注签署/盖章） |
+| [`docs/compliance/07-管理层一页结论.md`](docs/compliance/07-管理层一页结论.md) | 管理层决策用一页纸 |
+
+### 18.2 评估结论摘要
+
+| 指标 | 结果 |
+| --- | --- |
+| 控制点 | 101（已实现 4 / 部分实现 33 / 未实现 52 / 依赖客户侧 12） |
+| P0 控制点 | 32，归并 18 个工作包，≈150 人日 |
+| 已有强项 | PostgreSQL RLS 覆盖率 383/397（业务域，96.5%）、网关受信头防伪造、财务三权分离、MFA 后端、审计 Outbox |
+| 主要缺口 | 审计不可篡改与 6 个月留存、传输/存储加密、密钥管理、边界与网络分区、备份恢复、漏洞补丁、制度证据链 |
+
+### 18.3 本次新增的技术资产（业务语义不变）
+
+| 文件 | 说明 |
+| --- | --- |
+| `platform/audit/src/main/resources/db/postgresql/V101__audit_immutable.sql` | 审计表只追加：禁止 UPDATE/DELETE/TRUNCATE（仅 PostgreSQL profile） |
+| `platform/audit/src/test/java/com/fenglin/cloud/audit/AuditImmutabilityMigrationTest.java` | 迁移契约测试 |
+| `scripts/backup/pg-backup.sh`、`pg-restore.sh` | 备份（校验/加密/保留/异地）与恢复（预检/护栏/计时） |
+| `scripts/compliance/check-hardcoded-secrets.sh` | 硬编码密钥/默认口令扫描，`--strict` 可作 CI 门禁 |
+| `docs/compliance/05-技术加固/nginx/*` | 私有化 HTTPS、TLS 1.2/1.3、HSTS、CSP、安全头、登录限速 |
+| `docs/compliance/05-技术加固/postgres/*` | PostgreSQL 审计日志、180 天轮转、篡改核查 SQL |
+
+### 18.4 本地验证
+
+```bash
+# 硬编码密钥/默认口令（基线 fd29ab3 实测 80 处命中）
+./scripts/compliance/check-hardcoded-secrets.sh
+
+# 脚本语法
+bash -n scripts/backup/pg-backup.sh scripts/backup/pg-restore.sh \
+        scripts/compliance/check-hardcoded-secrets.sh
+
+# 审计只追加（需 PostgreSQL profile 且已执行 Flyway V101）
+psql -d fl_audit -f docs/compliance/05-技术加固/postgres/audit-immutability-check.sql
+```
+
+> 本次未修改任何业务接口、状态机与前端逻辑；`V101` 仅新增触发器/注释，H2 本地测试不加载该目录。生产启用前请按 `docs/compliance/03-整改清单.md` 的 P0-01~P0-18 顺序执行，并先在预发验证。
