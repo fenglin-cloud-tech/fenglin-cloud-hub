@@ -48,3 +48,20 @@ docs/perf/results/     原始结果（summary.json / requests.csv / metrics.csv 
 安全底座与缺陷修复合并后的复压结果见 [07-P3-hardening收口报告.md](07-P3-hardening收口报告.md)，
 原始样本在 `results/p50-recheck/`（`ai-c200` / `scm-c50` / `bi-c10` / `bi-c50` / `mrp-c6` + `summary.json`），
 造数摘要为 `results/p50-seed-summary.json`。复压脚本新增 `--out-dir`，默认仍写入 `results/p49-recheck/`，避免覆盖上一轮证据。
+
+## P4 发布候选收口（p4-release，未 push）
+
+P4 两条并行分支的合并、全量验证、复压与三个性能遗留项结论见
+[10-P4-release收口报告.md](10-P4-release收口报告.md)。
+
+- **合并现状**：`p4-gaps`（`f15aa8f`）已 `--no-ff` 合入基线 `df826e1`，合并提交 `b75d379`；
+  另加配置提交 `2e8968b`（请求头上限 8 KB → 32 KB）。
+- **阻塞**：`p4-perf`（`1589800`）的 bundle/patch 在约定共享目录中不存在，未能合并；
+  因此本轮的 BI/MRP/报销写优化、连接池/中继参数、网关压缩均**未进入**发布树，写侧数字不代表最终候选。
+- **验证**：635 个后端用例、15 个前端工作区、H2/PG 冒烟各 391 项、三员 PG 实录 40 项、证据包 17 项全 PASS。
+- **复压**：`results/p53-gaps/`（`summary.csv` / `stages.csv` / `*-summary.json` / `*-stages.json`），
+  原始 `*-requests.csv` 单轮约 560 MB，未入库；`outbox-*` 为 Outbox 100/200 VU 专项。
+- **三个遗留项**：单库 Outbox 纯排空约 200 事件/s（生产需 Kafka/分片）；8,194 B 请求头在 Tomcat/Netty
+  分别 400/431，32 KB 配置修复已验证；工作台/财务 50 VU 超 200 ms 主因是未合并的聚合 SQL + Hikari 10。
+- **下一步**：先补 `p4-perf` 并重做合并/全量验证/复压，再 push 分支与标签、试点部署、约测；
+  当前标签 `p4-release` 仅为内部候选基线，**不得对外发布**。
