@@ -1348,12 +1348,22 @@ def main():
     def stock_qty(warehouse_id):
         status, body = call('GET',
                             f'{USER}/api/scm/stocks?materialId={material["id"]}'
-                            f'&warehouseId={warehouse_id}', scm_token)
-        rows = body.get('data', [])
+                            f'&warehouseId={warehouse_id}&size=100', scm_token)
+        rows = body.get('data', {}).get('items', [])
         return status, sum(float(row.get('quantity', 0)) for row in rows), rows
 
     status, qty_before, _ = stock_qty(warehouse['id'])
     check('查询库存数量', status == 200, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/scm/stocks?page=1&size=5', scm_token)
+    data = payload.get('data') or {}
+    check('库存分页（默认契约 page/size/total/pages）',
+          status == 200 and isinstance(data.get('items'), list)
+          and len(data.get('items', [])) <= 5 and data.get('page') == 1
+          and data.get('size') == 5 and 'total' in data and 'pages' in data,
+          f'status={status} body={payload}')
+    status, payload = call('GET', f'{USER}/api/scm/stocks?size=101', scm_token)
+    check('库存分页上限 400', status == 400, f'status={status} body={payload}')
 
     status, payload = call('POST', f'{USER}/api/scm/requisitions', scm_token, {
         'title': f'冒烟请购{suffix}',
@@ -2052,6 +2062,19 @@ def main():
     rows = payload.get('data', {}).get('rows', [])
     check('查询构建聚合可用', status == 200 and rows
           and float(payload['data']['totals']['revenue_sum']) > 0, f'status={status}')
+
+    status, payload = call('GET', f'{USER}/api/bi/dashboards', manager_token)
+    boards = payload.get('data', [])
+    cockpit = next((item for item in boards if item.get('code') == 'cockpit_main'), {})
+    dashboard_id = cockpit.get('id') or 'dsh_cockpit_tnt_demo'
+    status, payload = call('POST', f'{USER}/api/bi/dashboards/{dashboard_id}/refresh',
+                           manager_token, {})
+    widgets = payload.get('data', {}).get('widgets', [])
+    kpi_values = [float(item.get('value') or 0) for item in widgets
+                  if item.get('type') == 'KPI' and item.get('value') is not None]
+    check('驾驶舱刷新（聚合下推，KPI 有值）',
+          status == 200 and len(widgets) >= 4 and kpi_values and all(value > 0 for value in kpi_values),
+          f'status={status} widgets={len(widgets)} kpi={kpi_values} body={payload}')
 
     print('== 智能域四单元（真实 /api/ai/**） ==')
     ai_units = {

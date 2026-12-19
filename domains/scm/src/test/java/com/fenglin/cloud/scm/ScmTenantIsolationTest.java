@@ -46,7 +46,8 @@ class ScmTenantIsolationTest {
         mockMvc.perform(ScmTestSupport.as(get("/api/scm/stocks"), "tnt_second", "u_tenant",
                         "WAREHOUSE_KEEPER", "scm:inventory:read"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(2));
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
 
         mockMvc.perform(ScmTestSupport.as(get("/api/scm/orders"), "tnt_second", "u_tenant",
                         "PROCUREMENT_MANAGER", "scm:purchase:read"))

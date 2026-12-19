@@ -35,3 +35,8 @@ docs/perf/results/     原始结果（summary.json / requests.csv / metrics.csv 
 2. **读侧在 10 VU 即饱和**：混读吞吐约 38 rps，瓶颈是 CPU 与高成本聚合查询（不是连接数）。
 3. **写侧有两个并发缺陷**（AI 批次号撞号、幂等插入导致事务 aborted），混写错误率 30%+ 由缺陷而非容量造成，写侧 SLO 以 `expense:submit` 为准。
 4. **未覆盖**：Kafka/Redis/ClickHouse、跨 AZ 网络、浏览器首屏、K8s 弹性、5 万 QPS 的真实达成。
+
+## P3 缺陷修复（p3-fix-defects）
+
+5 个稳定性缺陷的根因、修复方式、契约/事件/错误码变更与改前改后对比见
+[06-P3缺陷修复报告.md](06-P3缺陷修复报告.md)。复压脚本：`docs/perf/recheck-affected.py`。

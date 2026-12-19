@@ -672,15 +672,13 @@ public class FinTreasuryService {
                     continue;
                 }
                 requireAccount(tenantId, accountId);
-                try {
-                    jdbc.update("""
-                            INSERT INTO fin_cash_pool_member (id, tenant_id, pool_id, account_id,
-                                created_at)
-                            VALUES (?, ?, ?, ?, ?)
-                            """, FinSupport.id("cpm"), tenantId, poolId, accountId.trim(), now);
-                } catch (DuplicateKeyException ignored) {
-                    // 成员重复加入归集池时保持幂等
-                }
+                // 成员重复加入归集池时由唯一约束兜底跳过，不捕获异常以免事务进入 aborted
+                jdbc.update("""
+                        INSERT INTO fin_cash_pool_member (id, tenant_id, pool_id, account_id,
+                            created_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
+                        """, FinSupport.id("cpm"), tenantId, poolId, accountId.trim(), now);
             }
         }
         audit(tenantId, "FIN_TREASURY_POOL_CREATE", poolId, "新建资金归集池 " + poolNo);

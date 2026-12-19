@@ -16,6 +16,7 @@ import com.fenglin.cloud.scm.ScmDtos.ReserveRequest;
 import com.fenglin.cloud.scm.ScmDtos.Stock;
 import com.fenglin.cloud.scm.ScmDtos.StockAlert;
 import com.fenglin.cloud.scm.ScmDtos.StockMovement;
+import com.fenglin.cloud.scm.ScmDtos.StockPage;
 import com.fenglin.cloud.scm.ScmDtos.Stocktake;
 import com.fenglin.cloud.scm.ScmDtos.StocktakeLine;
 import com.fenglin.cloud.scm.ScmDtos.StocktakePage;
@@ -306,13 +307,12 @@ public class ScmInventoryService {
 
     // ---------------------------------------------------------------- 库存查询
 
-    public List<Stock> stocks(String warehouseId, String materialId, String keyword) {
+    public StockPage stocks(String warehouseId, String materialId, String keyword, String page,
+                            String size) {
         String tenantId = ScmSupport.requireTenant();
-        StringBuilder sql = new StringBuilder("""
-                SELECT s.id, s.warehouse_id, s.location_id, s.material_id, s.material_code,
-                       s.material_name, s.unit, s.batch_no, s.quantity, s.reserved_quantity,
-                       s.avg_cost, s.updated_at, w.name AS warehouse_name,
-                       l.name AS location_name
+        int currentPage = ScmSupport.page(page);
+        int pageSize = ScmSupport.size(size);
+        StringBuilder where = new StringBuilder("""
                 FROM scm_stock s
                 JOIN scm_warehouse w ON w.tenant_id = s.tenant_id AND w.id = s.warehouse_id
                 LEFT JOIN scm_location l ON l.tenant_id = s.tenant_id AND l.id = s.location_id
@@ -321,24 +321,38 @@ public class ScmInventoryService {
         List<Object> args = new ArrayList<>();
         args.add(tenantId);
         if (warehouseId != null && !warehouseId.isBlank()) {
-            sql.append(" AND s.warehouse_id = ?");
+            where.append(" AND s.warehouse_id = ?");
             args.add(warehouseId.trim());
         }
         if (materialId != null && !materialId.isBlank()) {
-            sql.append(" AND s.material_id = ?");
+            where.append(" AND s.material_id = ?");
             args.add(materialId.trim());
         }
         if (keyword != null && !keyword.isBlank()) {
-            sql.append(" AND (LOWER(s.material_code) LIKE ? OR LOWER(s.material_name) LIKE ?"
+            where.append(" AND (LOWER(s.material_code) LIKE ? OR LOWER(s.material_name) LIKE ?"
                     + " OR LOWER(s.batch_no) LIKE ?)");
             String pattern = "%" + keyword.trim().toLowerCase() + "%";
             args.add(pattern);
             args.add(pattern);
             args.add(pattern);
         }
-        sql.append(" ORDER BY s.warehouse_id, s.material_code, s.batch_no");
-        return jdbc.query(sql.toString(), ScmRepository.STOCK_MAPPER, args.toArray()).stream()
+        Integer total = jdbc.queryForObject("SELECT COUNT(*) " + where, Integer.class,
+                args.toArray());
+        int totalRows = total == null ? 0 : total;
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add((currentPage - 1) * pageSize);
+        List<Stock> items = jdbc.query("""
+                        SELECT s.id, s.warehouse_id, s.location_id, s.material_id, s.material_code,
+                               s.material_name, s.unit, s.batch_no, s.quantity, s.reserved_quantity,
+                               s.avg_cost, s.updated_at, w.name AS warehouse_name,
+                               l.name AS location_name
+                        """ + where
+                        + " ORDER BY s.warehouse_id, s.material_code, s.batch_no LIMIT ? OFFSET ?",
+                ScmRepository.STOCK_MAPPER, pageArgs.toArray()).stream()
                 .map(this::toStock).toList();
+        int pages = totalRows == 0 ? 0 : (totalRows + pageSize - 1) / pageSize;
+        return new StockPage(items, totalRows, currentPage, pageSize, pages);
     }
 
     public List<StockMovement> movements(String warehouseId, String materialId, String limit) {

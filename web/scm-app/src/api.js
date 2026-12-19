@@ -412,18 +412,33 @@ export function createApi({
     })
   }
 
+  // 库存余额已分页（默认 20 / 上限 100）：需要全量做聚合的界面按页拉取，最多 50 页（5000 行）
+  async function fetchAllStocks(params = {}) {
+    const pageSize = 100
+    const first = await request(withQuery('/api/scm/stocks', { ...params, page: 1, size: pageSize }))
+    const rows = [...(first.items || [])]
+    const pages = Math.min(Number(first.pages || 0), 50)
+    for (let page = 2; page <= pages; page += 1) {
+      const next = await request(withQuery('/api/scm/stocks', {
+        ...params, page, size: pageSize
+      }))
+      rows.push(...(next.items || []))
+    }
+    return rows
+  }
+
   // 安全库存策略 + 补货策略 + 现有库存：界面安全库存页需要同时展示库存水位与补货参数
   async function realInventoryPolicies(params = {}) {
     const [safety, policies, stocks, history] = await Promise.all([
       request('/api/scm/safety-stock-policies'),
       request('/api/scm/replenishment-policies'),
-      request(withQuery('/api/scm/stocks', { page: 1, size: 500 })),
+      fetchAllStocks(),
       request('/api/scm/demand-history')
     ])
     const rows = (safety || []).map(row => {
       const policy = (policies || []).find(item => item.materialId === row.materialId
         && item.warehouseId === row.warehouseId)
-      const stock = (stocks.items || []).filter(item => item.materialId === row.materialId
+      const stock = (stocks || []).filter(item => item.materialId === row.materialId
         && item.warehouseId === row.warehouseId)
       const available = stock.reduce((total, item) => total + Number(item.availableQuantity || 0), 0)
       const onHand = stock.reduce((total, item) => total + Number(item.quantity || 0), 0)
@@ -867,7 +882,9 @@ export function createApi({
       real(withQuery('/api/scm/stocks', {
         warehouseId: params.warehouseId,
         materialId: params.materialId,
-        keyword: params.keyword
+        keyword: params.keyword,
+        page: params.page,
+        size: params.size
       }), withQuery('/api/scm/inventory/stock', params)),
       {},
       payload => (mock ? payload : toStockPage(payload))
@@ -999,7 +1016,7 @@ export function createApi({
       }
       return Promise.all([
         request('/api/scm/alerts'),
-        request('/api/scm/stocks')
+        fetchAllStocks()
       ]).then(([alerts, stocks]) => {
         const costByMaterial = new Map((stocks || []).map(item => [item.materialId, item.avgCost]))
         return toAlerts((alerts || []).map(item => ({
@@ -1010,7 +1027,7 @@ export function createApi({
     },
     valuation: () => (mock
       ? call('/api/scm/inventory/valuation', {}, toValuation)
-      : request('/api/scm/stocks').then(data => toValuation(data || []))),
+      : fetchAllStocks().then(data => toValuation(data || []))),
 
     // 物流与运输：真实模式命中契约 /api/scm/**，mock 沿用 /api/scm/logistics/** 演示路由
     carriers: params => call(

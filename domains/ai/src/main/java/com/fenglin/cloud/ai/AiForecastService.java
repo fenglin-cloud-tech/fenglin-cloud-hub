@@ -35,6 +35,8 @@ import java.util.Map;
 @Service
 public class AiForecastService {
 
+    /** 批次号被历史数据占用时的最大重新取号次数。 */
+    private static final int MAX_RUN_NO_ATTEMPTS = 32;
 
     private final AiRepository repository;
     private final ForecastEngine engine;
@@ -209,27 +211,37 @@ public class AiForecastService {
         }
         String subjectName = repository.findSubjectName(tenantId, targetType, subjectType,
                 subjectId).orElse(subjectId);
-        String runNo = nextRunNo(tenantId);
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("windowSize", windowSize);
         parameters.put("alpha", alpha);
         parameters.put("backtestPoints", backtestPoints);
         parameters.put("confidenceLevel", confidence);
         String now = Instant.now().toString();
-        ForecastRun run = new ForecastRun(AiSupport.id("fcst"), runNo, targetType, subjectType,
-                subjectId, subjectName, algorithm, profile == null ? null : profile.code(),
-                horizon, points.get(0).period(), points.get(points.size() - 1).period(),
-                series.size(), backtest.samples().size(), confidence, backtest.mape(),
-                backtest.biasRate(), backtest.accuracyRate(), "SUCCEEDED", triggeredBy,
-                sourceRunId, AiSupport.operatorId(), AiSupport.operatorName(), parameters, now,
-                now);
         List<BacktestSample> samples = backtest.samples().stream()
                 .map(item -> new BacktestSample(item.period(), item.actual(), item.predicted(),
                         item.errorRate()))
                 .toList();
-        repository.insertForecastRun(tenantId, run, points, samples);
+        // 取号与写入在同一事务内：序号行锁保证并发唯一；若历史数据已占用该号，
+        // ON CONFLICT DO NOTHING 跳过而不是抛异常（PostgreSQL 事务保持可用），重新取号重试。
+        ForecastRun run = null;
+        for (int attempt = 0; attempt < MAX_RUN_NO_ATTEMPTS && run == null; attempt++) {
+            String runNo = nextRunNo(tenantId);
+            ForecastRun candidate = new ForecastRun(AiSupport.id("fcst"), runNo, targetType,
+                    subjectType, subjectId, subjectName, algorithm,
+                    profile == null ? null : profile.code(), horizon, points.get(0).period(),
+                    points.get(points.size() - 1).period(), series.size(),
+                    backtest.samples().size(), confidence, backtest.mape(), backtest.biasRate(),
+                    backtest.accuracyRate(), "SUCCEEDED", triggeredBy, sourceRunId,
+                    AiSupport.operatorId(), AiSupport.operatorName(), parameters, now, now);
+            if (repository.insertForecastRun(tenantId, candidate, points, samples)) {
+                run = candidate;
+            }
+        }
+        if (run == null) {
+            throw AiSupport.conflict("预测批次号分配冲突，请稍后重试");
+        }
         audit("AI_FORECAST_RUN", "ai_forecast_run", run.id(),
-                "执行" + ("SALES".equals(targetType) ? "销售" : "现金流") + "预测批次 " + runNo
+                "执行" + ("SALES".equals(targetType) ? "销售" : "现金流") + "预测批次 " + run.runNo()
                         + "，算法 " + algorithm + "，MAPE " + run.mape() + "%");
         publishCompleted(tenantId, run, parameters);
         return detail(tenantId, run);
@@ -276,7 +288,7 @@ public class AiForecastService {
 
     private String nextRunNo(String tenantId) {
         String prefix = AiSupport.numberPrefix("FC");
-        int sequence = repository.countRunsWithPrefix(tenantId, prefix) + 1;
+        long sequence = repository.nextRunSequence(tenantId, prefix);
         return prefix + String.format("%04d", sequence);
     }
 

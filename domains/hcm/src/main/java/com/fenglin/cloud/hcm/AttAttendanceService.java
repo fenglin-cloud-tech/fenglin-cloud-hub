@@ -527,11 +527,8 @@ public class AttAttendanceService {
         AttRepository.ExceptionRow row = new AttRepository.ExceptionRow(HcmSupport.newId("ex_"),
                 tenantId, employee.id(), date, type, detail, "OPEN", null, null, null, null, null,
                 Instant.now(), Instant.now());
-        try {
-            repository.insertException(row);
-        } catch (DuplicateKeyException ignored) {
-            // 并发派生同一异常时以先写入者为准。
-        }
+        // 并发派生同一异常时由唯一约束兜底跳过（ON CONFLICT DO NOTHING，不中断事务）
+        repository.insertException(row);
     }
 
     private boolean isMonthClosed(String tenantId, LocalDate date,

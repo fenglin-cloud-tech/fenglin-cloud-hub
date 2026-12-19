@@ -2,7 +2,6 @@ package com.fenglin.cloud.workbench;
 
 import com.fenglin.cloud.workbench.WorkbenchDtos.MessageCounts;
 import com.fenglin.cloud.workbench.WorkbenchDtos.TodoCounts;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -156,27 +155,24 @@ public class WorkbenchRepository {
     }
 
     public void insertTodoIfAbsent(TodoRow row) {
-        try {
-            jdbc.update("""
-                            INSERT INTO wb_todo (id, tenant_id, type, title, status, priority, unread,
-                                source_app_id, source_app_name, applicant, department, amount, currency,
-                                business_id, business_no, category, submitted_at, due_at, summary,
-                                resolved_at, resolution_action, resolution_operator, resolution_comment,
-                                approver_id, approver_name, approver_source, created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                                ?, ?, ?, ?, ?)
-                            """,
-                    row.id(), row.tenantId(), row.type(), row.title(), row.status(), row.priority(),
-                    row.unread(), row.sourceAppId(), row.sourceAppName(), row.applicant(),
-                    row.department(), row.amount(), row.currency(), row.businessId(), row.businessNo(),
-                    row.category(), Timestamp.from(row.submittedAt()), timestamp(row.dueAt()),
-                    row.summary(), timestamp(row.resolvedAt()), row.resolutionAction(),
-                    row.resolutionOperator(), row.resolutionComment(), row.approverId(),
-                    row.approverName(), row.approverSource(), Timestamp.from(Instant.now()),
-                    Timestamp.from(Instant.now()));
-        } catch (DuplicateKeyException ignored) {
-            // 幂等消费：同一报销单重复事件不再生成待办
-        }
+        jdbc.update("""
+                        INSERT INTO wb_todo (id, tenant_id, type, title, status, priority, unread,
+                            source_app_id, source_app_name, applicant, department, amount, currency,
+                            business_id, business_no, category, submitted_at, due_at, summary,
+                            resolved_at, resolution_action, resolution_operator, resolution_comment,
+                            approver_id, approver_name, approver_source, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
+                        """,
+                row.id(), row.tenantId(), row.type(), row.title(), row.status(), row.priority(),
+                row.unread(), row.sourceAppId(), row.sourceAppName(), row.applicant(),
+                row.department(), row.amount(), row.currency(), row.businessId(), row.businessNo(),
+                row.category(), Timestamp.from(row.submittedAt()), timestamp(row.dueAt()),
+                row.summary(), timestamp(row.resolvedAt()), row.resolutionAction(),
+                row.resolutionOperator(), row.resolutionComment(), row.approverId(),
+                row.approverName(), row.approverSource(), Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now()));
     }
 
     // ---------------------------------------------------------------- 消息
@@ -281,18 +277,15 @@ public class WorkbenchRepository {
     }
 
     public void insertMessageIfAbsent(MessageRow row) {
-        try {
-            jdbc.update("""
-                            INSERT INTO wb_message (id, tenant_id, category, title, body, level, is_read,
-                                link, created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                    row.id(), row.tenantId(), row.category(), row.title(), row.body(), row.level(),
-                    row.read(), row.link(), Timestamp.from(row.createdAt()),
-                    Timestamp.from(Instant.now()));
-        } catch (DuplicateKeyException ignored) {
-            // 幂等消费：同一事件重复投递不再生成消息
-        }
+        jdbc.update("""
+                        INSERT INTO wb_message (id, tenant_id, category, title, body, level, is_read,
+                            link, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
+                        """,
+                row.id(), row.tenantId(), row.category(), row.title(), row.body(), row.level(),
+                row.read(), row.link(), Timestamp.from(row.createdAt()),
+                Timestamp.from(Instant.now()));
     }
 
     // ---------------------------------------------------------------- 应用
@@ -378,17 +371,14 @@ public class WorkbenchRepository {
     }
 
     public void insertActivityIfAbsent(ActivityRow row) {
-        try {
-            jdbc.update("""
-                            INSERT INTO wb_activity (id, tenant_id, app_id, app_name, actor, action,
-                                object_id, occurred_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                    row.id(), row.tenantId(), row.appId(), row.appName(), row.actor(), row.action(),
-                    row.objectId(), Timestamp.from(row.occurredAt()));
-        } catch (DuplicateKeyException ignored) {
-            // 幂等消费：同一事件重复投递不再生成动态
-        }
+        jdbc.update("""
+                        INSERT INTO wb_activity (id, tenant_id, app_id, app_name, actor, action,
+                            object_id, occurred_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
+                        """,
+                row.id(), row.tenantId(), row.appId(), row.appName(), row.actor(), row.action(),
+                row.objectId(), Timestamp.from(row.occurredAt()));
     }
 
     // ---------------------------------------------------------------- 映射

@@ -41,8 +41,8 @@ public class IdempotentEventHandler {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 handler.accept(payload);
-                store.mark(consumer, envelope.eventId());
-                return true;
+                // 并发投递时只有一个消费者能写入消费记录，只有它算「真正处理」
+                return store.mark(consumer, envelope.eventId());
             } catch (RuntimeException ex) {
                 last = ex;
                 log.warn("event handling failed: consumer={}, eventId={}, attempt={}/{}",

@@ -198,10 +198,44 @@ public class AiRepository {
 
     // ---------------------------------------------------------------- 预测批次
 
-    public void insertForecastRun(String tenantId, ForecastRun run, List<ForecastPoint> points,
-                                  List<BacktestSample> backtest) {
+    /**
+     * 租户维度的批次号取号：行级锁原子递增，不使用 COUNT(*)+1。
+     *
+     * <p>首次取号时以历史批次号的最大数字后缀初始化（兼容种子数据与手工导入），
+     * 之后 {@code SELECT ... FOR UPDATE} + {@code UPDATE} 只锁定本租户本前缀的一行，
+     * 并发调用会串行拿号，不会取到重复值。必须在调用方事务内执行。</p>
+     */
+    public long nextRunSequence(String tenantId, String prefix) {
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
+                        INSERT INTO ai_run_sequence (tenant_id, prefix, next_value, updated_at)
+                        SELECT ?, ?, COALESCE(MAX(CAST(SUBSTRING(run_no, ?) AS BIGINT)), 0) + 1, ?
+                        FROM ai_forecast_run
+                        WHERE tenant_id = ? AND run_no LIKE ?
+                        ON CONFLICT DO NOTHING
+                        """, tenantId, prefix, prefix.length() + 1, now, tenantId, prefix + "%");
+        Long current = jdbc.queryForObject("""
+                        SELECT next_value FROM ai_run_sequence
+                        WHERE tenant_id = ? AND prefix = ? FOR UPDATE
+                        """, Long.class, tenantId, prefix);
+        long value = current == null ? 1 : current;
+        jdbc.update("""
+                        UPDATE ai_run_sequence SET next_value = ?, updated_at = ?
+                        WHERE tenant_id = ? AND prefix = ?
+                        """, value + 1, now, tenantId, prefix);
+        return value;
+    }
+
+    /**
+     * 幂等写入预测批次：批次号已被占用时由唯一索引兜底跳过，不抛异常（避免 PostgreSQL
+     * 事务进入 aborted 状态），由调用方重新取号重试。
+     *
+     * @return true 表示本次真正写入；false 表示批次号已被占用
+     */
+    public boolean insertForecastRun(String tenantId, ForecastRun run, List<ForecastPoint> points,
+                                     List<BacktestSample> backtest) {
+        Timestamp now = Timestamp.from(Instant.now());
+        int inserted = jdbc.update("""
                         INSERT INTO ai_forecast_run (id, tenant_id, run_no, target_type, subject_type,
                             subject_id, subject_name, algorithm, model_code, horizon, period_from,
                             period_to, history_points, backtest_points, confidence_level, mape,
@@ -210,6 +244,7 @@ public class AiRepository {
                             completed_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                             ?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
                         """,
                 run.id(), tenantId, run.runNo(), run.targetType(), run.subjectType(),
                 run.subjectId(), run.subjectName(), run.algorithm(), run.modelCode(),
@@ -218,6 +253,9 @@ public class AiRepository {
                 run.accuracyRate(), json(backtest), json(run.parameters()), run.status(),
                 run.triggeredBy(), run.sourceRunId(), run.operatorId(), run.operatorName(),
                 now, timestamp(run.completedAt(), now));
+        if (inserted == 0) {
+            return false;
+        }
         for (ForecastPoint point : points) {
             jdbc.update("""
                             INSERT INTO ai_forecast_point (id, tenant_id, run_id, period,
@@ -228,6 +266,7 @@ public class AiRepository {
                     point.forecastValue(), point.lowerBound(), point.upperBound(),
                     point.actualValue(), now);
         }
+        return true;
     }
 
     public Optional<ForecastRun> findForecastRun(String tenantId, String runId) {
@@ -278,14 +317,6 @@ public class AiRepository {
                         rs.getBigDecimal("forecast_value"), rs.getBigDecimal("lower_bound"),
                         rs.getBigDecimal("upper_bound"), rs.getBigDecimal("actual_value")),
                 tenantId, runId);
-    }
-
-    public int countRunsWithPrefix(String tenantId, String prefix) {
-        Integer count = jdbc.queryForObject("""
-                        SELECT COUNT(*) FROM ai_forecast_run
-                        WHERE tenant_id = ? AND run_no LIKE ?
-                        """, Integer.class, tenantId, prefix + "%");
-        return count == null ? 0 : count;
     }
 
     public Optional<ForecastRun> findLatestRun(String tenantId, String targetType) {

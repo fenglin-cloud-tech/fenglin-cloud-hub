@@ -38,6 +38,9 @@
 ```
 
 - `eventId` 为幂等键：消费端按 `(consumer, eventId)` 去重，重复投递不得产生副作用。
+- 幂等落库实现要求：写 `consumed_event` 与投影表必须使用 `INSERT ... ON CONFLICT DO NOTHING`
+  （或等价的数据库原子去重）；**禁止**捕获唯一键异常后继续在同一事务内执行语句——
+  PostgreSQL 会将事务置为 aborted，后续读写全部失败（P3 缺陷 D2）。
 - `tenantId` 为租户路由与 RLS 依据；平台级事件可为 `null`。
 - `requestId` 串联网关、服务日志与审计。
 

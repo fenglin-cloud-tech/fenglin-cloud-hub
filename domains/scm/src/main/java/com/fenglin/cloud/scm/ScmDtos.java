@@ -246,6 +246,10 @@ public final class ScmDtos {
                         BigDecimal avgCost, BigDecimal stockValue, String updatedAt) {
     }
 
+    /** 库存余额分页结果：pages 为总页数，便于前端直接渲染分页器。 */
+    public record StockPage(List<Stock> items, int total, int page, int size, int pages) {
+    }
+
     /** 服务间只读库存快照：制造域 MRP 净需求计算使用，不含成本与库位明细。 */
     public record StockSnapshot(String materialId, String materialCode, String materialName,
                                 String unit, String warehouseId, BigDecimal quantity,
