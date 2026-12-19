@@ -23,9 +23,13 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private static final Set<String> OPEN_PREFIXES = Set.of(
             "/actuator",
             "/api/auth/login",
+            "/api/auth/activate",
+            "/api/auth/password/change",
             "/api/auth/mfa/verify",
             "/api/auth/mfa/enroll",
-            "/api/auth/mfa/activate");
+            "/api/auth/mfa/activate",
+            // 网关调用：仅返回账号状态与令牌版本，由服务令牌保护，不需要租户身份
+            "/api/internal/iam/token-status");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,

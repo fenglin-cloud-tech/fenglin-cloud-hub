@@ -178,6 +178,11 @@ public class ExpenseEventConsumer {
                 nullableText(payload.get("departmentName")),
                 nullableText(payload.get("costCenter")), managerId,
                 nullableText(payload.get("managerName")), status), eventId);
+        auditClient.record(new AuditEvent(null, tenantId, "system", "HCM事件",
+                "fl-biz-hcm", "EXPENSE_EMPLOYEE_PROJECTION_SYNC", "expense_employee_projection",
+                employeeId, "SUCCESS",
+                "消费 HCM 员工事件 " + eventType + "：部门=" + departmentId + "，状态=" + status,
+                eventId, null, java.time.Instant.now()));
     }
 
     private static String firstNonBlank(Object first, Object second) {

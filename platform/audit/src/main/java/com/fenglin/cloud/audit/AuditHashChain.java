@@ -24,6 +24,14 @@ final class AuditHashChain {
                           String actorName, String clientId, String action, String objectType,
                           String objectId, String result, String detail, String requestId,
                           String ip, Instant occurredAt) {
+        return compute(prevHash, seq, id, tenantId, actorId, actorName, clientId, action,
+                objectType, objectId, result, detail, requestId, ip, occurredAt, AuditDigest.SHA256);
+    }
+
+    static String compute(String prevHash, long seq, String id, String tenantId, String actorId,
+                          String actorName, String clientId, String action, String objectType,
+                          String objectId, String result, String detail, String requestId,
+                          String ip, Instant occurredAt, String algorithm) {
         StringBuilder canonical = new StringBuilder(256);
         append(canonical, prevHash);
         append(canonical, Long.toString(seq));
@@ -40,7 +48,7 @@ final class AuditHashChain {
         append(canonical, requestId);
         append(canonical, ip);
         append(canonical, occurredAt == null ? null : occurredAt.toString());
-        return sha256Hex(canonical.toString());
+        return AuditDigest.digestHex(algorithm, canonical.toString());
     }
 
     static String scopeOf(String tenantId) {

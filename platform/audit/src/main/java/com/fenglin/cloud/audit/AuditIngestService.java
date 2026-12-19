@@ -28,11 +28,20 @@ import java.util.concurrent.locks.ReentrantLock;
 public class AuditIngestService {
 
     private final JdbcTemplate jdbc;
+    private final String hashAlgorithm;
     private final ConcurrentHashMap<String, ReentrantLock> localLocks = new ConcurrentHashMap<>();
     private volatile Boolean postgres;
 
     public AuditIngestService(JdbcTemplate jdbc) {
+        this(jdbc, AuditDigest.SHA256);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuditIngestService(JdbcTemplate jdbc,
+                              @org.springframework.beans.factory.annotation.Value(
+                                      "${fl.audit.hash-algorithm:SHA-256}") String hashAlgorithm) {
         this.jdbc = jdbc;
+        this.hashAlgorithm = AuditDigest.normalize(hashAlgorithm);
     }
 
     @Transactional
@@ -56,18 +65,18 @@ public class AuditIngestService {
         String recordHash = AuditHashChain.compute(prevHash, seq, id, event.tenantId(),
                 event.actorId(), event.actorName(), event.clientId(), event.action(),
                 event.objectType(), event.objectId(), event.result(), event.detail(),
-                event.requestId(), event.ip(), occurredAt);
+                event.requestId(), event.ip(), occurredAt, hashAlgorithm);
         try {
             jdbc.update("""
                             INSERT INTO audit_event (id, tenant_id, actor_id, actor_name, client_id,
                                 action, object_type, object_id, result, detail, request_id, ip,
-                                occurred_at, chain_scope, chain_seq, prev_hash, record_hash)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                occurred_at, chain_scope, chain_seq, prev_hash, record_hash, hash_algo)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                     id, event.tenantId(), event.actorId(), event.actorName(),
                     event.clientId(), event.action(), event.objectType(), event.objectId(),
                     event.result(), event.detail(), event.requestId(), event.ip(),
-                    Timestamp.from(occurredAt), scope, seq, prevHash, recordHash);
+                    Timestamp.from(occurredAt), scope, seq, prevHash, recordHash, hashAlgorithm);
         } catch (DuplicateKeyException duplicate) {
             // 同一事件 id 的并发重投；事务可能已不可继续，直接按幂等返回。
             return new IngestOutcome(id, true);

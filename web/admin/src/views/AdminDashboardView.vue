@@ -12,6 +12,12 @@ const searching = ref(false)
 const summary = ref({ total: 0, failures: 0 })
 const error = ref('')
 const loading = ref(true)
+const entry = ref({ entries: [], roles: [] })
+const consoleLinks = {
+  users: { label: '用户与授权', path: '/console/users', role: 'SYSTEM_ADMIN' },
+  security: { label: '密钥与策略', path: '/console/security', role: 'SECURITY_ADMIN' },
+  audit: { label: '审计查询', path: '/console/audit', role: 'SECURITY_AUDITOR' }
+}
 const workbenchUrl = `${location.protocol}//${location.hostname}:5173`
 
 async function load() {
@@ -26,6 +32,11 @@ async function load() {
     tenants.value = tenantList
     auditPage.value = page
     summary.value = summaryData
+    try {
+      entry.value = await api.consoleEntry(session.token)
+    } catch {
+      entry.value = { entries: [], roles: [] }
+    }
   } catch (e) {
     error.value = e.message
   } finally {
@@ -96,6 +107,30 @@ onMounted(load)
         <div class="stat"><span class="muted" style="font-size: 12px;">租户数</span><div class="num">{{ tenants.length }}</div></div>
         <div class="stat"><span class="muted" style="font-size: 12px;">审计事件</span><div class="num">{{ summary.total }}</div></div>
         <div class="stat"><span class="muted" style="font-size: 12px;">失败事件</span><div class="num">{{ summary.failures }}</div></div>
+      </div>
+
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h2 style="font-size: 16px;">三员控制台入口</h2>
+          <span class="pill">职责分离</span>
+        </div>
+        <p class="muted" style="font-size: 12px; margin-bottom: 12px;">
+          当前角色：{{ (entry.roles || []).join('、') || '—' }}。入口按权限点返回，三个控制台互不越权；
+          同一账号若同时具备授权变更与审计权限，登录阶段即被拒绝。
+        </p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <router-link
+            v-for="key in entry.entries"
+            :key="key"
+            :to="consoleLinks[key].path"
+            class="btn ghost"
+            style="text-decoration: none;">
+            {{ consoleLinks[key].label }}（{{ consoleLinks[key].role }}）
+          </router-link>
+          <span v-if="!(entry.entries || []).length" class="muted" style="font-size: 12px;">
+            当前账号没有三员控制台入口；如需操作请由系统管理员授予对应角色。
+          </span>
+        </div>
       </div>
 
       <div class="card">

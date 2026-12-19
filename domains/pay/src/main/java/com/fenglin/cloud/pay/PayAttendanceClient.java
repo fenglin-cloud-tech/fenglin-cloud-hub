@@ -38,14 +38,19 @@ class PayAttendanceClient {
 
     PayAttendanceClient(@Value("${fl.pay.hcm.base-url:}") String baseUrl,
                         @Value("${fl.pay.hcm.timeout-millis:3000}") long timeoutMillis,
-                        ObjectMapper objectMapper) {
+                        ObjectMapper objectMapper,
+                        com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                serviceTokenService) {
         this.baseUrl = baseUrl;
         this.objectMapper = objectMapper;
         Duration timeout = Duration.ofMillis(Math.max(200, timeoutMillis));
         HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(timeout);
-        this.restClient = RestClient.builder().requestFactory(factory).build();
+        this.restClient = RestClient.builder().requestFactory(factory)
+                .requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                        .ServiceAuthInterceptor(serviceTokenService))
+                .build();
     }
 
     AttendanceMonth fetch(String tenantId, String month) {        if (baseUrl == null || baseUrl.isBlank()) {

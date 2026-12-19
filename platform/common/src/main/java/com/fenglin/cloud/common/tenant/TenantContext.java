@@ -88,8 +88,23 @@ public final class TenantContext {
         return permissions().contains(permission);
     }
 
+    /**
+     * 仅历史 PLATFORM_ADMIN 拥有权限点层面的超级放行；三员角色必须逐项受权限点约束，
+     * 否则"审计只读"等边界会被绕过。
+     */
     public static boolean isPlatformAdmin() {
         return roles().contains("PLATFORM_ADMIN");
+    }
+
+    /**
+     * 平台级操作者（含三员）：用于跨租户数据范围与 RLS 的 app.platform_admin 会话变量，
+     * 不代表绕过权限点校验。
+     */
+    public static boolean isPlatformOperator() {
+        return roles().contains("PLATFORM_ADMIN")
+                || roles().contains("SYSTEM_ADMIN")
+                || roles().contains("SECURITY_ADMIN")
+                || roles().contains("SECURITY_AUDITOR");
     }
 
     private record Holder(String requestId, String tenantId, String userId, String userName,

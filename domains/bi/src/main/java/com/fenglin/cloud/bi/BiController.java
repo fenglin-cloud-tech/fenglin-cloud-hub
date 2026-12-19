@@ -61,12 +61,15 @@ public class BiController {
     private final BiDashboardService dashboardService;
     private final BiAnalysisService analysisService;
     private final BiMetricService metricService;
+    private final com.fenglin.cloud.common.audit.AuditClient auditClient;
 
     public BiController(BiDashboardService dashboardService, BiAnalysisService analysisService,
-                        BiMetricService metricService) {
+                        BiMetricService metricService,
+                        com.fenglin.cloud.common.audit.AuditClient auditClient) {
         this.dashboardService = dashboardService;
         this.analysisService = analysisService;
         this.metricService = metricService;
+        this.auditClient = auditClient;
     }
 
     // ---------------------------------------------------------------- 数据集与语义层
@@ -150,6 +153,16 @@ public class BiController {
     @RequirePermission({"bi:report:read"})
     public ResponseEntity<byte[]> exportReport(@PathVariable String reportId) {
         CsvExport export = analysisService.exportCsv(reportId);
+        // 报表导出属于数据出境类操作，必须留痕（BI 查询实现不改动，仅在控制层记录）
+        auditClient.record(new com.fenglin.cloud.common.audit.AuditEvent(null,
+                com.fenglin.cloud.common.tenant.TenantContext.tenantId(),
+                com.fenglin.cloud.common.tenant.TenantContext.userId(),
+                com.fenglin.cloud.common.tenant.TenantContext.userName(),
+                com.fenglin.cloud.common.tenant.TenantContext.clientId(),
+                "BI_REPORT_EXPORT", "bi_report", reportId, "SUCCESS",
+                "导出报表 CSV：" + export.fileName() + "，字节数="
+                        + export.content().getBytes(StandardCharsets.UTF_8).length,
+                null, null, java.time.Instant.now()));
         String encoded = URLEncoder.encode(export.fileName(), StandardCharsets.UTF_8)
                 .replace("+", "%20");
         return ResponseEntity.ok()

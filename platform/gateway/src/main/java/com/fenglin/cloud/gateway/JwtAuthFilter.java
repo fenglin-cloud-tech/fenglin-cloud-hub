@@ -2,6 +2,7 @@ package com.fenglin.cloud.gateway;
 
 import com.fenglin.cloud.common.security.JwtClaims;
 import com.fenglin.cloud.common.security.JwtService;
+import com.fenglin.cloud.common.serviceauth.ServiceTokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -30,12 +31,19 @@ import java.util.stream.Collectors;
 public class JwtAuthFilter implements GlobalFilter, Ordered {
 
     private final JwtService jwtService;
+    private final ServiceTokenService serviceTokenService;
     private final String mode;
 
-    public JwtAuthFilter(JwtService jwtService, @Value("${fl.gateway.mode:user}") String mode) {
+    public JwtAuthFilter(JwtService jwtService, ServiceTokenService serviceTokenService,
+                         @Value("${fl.gateway.mode:user}") String mode) {
         this.jwtService = jwtService;
+        this.serviceTokenService = serviceTokenService;
         this.mode = mode;
     }
+
+    /** 管理端可登录角色：三员 + 历史平台管理员。 */
+    private static final java.util.Set<String> ADMIN_ROLES = java.util.Set.of(
+            "PLATFORM_ADMIN", "SYSTEM_ADMIN", "SECURITY_ADMIN", "SECURITY_AUDITOR");
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -46,6 +54,8 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if ("OPTIONS".equalsIgnoreCase(exchange.getRequest().getMethod().name())
                 || path.startsWith("/actuator")
                 || path.equals("/api/auth/login")
+                || path.equals("/api/auth/activate")
+                || path.equals("/api/auth/password/change")
                 || path.equals("/api/auth/mfa/verify")
                 || path.equals("/api/auth/mfa/enroll")
                 || path.equals("/api/auth/mfa/activate")) {
@@ -68,7 +78,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             if (!"fl-admin".equals(claims.clientId())) {
                 return reject(sanitized, HttpStatus.FORBIDDEN, "FL100403", "管理端仅接受管理端登录凭证");
             }
-            if (path.startsWith("/api/admin/") && !claims.roles().contains("PLATFORM_ADMIN")) {
+            if (path.startsWith("/api/admin/") && claims.roles().stream().noneMatch(ADMIN_ROLES::contains)) {
                 return reject(sanitized, HttpStatus.FORBIDDEN, "FL100403", "需要平台管理员角色");
             }
         } else if (path.startsWith("/api/admin/")) {
@@ -89,6 +99,13 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
                 .header("X-FL-Roles", String.join(",", claims.roles()))
                 .header("X-FL-Perms", String.join(",", claims.permissions()))
                 .header("X-FL-Client", claims.clientId() == null ? "" : claims.clientId())
+                .header("X-FL-Token-Version", Integer.toString(claims.tokenVersion()))
+                .headers(headers -> {
+                    String serviceToken = serviceTokenService.tokenOrNull();
+                    if (serviceToken != null) {
+                        headers.set(ServiceTokenService.HEADER, serviceToken);
+                    }
+                })
                 .build();
 
         exchange.getResponse().getHeaders().add("X-FL-Request-Id", requestId);

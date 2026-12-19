@@ -13,15 +13,41 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final IamAccountService accountService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, IamAccountService accountService) {
         this.authService = authService;
+        this.accountService = accountService;
     }
 
     @PostMapping("/api/auth/login")
     public ApiResponse<IamDtos.LoginResponse> login(@RequestBody IamDtos.LoginRequest request,
                                                     HttpServletRequest http) {
         return ApiResponse.ok(authService.login(request, ip(http)));
+    }
+
+    /**
+     * 一次性激活 + 首次设置口令：令牌从请求体传入，不依赖登录态，故网关白名单放行。
+     */
+    @PostMapping("/api/auth/activate")
+    public ApiResponse<java.util.Map<String, Object>> activate(
+            @RequestBody IamDtos.ActivateRequest request) {
+        accountService.activate(request == null ? null : request.activationToken(),
+                request == null ? null : request.newPassword());
+        return ApiResponse.ok(java.util.Map.of("status", "ACTIVE", "activated", true));
+    }
+
+    /**
+     * 首次改密 / 主动改密：使用登录返回的受限改密令牌。
+     */
+    @PostMapping("/api/auth/password/change")
+    public ApiResponse<java.util.Map<String, Object>> changePassword(
+            @RequestBody IamDtos.ChangePasswordRequest request, HttpServletRequest http) {
+        authService.changePassword(request == null ? null : request.passwordChangeToken(),
+                request == null ? null : request.oldPassword(),
+                request == null ? null : request.newPassword(), ip(http));
+        return ApiResponse.ok(java.util.Map.of("status", "OK",
+                "message", "口令已更新，请重新登录"));
     }
 
     @PostMapping("/api/auth/switch-tenant")
@@ -39,6 +65,13 @@ public class AuthController {
     @RequirePermission({"tenant.user.read"})
     public ApiResponse<java.util.List<IamDtos.UserListItem>> users() {
         return ApiResponse.ok(authService.usersOfCurrentTenant());
+    }
+
+    @GetMapping("/api/internal/iam/token-status")
+    public ApiResponse<IamDtos.TokenStatusResponse> tokenStatus(
+            @org.springframework.web.bind.annotation.RequestParam String userId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer tokenVersion) {
+        return ApiResponse.ok(authService.tokenStatus(userId, tokenVersion));
     }
 
     private static String ip(HttpServletRequest request) {

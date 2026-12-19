@@ -21,9 +21,22 @@ public final class IamDtos {
 
     /**
      * 登录响应。启用 MFA 且需要二次认证时 token 为空，改用 mfaToken 完成挑战或绑定。
+     * passwordChangeRequired=true 时 token 为空，改用 passwordChangeToken 完成首次改密。
      */
     public record LoginResponse(String token, long expiresIn, UserView user, List<TenantView> tenants,
-                                boolean mfaRequired, boolean mfaEnrollmentRequired, String mfaToken) {
+                                boolean mfaRequired, boolean mfaEnrollmentRequired, String mfaToken,
+                                boolean passwordChangeRequired, String passwordChangeToken) {
+    }
+
+    public record TokenStatusResponse(boolean active, int tokenVersion,
+                                      boolean passwordChangeRequired, String reason) {
+    }
+
+    public record ActivateRequest(String activationToken, String newPassword) {
+    }
+
+    public record ChangePasswordRequest(String passwordChangeToken, String oldPassword,
+                                        String newPassword) {
     }
 
     public record SwitchTenantResponse(String token, long expiresIn, String tenantId,

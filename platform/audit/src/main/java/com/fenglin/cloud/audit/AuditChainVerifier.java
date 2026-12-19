@@ -32,15 +32,22 @@ public class AuditChainVerifier {
     }
 
     public ChainReport verify(String scope) {
+        return verifyUpTo(scope, Long.MAX_VALUE);
+    }
+
+    /**
+     * 校验到指定序号（含）为止的链，供日终锚定与按区间校验复用。
+     */
+    public ChainReport verifyUpTo(String scope, long maxSeq) {
         List<ChainRow> rows = jdbc.query("""
                         SELECT id, tenant_id, actor_id, actor_name, client_id, action,
                                object_type, object_id, result, detail, request_id, ip,
-                               occurred_at, chain_seq, prev_hash, record_hash
+                               occurred_at, chain_seq, prev_hash, record_hash, hash_algo
                         FROM audit_event
-                        WHERE chain_scope = ? AND chain_seq IS NOT NULL
+                        WHERE chain_scope = ? AND chain_seq IS NOT NULL AND chain_seq <= ?
                         ORDER BY chain_seq
                         """,
-                (rs, index) -> map(rs), scope);
+                (rs, index) -> map(rs), scope, maxSeq);
 
         Long legacy = jdbc.queryForObject("""
                         SELECT COUNT(*) FROM audit_event WHERE chain_scope = ? AND chain_seq IS NULL
@@ -63,7 +70,7 @@ public class AuditChainVerifier {
             String recomputed = AuditHashChain.compute(row.prevHash(), row.chainSeq(), row.id(),
                     row.tenantId(), row.actorId(), row.actorName(), row.clientId(), row.action(),
                     row.objectType(), row.objectId(), row.result(), row.detail(), row.requestId(),
-                    row.ip(), row.occurredAt());
+                    row.ip(), row.occurredAt(), row.hashAlgo());
             if (!recomputed.equals(row.recordHash())) {
                 return ChainReport.broken(scope, expectedSeq - 1, legacy == null ? 0 : legacy,
                         row.id(), "记录哈希不匹配：疑似内容被篡改", recomputed, row.recordHash(),
@@ -76,6 +83,26 @@ public class AuditChainVerifier {
         return ChainReport.ok(scope, rows.size(), legacy == null ? 0 : legacy, lastHash);
     }
 
+    /** 查询指定作用域在某一序号的记录哈希（锚定比对用）。 */
+    public String recordHashAt(String scope, long seq) {
+        return jdbc.query("""
+                        SELECT record_hash FROM audit_event
+                        WHERE chain_scope = ? AND chain_seq = ?
+                        """,
+                rs -> rs.next() ? rs.getString("record_hash") : null, scope, seq);
+    }
+
+    /** 查询指定作用域当前链尾（锚定任务用）。 */
+    public ChainTip chainTip(String scope) {
+        return jdbc.query("""
+                        SELECT chain_seq, record_hash FROM audit_event
+                        WHERE chain_scope = ? AND chain_seq IS NOT NULL
+                        ORDER BY chain_seq DESC LIMIT 1
+                        """,
+                rs -> rs.next() ? new ChainTip(rs.getLong("chain_seq"),
+                        rs.getString("record_hash")) : null, scope);
+    }
+
     private static ChainRow map(ResultSet rs) throws SQLException {
         Timestamp ts = rs.getTimestamp("occurred_at");
         return new ChainRow(rs.getString("id"), rs.getString("tenant_id"),
@@ -83,14 +110,18 @@ public class AuditChainVerifier {
                 rs.getString("action"), rs.getString("object_type"), rs.getString("object_id"),
                 rs.getString("result"), rs.getString("detail"), rs.getString("request_id"),
                 rs.getString("ip"), ts == null ? null : ts.toInstant(),
-                rs.getLong("chain_seq"), rs.getString("prev_hash"), rs.getString("record_hash"));
+                rs.getLong("chain_seq"), rs.getString("prev_hash"), rs.getString("record_hash"),
+                AuditDigest.normalize(rs.getString("hash_algo")));
     }
 
     private record ChainRow(String id, String tenantId, String actorId, String actorName,
                             String clientId, String action, String objectType, String objectId,
                             String result, String detail, String requestId, String ip,
                             Instant occurredAt, long chainSeq, String prevHash,
-                            String recordHash) {
+                            String recordHash, String hashAlgo) {
+    }
+
+    public record ChainTip(long seq, String recordHash) {
     }
 
     public record ChainReport(String scope, boolean valid, long checked, long legacyRows,

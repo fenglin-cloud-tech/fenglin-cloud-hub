@@ -34,13 +34,16 @@ public class AuditController {
     private final AuditIngestService ingestService;
     private final AuditQueryService queryService;
     private final AuditChainVerifier chainVerifier;
+    private final AuditAnchorService anchorService;
 
     public AuditController(JdbcTemplate jdbc, AuditIngestService ingestService,
-                           AuditQueryService queryService, AuditChainVerifier chainVerifier) {
+                           AuditQueryService queryService, AuditChainVerifier chainVerifier,
+                           AuditAnchorService anchorService) {
         this.jdbc = jdbc;
         this.ingestService = ingestService;
         this.queryService = queryService;
         this.chainVerifier = chainVerifier;
+        this.anchorService = anchorService;
     }
 
     @PostMapping("/api/audit/events")
@@ -56,7 +59,7 @@ public class AuditController {
     public ApiResponse<List<AuditRow>> list(@RequestParam(defaultValue = "50") int limit) {
         int size = Math.max(1, Math.min(limit, 200));
         List<AuditRow> rows;
-        if (TenantContext.isPlatformAdmin()) {
+        if (TenantContext.isPlatformOperator()) {
             rows = jdbc.query("""
                             SELECT * FROM audit_event ORDER BY occurred_at DESC LIMIT ?
                             """,
@@ -134,8 +137,8 @@ public class AuditController {
     @RequirePermission({"audit.read", "admin.audit.read"})
     public ApiResponse<List<AuditChainVerifier.ChainReport>> verify(
             @RequestParam(required = false) String tenantId) {
-        boolean platformAdmin = TenantContext.isPlatformAdmin();
-        if (!platformAdmin) {
+        boolean platformOperator = TenantContext.isPlatformOperator();
+        if (!platformOperator) {
             String scope = AuditHashChain.scopeOf(TenantContext.tenantId());
             return ApiResponse.ok(List.of(chainVerifier.verify(scope)));
         }
@@ -145,10 +148,60 @@ public class AuditController {
         return ApiResponse.ok(chainVerifier.verifyAll());
     }
 
+    /**
+     * 按区间校验：重算到 to 的链，并与覆盖该区间的日终锚定比对。
+     */
+    @GetMapping("/api/audit/chain/verify/range")
+    @RequirePermission({"audit.read", "admin.audit.read"})
+    public ApiResponse<AuditAnchorService.RangeReport> verifyRange(
+            @RequestParam String scope,
+            @RequestParam long fromSeq,
+            @RequestParam long toSeq) {
+        if (!TenantContext.isPlatformOperator()) {
+            String allowed = AuditHashChain.scopeOf(TenantContext.tenantId());
+            if (!allowed.equals(scope)) {
+                throw ApiException.forbidden("仅可校验本租户的审计区间");
+            }
+        }
+        return ApiResponse.ok(anchorService.verifyRange(scope, fromSeq, toSeq));
+    }
+
+    /** 日终锚定（可手工补采；定时任务见 AuditAnchorScheduler）。 */
+    @PostMapping("/api/audit/anchor/run")
+    @RequirePermission({"audit.anchor.run"})
+    public ApiResponse<List<AuditAnchorService.AnchorRow>> runAnchor(
+            @RequestParam(required = false) String date,
+            @RequestParam(defaultValue = "manual") String trigger) {
+        java.time.LocalDate anchorDate = date == null || date.isBlank()
+                ? java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                : java.time.LocalDate.parse(date.trim());
+        return ApiResponse.ok(anchorService.anchor(anchorDate,
+                TenantContext.userId() == null ? trigger : TenantContext.userId()));
+    }
+
+    @GetMapping("/api/audit/anchors")
+    @RequirePermission({"audit.anchor.read", "admin.audit.read"})
+    public ApiResponse<List<AuditAnchorService.AnchorRow>> anchors(
+            @RequestParam(required = false) String scope) {
+        return ApiResponse.ok(anchorService.anchors(scope));
+    }
+
+    /** 锚定比对：逐条校验链尾哈希、签名与锚定链连续性。 */
+    @GetMapping("/api/audit/anchor/verify")
+    @RequirePermission({"audit.anchor.read", "admin.audit.read"})
+    public ApiResponse<List<AuditAnchorService.RangeReport>> verifyAnchors(
+            @RequestParam(required = false) String scope) {
+        List<AuditAnchorService.RangeReport> reports = new ArrayList<>();
+        for (AuditAnchorService.AnchorRow row : anchorService.anchors(scope)) {
+            reports.add(anchorService.verifyAnchor(row));
+        }
+        return ApiResponse.ok(reports);
+    }
+
     @GetMapping("/api/audit/summary")
     @RequirePermission({"audit.read", "admin.audit.read"})
     public ApiResponse<Summary> summary() {
-        boolean all = TenantContext.isPlatformAdmin();
+        boolean all = TenantContext.isPlatformOperator();
         String where = all ? "" : " WHERE tenant_id = ?";
         Object[] args = all ? new Object[]{} : new Object[]{TenantContext.tenantId()};
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM audit_event" + where, Long.class, args);
@@ -160,7 +213,7 @@ public class AuditController {
     }
 
     private static String scopedTenant(String requestedTenant) {
-        if (TenantContext.isPlatformAdmin()) {
+        if (TenantContext.isPlatformOperator()) {
             return requestedTenant;
         }
         return TenantContext.tenantId();

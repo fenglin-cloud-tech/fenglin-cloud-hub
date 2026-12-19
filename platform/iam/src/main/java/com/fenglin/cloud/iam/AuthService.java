@@ -12,6 +12,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -49,6 +50,11 @@ public class AuthService {
         }
 
         IamRepository.UserRow user = repository.findUser(request.username().trim()).orElse(null);
+        if (user != null && "PENDING".equals(user.status())) {
+            audit(null, user.id(), user.displayName(), clientId, "AUTH_LOGIN", "FAILURE",
+                    "账号待激活，需使用一次性激活令牌设置口令", ip);
+            throw ApiException.unauthorized("账号待激活，请使用激活令牌完成首次设置");
+        }
         boolean authenticated = user != null
                 && "ACTIVE".equals(user.status())
                 && passwordEncoder.matches(request.password(), user.passwordHash());
@@ -62,22 +68,42 @@ public class AuthService {
         TenantContext.setActor(user.id(), user.displayName(), clientId);
 
         boolean adminClient = "fl-admin".equals(clientId);
-        boolean mfaApplies = adminClient && mfaService.enabled();
-        if (mfaApplies) {
+        Set<String> platformRoles = PlatformRoles.platformRoles(allRoles(user.id()));
+
+        if (adminClient) {
+            requireSeparationOfDuties(user, platformRoles, clientId, ip);
+        }
+
+        // 首次改密（管理员重置/初始口令）优先于 MFA：只签发受限改密令牌。
+        if (user.mustChangePassword()) {
+            audit(null, user.id(), user.displayName(), clientId, "AUTH_PASSWORD_CHANGE_REQUIRED",
+                    "SUCCESS", "登录需先完成首次改密", ip);
+            String ticket = jwtService.issuePasswordChange(user.id(), user.displayName(), clientId,
+                    mfaProperties.getChallengeTtlSeconds());
+            return new IamDtos.LoginResponse(null, mfaProperties.getChallengeTtlSeconds(),
+                    new IamDtos.UserView(user.id(), user.username(), user.displayName()),
+                    List.of(), false, false, null, true, ticket);
+        }
+
+        boolean mfaEnabledForAdmin = adminClient && mfaService.enabled();
+        boolean mfaRequired = mfaEnabledForAdmin
+                && (mfaProperties.isRequiredForAdmin()
+                || (!platformRoles.isEmpty() && mfaProperties.isRequiredForPlatformRoles()));
+        if (mfaEnabledForAdmin) {
             MfaService.Status status = mfaService.status(user.id());
             if (status.active()) {
                 audit(null, user.id(), user.displayName(), clientId, "MFA_CHALLENGE", "SUCCESS",
                         "管理端登录需完成动态口令校验", ip);
                 return challenge(user, clientId, false);
             }
-            if (mfaProperties.isRequiredForAdmin()) {
+            if (mfaRequired) {
                 audit(null, user.id(), user.displayName(), clientId, "MFA_ENROLLMENT_REQUIRED",
                         "SUCCESS", "管理端强制绑定动态口令", ip);
                 return challenge(user, clientId, true);
             }
         }
 
-        String enrollmentToken = mfaApplies
+        String enrollmentToken = mfaEnabledForAdmin
                 ? jwtService.issueMfaChallenge(user.id(), user.displayName(), clientId,
                 mfaProperties.getChallengeTtlSeconds())
                 : null;
@@ -105,6 +131,11 @@ public class AuthService {
         // 否则 PostgreSQL 下 tenant_membership 查询受策略过滤，平台管理员会被误判为无权限。
         TenantContext.setActor(user.id(), user.displayName(), challenge.clientId());
 
+        if ("fl-admin".equals(challenge.clientId())) {
+            requireSeparationOfDuties(user, PlatformRoles.platformRoles(allRoles(user.id())),
+                    challenge.clientId(), ip);
+        }
+
         MfaService.Verification verification = mfaService.verify(user.id(), code);
         if (!verification.success()) {
             audit(null, user.id(), user.displayName(), challenge.clientId(), "MFA_VERIFY",
@@ -117,16 +148,64 @@ public class AuthService {
         return issueAccessToken(user, challenge.clientId(), ip, null);
     }
 
+    /**
+     * 首次改密 / 主动改密：使用受限改密令牌，校验旧口令后写入新口令并吊销旧令牌。
+     */
+    public void changePassword(String ticketToken, String oldPassword, String newPassword,
+                               String ip) {
+        JwtService.PasswordChangeTicket ticket;
+        try {
+            ticket = jwtService.parsePasswordChange(ticketToken);
+        } catch (Exception ex) {
+            throw ApiException.unauthorized("改密令牌无效或已过期");
+        }
+        IamRepository.UserRow user = repository.findUserById(ticket.userId())
+                .filter(u -> "ACTIVE".equals(u.status()))
+                .orElseThrow(() -> ApiException.unauthorized("账号不可用"));
+        TenantContext.setActor(user.id(), user.displayName(), ticket.clientId());
+        if (oldPassword == null || !passwordEncoder.matches(oldPassword, user.passwordHash())) {
+            audit(null, user.id(), user.displayName(), ticket.clientId(), "AUTH_PASSWORD_CHANGE",
+                    "FAILURE", "旧口令校验失败", ip);
+            throw ApiException.unauthorized("原口令不正确");
+        }
+        PasswordPolicy.validate(user.username(), newPassword);
+        if (passwordEncoder.matches(newPassword, user.passwordHash())) {
+            throw ApiException.badRequest("新口令不得与当前口令相同");
+        }
+        repository.updatePassword(user.id(), passwordEncoder.encode(newPassword), false);
+        audit(null, user.id(), user.displayName(), ticket.clientId(), "AUTH_PASSWORD_CHANGE",
+                "SUCCESS", "首次改密完成，历史令牌已吊销", ip);
+    }
+
+    /**
+     * 网关调用：校验账号状态与令牌版本，实现停用/改密后的即时吊销。
+     */
+    public IamDtos.TokenStatusResponse tokenStatus(String userId, Integer tokenVersion) {
+        IamRepository.UserRow user = userId == null ? null
+                : repository.findUserById(userId).orElse(null);
+        if (user == null) {
+            return new IamDtos.TokenStatusResponse(false, -1, false, "账号不存在");
+        }
+        boolean active = "ACTIVE".equals(user.status());
+        boolean versionMatched = tokenVersion == null || tokenVersion == user.tokenVersion();
+        return new IamDtos.TokenStatusResponse(active && versionMatched, user.tokenVersion(),
+                user.mustChangePassword(), active ? null : "账号已停用");
+    }
+
     public IamDtos.SwitchTenantResponse switchTenant(String tenantId, String ip) {
         String userId = TenantContext.userId();
         if (userId == null) {
             throw ApiException.unauthorized("登录态缺失");
         }
+        IamRepository.UserRow user = repository.findUserById(userId)
+                .filter(u -> "ACTIVE".equals(u.status()))
+                .orElseThrow(() -> ApiException.unauthorized("账号不可用"));
         IamRepository.Membership membership = repository.membership(userId, tenantId)
                 .orElseThrow(() -> ApiException.forbidden("不属于该租户，禁止切换"));
         Set<String> permissions = repository.permissions(membership.roles());
         String token = jwtService.issue(new JwtClaims(userId, TenantContext.userName(), tenantId,
-                TenantContext.clientId(), membership.roles(), List.copyOf(permissions)));
+                TenantContext.clientId(), membership.roles(), List.copyOf(permissions),
+                user.tokenVersion()));
         audit(tenantId, userId, TenantContext.userName(), TenantContext.clientId(),
                 "AUTH_SWITCH_TENANT", "SUCCESS", "切换到租户 " + tenantId, ip);
         return new IamDtos.SwitchTenantResponse(token, jwtService.ttlSeconds(), tenantId,
@@ -156,31 +235,60 @@ public class AuthService {
                 .toList();
     }
 
+    private Set<String> allRoles(String userId) {
+        Set<String> roles = new LinkedHashSet<>();
+        repository.memberships(userId).forEach(m -> roles.addAll(m.roles()));
+        return roles;
+    }
+
+    /**
+     * 三员职责分离：同一账号同时持有授权/策略变更与审计读取权限时拒绝进入管理端。
+     */
+    private void requireSeparationOfDuties(IamRepository.UserRow user, Set<String> platformRoles,
+                                           String clientId, String ip) {
+        if (platformRoles.isEmpty()) {
+            return;
+        }
+        Set<String> roles = allRoles(user.id());
+        Set<String> permissions = repository.permissions(List.copyOf(roles));
+        String violation = PlatformRoles.separationViolation(permissions);
+        if (violation != null) {
+            audit(null, user.id(), user.displayName(), clientId, "ADMIN_SOD_VIOLATION", "FAILURE",
+                    violation, ip);
+            throw ApiException.forbidden(violation);
+        }
+    }
+
     private IamDtos.LoginResponse challenge(IamRepository.UserRow user, String clientId,
                                             boolean enrollmentRequired) {
         String mfaToken = jwtService.issueMfaChallenge(user.id(), user.displayName(), clientId,
                 mfaProperties.getChallengeTtlSeconds());
         return new IamDtos.LoginResponse(null, mfaProperties.getChallengeTtlSeconds(),
                 new IamDtos.UserView(user.id(), user.username(), user.displayName()),
-                List.of(), true, enrollmentRequired, mfaToken);
+                List.of(), true, enrollmentRequired, mfaToken, false, null);
     }
 
     private IamDtos.LoginResponse issueAccessToken(IamRepository.UserRow user, String clientId,
                                                    String ip, String enrollmentToken) {
         List<IamRepository.Membership> memberships = repository.memberships(user.id());
-        boolean platformAdmin = memberships.stream()
-                .anyMatch(m -> m.roles().contains("PLATFORM_ADMIN"));
-        if ("fl-admin".equals(clientId) && !platformAdmin) {
+        Set<String> allRoles = new LinkedHashSet<>();
+        memberships.forEach(m -> allRoles.addAll(m.roles()));
+        Set<String> adminRoles = new LinkedHashSet<>(PlatformRoles.platformRoles(allRoles));
+        if (allRoles.contains(PlatformRoles.PLATFORM_ADMIN)) {
+            adminRoles.add(PlatformRoles.PLATFORM_ADMIN);
+        }
+        if ("fl-admin".equals(clientId) && adminRoles.isEmpty()) {
             audit(null, user.id(), user.displayName(), clientId, "AUTH_LOGIN", "FAILURE",
                     "非平台管理员尝试登录管理端", ip);
             throw ApiException.forbidden("该账号无平台管理员权限");
         }
 
-        List<String> roles = platformAdmin ? List.of("PLATFORM_ADMIN") : List.of();
-        Set<String> permissions = platformAdmin
-                ? repository.permissions(roles) : Set.of();
+        List<String> roles = "fl-admin".equals(clientId) ? List.copyOf(adminRoles)
+                : List.of();
+        Set<String> permissions = roles.isEmpty() ? Set.of()
+                : repository.permissions(roles);
         String token = jwtService.issue(new JwtClaims(user.id(), user.displayName(), null,
-                clientId, roles, List.copyOf(permissions)));
+                clientId, roles, List.copyOf(permissions), user.tokenVersion()));
 
         List<IamDtos.TenantView> tenants = memberships.stream()
                 .filter(m -> !"tnt_platform".equals(m.tenantId()))
@@ -188,10 +296,10 @@ public class AuthService {
                 .toList();
 
         audit(null, user.id(), user.displayName(), clientId, "AUTH_LOGIN", "SUCCESS",
-                "登录成功，可访问租户数=" + tenants.size(), ip);
+                "登录成功，平台角色=" + roles + "，可访问租户数=" + tenants.size(), ip);
         return new IamDtos.LoginResponse(token, jwtService.ttlSeconds(),
                 new IamDtos.UserView(user.id(), user.username(), user.displayName()), tenants,
-                false, false, enrollmentToken);
+                false, false, enrollmentToken, false, null);
     }
 
     private void audit(String tenantId, String actorId, String actorName, String clientId,

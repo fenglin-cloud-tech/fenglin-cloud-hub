@@ -26,12 +26,23 @@ public class HttpEventTransport implements EventTransport {
     private final RestClient restClient;
 
     public HttpEventTransport(List<String> subscribers, long timeoutMillis) {
+        this(subscribers, timeoutMillis, null);
+    }
+
+    public HttpEventTransport(List<String> subscribers, long timeoutMillis,
+                              com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                      serviceTokenService) {
         this.subscribers = subscribers == null ? List.of() : List.copyOf(subscribers);
         Duration timeout = Duration.ofMillis(Math.max(100, timeoutMillis));
         HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(timeout);
-        this.restClient = RestClient.builder().requestFactory(factory).build();
+        var builder = RestClient.builder().requestFactory(factory);
+        if (serviceTokenService != null) {
+            builder.requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                    .ServiceAuthInterceptor(serviceTokenService));
+        }
+        this.restClient = builder.build();
     }
 
     @Override

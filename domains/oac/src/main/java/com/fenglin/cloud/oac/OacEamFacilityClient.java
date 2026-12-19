@@ -23,7 +23,9 @@ public class OacEamFacilityClient {
     private final RestClient restClient;
 
     public OacEamFacilityClient(@Value("${fl.oac.eam-base-url:}") String baseUrl,
-                                @Value("${fl.oac.eam-timeout-ms:1200}") long timeoutMillis) {
+                                @Value("${fl.oac.eam-timeout-ms:1200}") long timeoutMillis,
+                                com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                        serviceTokenService) {
         if (baseUrl == null || baseUrl.isBlank()) {
             this.restClient = null;
         } else {
@@ -34,7 +36,10 @@ public class OacEamFacilityClient {
                     .build();
             JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
             factory.setReadTimeout(timeout);
-            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                    .requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                            .ServiceAuthInterceptor(serviceTokenService))
+                    .build();
         }
     }
 

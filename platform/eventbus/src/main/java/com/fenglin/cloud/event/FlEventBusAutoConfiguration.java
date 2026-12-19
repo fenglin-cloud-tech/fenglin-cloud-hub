@@ -38,17 +38,21 @@ public class FlEventBusAutoConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(EventTransport.class)
     @ConditionalOnProperty(name = "fl.events.transport", havingValue = "kafka")
-    public KafkaEventTransport kafkaEventTransport(FlEventBusProperties properties) {
+    public KafkaEventTransport kafkaEventTransport(FlEventBusProperties properties,
+                                                   org.springframework.core.env.Environment env) {
         return new KafkaEventTransport(properties.getKafka().getBootstrapServers(),
-                properties.getKafka().getClientId(), properties.getKafka().getTimeoutMillis());
+                properties.getKafka().getClientId(), properties.getKafka().getTimeoutMillis(),
+                KafkaSecurityConfig.fromEnvironment(env));
     }
 
     @Bean
     @ConditionalOnMissingBean(EventTransport.class)
     @ConditionalOnProperty(name = "fl.events.transport", havingValue = "http")
-    public HttpEventTransport httpEventTransport(FlEventBusProperties properties) {
+    public HttpEventTransport httpEventTransport(FlEventBusProperties properties,
+                                                 com.fenglin.cloud.common.serviceauth
+                                                         .ServiceTokenService serviceTokenService) {
         return new HttpEventTransport(properties.getHttp().getSubscribers(),
-                properties.getHttp().getTimeoutMillis());
+                properties.getHttp().getTimeoutMillis(), serviceTokenService);
     }
 
     @Bean

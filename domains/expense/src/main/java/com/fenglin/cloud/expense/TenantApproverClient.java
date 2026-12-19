@@ -24,7 +24,9 @@ public class TenantApproverClient {
     private final RestClient restClient;
 
     public TenantApproverClient(@Value("${fl.expense.iam-base-url:}") String baseUrl,
-                                @Value("${fl.expense.iam-timeout-ms:1200}") long timeoutMillis) {
+                                @Value("${fl.expense.iam-timeout-ms:1200}") long timeoutMillis,
+                                com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                        serviceTokenService) {
         if (baseUrl == null || baseUrl.isBlank()) {
             this.restClient = null;
         } else {
@@ -35,7 +37,10 @@ public class TenantApproverClient {
                     .build();
             JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
             factory.setReadTimeout(timeout);
-            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                    .requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                            .ServiceAuthInterceptor(serviceTokenService))
+                    .build();
         }
     }
 
