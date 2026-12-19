@@ -835,7 +835,10 @@ if db_ok; then
         echo "## 3. 审计事件哈希算法分布（支持 SHA-256/SM3 灰度）"
         psql -d fl_audit -c "select coalesce(hash_algo,'(legacy)') as algo, count(*) from audit_event group by 1;" 2>&1 || true
         echo
-        echo "## 4. 锚定 JSONL 归档目录"
+        echo "## 4. 密钥轮换审计留痕（KMS_KEY_ROTATE）"
+        psql -d fl_audit -c "select action, result, count(*) from audit_event where action like 'KMS%' group by 1,2;" 2>&1 || true
+        echo
+        echo "## 5. 锚定 JSONL 归档目录"
         if [[ -n "${FL_AUDIT_ANCHOR_DIR:-}" ]]; then
             ls -l "${FL_AUDIT_ANCHOR_DIR}" 2>&1 | head -10 || true
             find "${FL_AUDIT_ANCHOR_DIR}" -type f -name '*.jsonl' 2>/dev/null | head -5 || true
