@@ -779,7 +779,7 @@ KMS_FAIL=0
         echo '```'
         stat -c '文件：%n 权限：%a 属主：%U:%G' "${FL_KMS_KEY_FILE}"
         echo "密钥版本（仅 ID 与状态，不含密钥material）："
-        grep -E '^[A-Za-z0-9_.-]+=' "${FL_KMS_KEY_FILE}" 2>/dev/null | cut -d= -f1 | head -20 || true
+        grep -E '^[A-Za-z0-9_.-]+=' "${FL_KMS_KEY_FILE}" 2>/dev/null | cut -d= -f1 | grep -v '\.material$' | head -20 || true
         echo '```'
     elif [[ -n "${FL_KMS_KEY:-}" ]]; then
         echo "- 使用环境变量 \`FL_KMS_KEY\` 注入（内容不落证据包）"
