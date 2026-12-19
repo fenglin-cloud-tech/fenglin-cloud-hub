@@ -64,6 +64,7 @@
 | 文档 | `05-技术加固/服务间认证与Kafka传输安全.md`、`TDE方案与实施步骤.md`、`审计WORM与锚定.md` | 取舍说明、国密依赖许可、TDE 步骤、对象存储 WORM 适配 |
 | 状态 | `02-控制项对照表.csv` | MC-01/MC-02/MC-03/CE-13 升为“已实现”；CE-02/CE-03 升为“部分实现”；技术缺口 49 → 45 |
 | 前端 | `web/admin` | 三个控制台路由与页面、登录 MFA/首次改密流程 |
+| 证据 | [`08-送测证据包/20261219T082612Z-3ad3140`](08-送测证据包/README.md) | PG 环境 17 项全部 PASS：635 用例、391 冒烟、三员 40 项实录、服务间认证、KMS/国密、WORM 锚定 |
 
 > 本轮未降低既有安全强度：RLS 策略仅新增平台操作者跨租户读取策略（`app.platform_admin=true` 才生效），
 > 三员角色仍逐项受权限点约束；未放宽任何租户隔离。
@@ -72,7 +73,7 @@
 
 | 类型 | 文件 | 说明 |
 | --- | --- | --- |
-| 脚本 | `scripts/compliance/collect-evidence.sh` | 一次运行产出带日期/环境/版本 SHA 的证据目录，九类技术证据 + 摘要 + SHA256SUMS |
+| 脚本 | `scripts/compliance/collect-evidence.sh` | 一次运行产出带日期/环境/版本 SHA 的证据目录，17 类技术证据（含三员实录、服务间认证、KMS/国密、审计锚定）+ 摘要 + SHA256SUMS |
 | 记录 | [`12-备份恢复演练记录.md`](12-备份恢复演练记录.md) | 全量备份 → 校验 → 恢复 → 行数比对，RTO/RPO 实测 |
 | 模板 | [`09-三员任命与职责分离.md`](09-三员任命与职责分离.md) | 三员任命书 + 职责分离矩阵 + 代码对应关系 |
 | 台账 | [`10-制度台账与签署清单.md`](10-制度台账与签署清单.md) | 12 份制度状态与责任人/截止日 |
@@ -108,7 +109,7 @@ PY
 psql -d fl_audit -f docs/compliance/05-技术加固/postgres/audit-immutability-check.sql
 
 # 4) 一次采集全部送测证据（H2 或 PostgreSQL 环境）
-./scripts/compliance/collect-evidence.sh --env-label PostgreSQL17 --mfa
+./scripts/compliance/collect-evidence.sh --env-label PostgreSQL17 --mfa --three-admin-log /tmp/three-admins.log
 ```
 
 ## 6. 维护约定
