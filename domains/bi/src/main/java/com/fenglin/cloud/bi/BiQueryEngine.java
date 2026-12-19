@@ -44,6 +44,23 @@ public class BiQueryEngine {
 
     public QueryResult execute(Dataset dataset, List<DatasetField> fields, List<String> rowJson,
                                QuerySpec spec) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (String json : rowJson) {
+            try {
+                rows.add(objectMapper.readValue(json, ROW_TYPE));
+            } catch (Exception ex) {
+                throw new IllegalStateException("分析快照行解析失败", ex);
+            }
+        }
+        return executeRows(dataset, fields, rows, spec);
+    }
+
+    /**
+     * 在已解析好的快照行上执行查询：供共享快照（避免重复解析/重复载入）的刷新路径复用。
+     * 传入行集合只读，不会被修改。
+     */
+    public QueryResult executeRows(Dataset dataset, List<DatasetField> fields,
+                                   List<Map<String, Object>> rows, QuerySpec spec) {
         long started = System.currentTimeMillis();
         QuerySpec resolved = spec == null ? new QuerySpec(List.of(), List.of(), List.of(), List.of(),
                 100) : spec;
@@ -89,15 +106,6 @@ public class BiQueryEngine {
             if (!"IN".equals(operator) && !"NOT_IN".equals(operator)
                     && (filter.values() == null || filter.values().isEmpty())) {
                 throw ApiException.badRequest("筛选条件缺少比较值：" + filter.field());
-            }
-        }
-
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (String json : rowJson) {
-            try {
-                rows.add(objectMapper.readValue(json, ROW_TYPE));
-            } catch (Exception ex) {
-                throw new IllegalStateException("分析快照行解析失败", ex);
             }
         }
 

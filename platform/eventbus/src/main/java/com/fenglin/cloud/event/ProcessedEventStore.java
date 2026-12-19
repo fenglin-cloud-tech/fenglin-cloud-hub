@@ -1,6 +1,5 @@
 package com.fenglin.cloud.event;
 
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
@@ -24,13 +23,17 @@ public class ProcessedEventStore {
         return count != null && count > 0;
     }
 
-    public void mark(String consumer, String eventId) {
-        try {
-            jdbc.update("""
-                    INSERT INTO consumed_event (consumer, event_id, processed_at) VALUES (?, ?, ?)
-                    """, consumer, eventId, Timestamp.from(Instant.now()));
-        } catch (DuplicateKeyException ignored) {
-            // 并发消费同一事件时由主键兜底，视为已处理。
-        }
+    /**
+     * 记录已消费事件。使用 {@code ON CONFLICT DO NOTHING} 而不是捕获唯一键异常：
+     * PostgreSQL 在唯一键冲突后会把整个事务置为 aborted，后续语句全部失败
+     * （压测表现为 {@code current transaction is aborted} 的 500）。冲突由主键兜底跳过。
+     *
+     * @return true 表示本次写入成功，false 表示并发下已被其他消费者写入
+     */
+    public boolean mark(String consumer, String eventId) {
+        return jdbc.update("""
+                INSERT INTO consumed_event (consumer, event_id, processed_at) VALUES (?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """, consumer, eventId, Timestamp.from(Instant.now())) > 0;
     }
 }

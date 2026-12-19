@@ -1,11 +1,16 @@
 openapi: 3.0.3
 info:
   title: 丰麟云枢 · 丰麟云供应链（FL-SCM-01）API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     供应链 P1 接口：供应商管理（主数据、准入审核、冻结/黑名单、资质附件元数据、绩效评估）、
     采购管理（请购 → 询价比价 → 采购订单 → 收货/退货、价格库与历史价、可选合同引用）、
     库存与仓储（仓库/库位、物料、出入库、调拨、预留、盘点与差异调整、安全库存预警、移动加权平均成本）。
+
+    **0.2.0（P3 缺陷修复）破坏性变更**：`GET /api/scm/stocks` 响应 `data` 由数组改为分页对象
+    `StockPage { items, total, page, size, pages }`；`page` 缺省 1，`size` 缺省 20、上限 100，
+    越界返回 `400 / FL100400`。消费方按 `data.items` 读取列表，分页信息取 `total/page/size/pages`。
+
 
     P2 批次二扩展：
     - 物流与运输（SCM-04）：承运商与线路、运输计划与配载、运单与状态、轨迹节点、
@@ -1400,9 +1405,17 @@ paths:
         - { name: warehouseId, in: query, schema: { type: string } }
         - { name: materialId, in: query, schema: { type: string } }
         - { name: keyword, in: query, schema: { type: string } }
+        - name: page
+          in: query
+          description: 页码，从 1 开始，缺省 1。
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          description: 每页条数，缺省 20，上限 100；越界返回 400。
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         '200':
-          description: 库存余额
+          description: 库存余额分页结果
           content:
             application/json:
               schema:
@@ -1410,9 +1423,8 @@ paths:
                   - $ref: '#/components/schemas/Envelope'
                   - type: object
                     properties:
-                      data:
-                        type: array
-                        items: { $ref: '#/components/schemas/Stock' }
+                      data: { $ref: '#/components/schemas/StockPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/scm/stock-movements:
@@ -3797,6 +3809,17 @@ components:
           items: { $ref: '#/components/schemas/StocktakeLine' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    StockPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Stock' }
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        pages: { type: integer, description: 总页数（total/size 向上取整） }
+
     StocktakePage:
       type: object
       properties:
@@ -3809,6 +3832,7 @@ components:
         statusCounts:
           type: object
           additionalProperties: { type: integer }
+
 
     StockAlert:
       type: object

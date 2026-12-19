@@ -10,9 +10,6 @@ import com.fenglin.cloud.bi.BiDtos.DashboardVersion;
 import com.fenglin.cloud.bi.BiDtos.Dataset;
 import com.fenglin.cloud.bi.BiDtos.DatasetField;
 import com.fenglin.cloud.bi.BiDtos.QueryFilter;
-import com.fenglin.cloud.bi.BiDtos.QueryMeasure;
-import com.fenglin.cloud.bi.BiDtos.QueryResult;
-import com.fenglin.cloud.bi.BiDtos.QuerySpec;
 import com.fenglin.cloud.bi.BiDtos.Widget;
 import com.fenglin.cloud.bi.BiDtos.WidgetRequest;
 import com.fenglin.cloud.bi.BiDtos.WidgetValue;
@@ -21,6 +18,7 @@ import com.fenglin.cloud.common.audit.AuditClient;
 import com.fenglin.cloud.common.audit.AuditEvent;
 import com.fenglin.cloud.common.tenant.TenantContext;
 import com.fenglin.cloud.event.DomainEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +33,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 经营分析驾驶舱：驾驶舱与 KPI/图表组件、布局、筛选、刷新与发布。
@@ -48,20 +48,26 @@ public class BiDashboardService {
     private static final TypeReference<List<QueryFilter>> FILTER_LIST = new TypeReference<>() {
     };
 
+    /** 刷新排队等待上限（秒）：超过后返回 503，避免请求线程无限堆积。 */
+    private static final long REFRESH_WAIT_SECONDS = 30L;
+
     private final BiRepository repository;
-    private final BiQueryEngine queryEngine;
+    private final BiRefreshAggregator refreshAggregator;
     private final ObjectMapper objectMapper;
     private final DomainEventPublisher eventPublisher;
     private final AuditClient auditClient;
+    private final Semaphore refreshPermits;
 
-    public BiDashboardService(BiRepository repository, BiQueryEngine queryEngine,
+    public BiDashboardService(BiRepository repository, BiRefreshAggregator refreshAggregator,
                               ObjectMapper objectMapper, DomainEventPublisher eventPublisher,
-                              AuditClient auditClient) {
+                              AuditClient auditClient,
+                              @Value("${fl.bi.refresh.max-concurrency:4}") int maxConcurrency) {
         this.repository = repository;
-        this.queryEngine = queryEngine;
+        this.refreshAggregator = refreshAggregator;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.auditClient = auditClient;
+        this.refreshPermits = new Semaphore(Math.max(1, maxConcurrency), true);
     }
 
     public List<Dashboard> dashboards(String keyword, String status) {
@@ -210,20 +216,36 @@ public class BiDashboardService {
         return withWidgets(tenantId, published);
     }
 
+    /**
+     * 刷新驾驶舱组件值。并发刷新受信号量限制；聚合在 PostgreSQL 下推给 SQL，
+     * 避免 50 并发各自载入全量数据集行导致 OOM。
+     */
     public DashboardRefresh refresh(String dashboardId) {
+        boolean acquired;
+        try {
+            acquired = refreshPermits.tryAcquire(REFRESH_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw ApiException.serviceUnavailable("刷新排队被中断，请稍后重试");
+        }
+        if (!acquired) {
+            throw ApiException.serviceUnavailable("驾驶舱刷新并发已达上限，请稍后重试");
+        }
+        try {
+            return doRefresh(dashboardId);
+        } finally {
+            refreshPermits.release();
+        }
+    }
+
+    private DashboardRefresh doRefresh(String dashboardId) {
         String tenantId = BiSupport.requireTenant();
         Dashboard dashboard = requireDashboard(tenantId, dashboardId);
         List<Widget> widgets = repository.findWidgets(tenantId, dashboard.id());
         List<QueryFilter> dashboardFilters = parseFilters(dashboard.filters());
         List<WidgetValue> values = new ArrayList<>();
-        // 同一次刷新内多个组件常引用同一数据集：仅对「被多个组件引用」的数据集缓存快照，
-        // 避免重复读取（N+1），同时不额外保留只被引用一次的整份快照（否则峰值内存成倍上升）。
+        // 同一次刷新内多个组件常引用同一数据集：字段元数据只查一次
         Map<String, List<DatasetField>> fieldCache = new HashMap<>();
-        Map<String, List<String>> rowCache = new HashMap<>();
-        Map<String, Integer> datasetUsage = new HashMap<>();
-        for (Widget widget : widgets) {
-            datasetUsage.merge(widget.datasetId(), 1, Integer::sum);
-        }
         for (Widget widget : widgets) {
             Dataset dataset = repository.findDataset(tenantId, widget.datasetId())
                     .orElseThrow(() -> ApiException.notFound(
@@ -234,24 +256,14 @@ public class BiDashboardService {
             fields.forEach(field -> fieldCodes.add(field.fieldCode()));
             List<QueryFilter> applicable = dashboardFilters.stream()
                     .filter(filter -> fieldCodes.contains(filter.field())).toList();
-            List<String> dimensions = "KPI".equals(widget.type()) || widget.dimension() == null
-                    ? List.of() : List.of(widget.dimension());
-            QuerySpec spec = new QuerySpec(dimensions,
-                    List.of(new QueryMeasure(widget.measure(), widget.aggregation(), "value",
-                            widget.title())), applicable, List.of(),
-                    "KPI".equals(widget.type()) ? 1 : 50);
-            QueryResult result = queryEngine.execute(dataset, fields,
-                    datasetUsage.getOrDefault(dataset.id(), 1) > 1
-                            ? rowCache.computeIfAbsent(dataset.id(),
-                                    key -> repository.findRowJson(tenantId, key,
-                                            BiSupport.MAX_QUERY_LIMIT * 10))
-                            : repository.findRowJson(tenantId, dataset.id(),
-                                    BiSupport.MAX_QUERY_LIMIT * 10),
-                    spec);
-            Object value = "KPI".equals(widget.type()) ? result.totals().get("value") : null;
+            boolean kpi = "KPI".equals(widget.type());
+            String dimension = kpi || widget.dimension() == null ? null : widget.dimension();
+            BiRefreshAggregator.Aggregate aggregate = refreshAggregator.aggregate(tenantId, dataset,
+                    fields, applicable, dimension, widget.measure(), widget.aggregation(),
+                    kpi ? 1 : 50);
             values.add(new WidgetValue(widget.id(), widget.code(), widget.title(), widget.type(),
-                    value, widget.unit(), widget.drill(),
-                    "KPI".equals(widget.type()) ? List.of() : result.rows()));
+                    kpi ? aggregate.total() : null, widget.unit(), widget.drill(),
+                    kpi ? List.of() : aggregate.rows()));
         }
         Instant refreshedAt = Instant.now();
         repository.updateDashboardRefresh(tenantId, dashboard.id(), refreshedAt);

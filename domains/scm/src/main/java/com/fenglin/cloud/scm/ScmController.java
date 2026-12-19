@@ -34,6 +34,7 @@ import com.fenglin.cloud.scm.ScmDtos.ScmActionRequest;
 import com.fenglin.cloud.scm.ScmDtos.Stock;
 import com.fenglin.cloud.scm.ScmDtos.StockAlert;
 import com.fenglin.cloud.scm.ScmDtos.StockMovement;
+import com.fenglin.cloud.scm.ScmDtos.StockPage;
 import com.fenglin.cloud.scm.ScmDtos.Stocktake;
 import com.fenglin.cloud.scm.ScmDtos.StocktakePage;
 import com.fenglin.cloud.scm.ScmDtos.StocktakeRequest;
@@ -437,10 +438,12 @@ public class ScmController {
 
     @GetMapping("/stocks")
     @RequirePermission({"scm:inventory:read"})
-    public ApiResponse<List<Stock>> stocks(@RequestParam(required = false) String warehouseId,
-                                           @RequestParam(required = false) String materialId,
-                                           @RequestParam(required = false) String keyword) {
-        return ApiResponse.ok(inventoryService.stocks(warehouseId, materialId, keyword));
+    public ApiResponse<StockPage> stocks(@RequestParam(required = false) String warehouseId,
+                                         @RequestParam(required = false) String materialId,
+                                         @RequestParam(required = false) String keyword,
+                                         @RequestParam(required = false) String page,
+                                         @RequestParam(required = false) String size) {
+        return ApiResponse.ok(inventoryService.stocks(warehouseId, materialId, keyword, page, size));
     }
 
     @GetMapping("/stock-movements")

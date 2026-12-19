@@ -43,6 +43,13 @@ public class ApiException extends RuntimeException {
         return new ApiException("FL100409", message, HttpStatus.CONFLICT);
     }
 
+    /**
+     * 服务端容量保护：并发/队列已达上限，调用方可稍后重试（非业务语义错误）。
+     */
+    public static ApiException serviceUnavailable(String message) {
+        return new ApiException("FL100503", message, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     public String getCode() {
         return code;
     }

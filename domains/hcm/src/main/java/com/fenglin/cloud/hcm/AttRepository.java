@@ -460,6 +460,7 @@ public class AttRepository {
                             exception_type, detail, status, appeal_reason, appealed_at, resolved_by,
                             resolved_at, resolution, created_at, updated_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
                         """,
                 row.id(), row.tenantId(), row.employeeId(), sqlDate(row.workDate()), row.type(),
                 row.detail(), row.status(), row.appealReason(),

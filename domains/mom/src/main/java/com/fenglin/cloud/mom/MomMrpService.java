@@ -118,6 +118,24 @@ public class MomMrpService {
                 .toList();
     }
 
+    /**
+     * 同一租户的 MRP 串行执行：锁定本租户一行（非全表），并发请求排队；
+     * 拿锁失败（锁等待超时/死锁）返回 409，由调用方稍后重试。
+     */
+    private void acquireTenantLock(String tenantId) {
+        try {
+            jdbc.update("""
+                    INSERT INTO mom_mrp_run_lock (tenant_id, locked_at) VALUES (?, ?)
+                    ON CONFLICT DO NOTHING
+                    """, tenantId, MomSupport.now());
+            jdbc.queryForObject("""
+                    SELECT tenant_id FROM mom_mrp_run_lock WHERE tenant_id = ? FOR UPDATE
+                    """, String.class, tenantId);
+        } catch (org.springframework.dao.ConcurrencyFailureException ex) {
+            throw MomSupport.conflict("同租户 MRP 正在执行，请稍后重试");
+        }
+    }
+
     private List<PlannedOrder> plannedOrders(String tenantId, String runId) {
         return plannedOrderRows(tenantId, runId).stream()
                 .map(row -> new PlannedOrder(row.id(), row.runId(), row.orderNo(), row.materialId(),
@@ -134,6 +152,7 @@ public class MomMrpService {
     @Transactional
     public MrpRunDetail run(MrpRunRequest request) {
         String tenantId = MomSupport.requireTenant();
+        acquireTenantLock(tenantId);
         MpsRow mps = planningService.requireMps(tenantId,
                 MomSupport.requireText(request.mpsId(), "主生产计划"));
         if (!"RELEASED".equals(mps.status())) {
