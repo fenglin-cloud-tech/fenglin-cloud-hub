@@ -55,15 +55,17 @@ public class BiAnalysisService {
 
     private final BiRepository repository;
     private final BiQueryEngine queryEngine;
+    private final BiSnapshotCache snapshotCache;
     private final ObjectMapper objectMapper;
     private final DomainEventPublisher eventPublisher;
     private final AuditClient auditClient;
 
     public BiAnalysisService(BiRepository repository, BiQueryEngine queryEngine,
-                             ObjectMapper objectMapper, DomainEventPublisher eventPublisher,
-                             AuditClient auditClient) {
+                             BiSnapshotCache snapshotCache, ObjectMapper objectMapper,
+                             DomainEventPublisher eventPublisher, AuditClient auditClient) {
         this.repository = repository;
         this.queryEngine = queryEngine;
+        this.snapshotCache = snapshotCache;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.auditClient = auditClient;
@@ -153,9 +155,12 @@ public class BiAnalysisService {
         String tenantId = BiSupport.requireTenant();
         Dataset dataset = requireDataset(tenantId, datasetId);
         List<DatasetField> fields = repository.findFields(tenantId, dataset.id());
-        List<String> rows = repository.findRowJson(tenantId, dataset.id(),
-                BiSupport.MAX_QUERY_LIMIT * 10);
-        return queryEngine.execute(dataset, fields, rows, normalize(spec));
+        // 自助分析查询改为复用「短 TTL 数据集快照」：
+        // 证据（docs/perf/09 第 2 节）：原实现每个请求把 10,000 行 JSON 重新拉取并解析成 Map，
+        // 50 并发 = 50 份副本，320MB 堆直接 OOM（日志 java.lang.OutOfMemoryError: Java heap space）。
+        // 快照按 (租户, 数据集) 5 秒共享，内存与并发无关；查询语义不变（同一份只读行集合上计算）。
+        return queryEngine.executeRows(dataset, fields,
+                snapshotCache.rows(tenantId, dataset.id()), normalize(spec));
     }
 
     // ---------------------------------------------------------------- 报表

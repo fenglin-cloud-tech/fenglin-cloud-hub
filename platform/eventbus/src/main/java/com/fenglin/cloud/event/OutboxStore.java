@@ -29,12 +29,19 @@ public class OutboxStore {
             id, topic, event_type, tenant_id, payload, attempts, created_at
             """;
 
+    /** RETURNING 子句里表别名前缀版本（与 {@link #SELECT_COLUMNS} 字段顺序一致）。 */
+    private static final String RETURNING_COLUMNS = """
+            o.id, o.topic, o.event_type, o.tenant_id, o.payload, o.attempts, o.created_at
+            """;
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final int maxAttempts;
     private final Duration baseBackoff;
     private final Clock clock;
+    /** 方言缓存：null=未探测。 */
+    private volatile Boolean postgres;
 
     public OutboxStore(JdbcTemplate jdbc, ObjectMapper objectMapper,
                        ApplicationEventPublisher eventPublisher, int maxAttempts,
@@ -62,23 +69,49 @@ public class OutboxStore {
     }
 
     /**
-     * 抢占一批待投递消息：先按时间取出候选，再逐条条件更新为 SENDING，
-     * 多实例部署时同一行只会被一个实例投递。
+     * 抢占一批待投递消息。
+     *
+     * <p>PostgreSQL：单条 {@code UPDATE ... FROM (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING}
+     * 完成「选行 + 置 SENDING」，原来「1 次 SELECT + N 次 UPDATE」在写压测里
+     * （200 VU ≈ 340 rps，每批 200 条）等于每秒上千条抢占语句，是写链路最贵的后台开销；
+     * SKIP LOCKED 还让多副本中继天然不互相阻塞（原实现靠条件 UPDATE 兜底，会空转）。</p>
+     *
+     * <p>排序键用 {@code next_attempt_at}（而不是 created_at）：既有索引
+     * {@code idx_outbox_pending(status, next_attempt_at)} 能让「等值 + 范围」直接按序返回，
+     * 不必对全部待投递行排序。压测证据：积压上万条时按 created_at 排序的单次抢占
+     * 均值 428ms（BI 50 并发运行期间 pg_stat_statements 榜首），改后不再排序。
+     * 投递顺序本来只保证「到期早的先投」，且批量/重试场景不保证全局有序，语义不变。
+     * 其它数据库（H2 本地/测试）保留原逻辑，语义一致。</p>
      */
     public List<OutboxMessage> claim(int batchSize) {
         Instant now = Instant.now(clock);
+        Timestamp nowTs = Timestamp.from(now);
+        if (isPostgres()) {
+            return jdbc.query("""
+                            WITH candidate AS (
+                                SELECT id FROM outbox_event
+                                WHERE status = 'PENDING' AND next_attempt_at <= ?
+                                ORDER BY next_attempt_at, id LIMIT ?
+                                FOR UPDATE SKIP LOCKED
+                            )
+                            UPDATE outbox_event o SET status = 'SENDING', updated_at = ?
+                            FROM candidate c WHERE o.id = c.id
+                            RETURNING %s
+                            """.formatted(RETURNING_COLUMNS),
+                    (rs, i) -> map(rs), nowTs, batchSize, nowTs);
+        }
         List<OutboxMessage> candidates = jdbc.query("""
                         SELECT %s FROM outbox_event
                         WHERE status = 'PENDING' AND next_attempt_at <= ?
                         ORDER BY created_at, id LIMIT ?
                         """.formatted(SELECT_COLUMNS),
-                (rs, i) -> map(rs), Timestamp.from(now), batchSize);
+                (rs, i) -> map(rs), nowTs, batchSize);
         List<OutboxMessage> claimed = new ArrayList<>(candidates.size());
         for (OutboxMessage candidate : candidates) {
             int updated = jdbc.update("""
                     UPDATE outbox_event SET status = 'SENDING', updated_at = ?
                     WHERE id = ? AND status = 'PENDING'
-                    """, Timestamp.from(now), candidate.id());
+                    """, nowTs, candidate.id());
             if (updated == 1) {
                 claimed.add(candidate);
             }
@@ -136,6 +169,26 @@ public class OutboxStore {
     private Duration backoff(int attempts) {
         long millis = baseBackoff.toMillis() * (1L << Math.min(attempts - 1, 6));
         return Duration.ofMillis(Math.min(millis, 300_000L));
+    }
+
+    /**
+     * 方言判定（懒加载一次）：决定抢占语句用单条 RETURNING 还是逐条 UPDATE。
+     * 只在首次抢占时探测一次连接元数据，之后走缓存，不进入每次投递的热路径。
+     */
+    private boolean isPostgres() {
+        Boolean cached = postgres;
+        if (cached == null) {
+            boolean detected = false;
+            try (java.sql.Connection connection = jdbc.getDataSource().getConnection()) {
+                detected = connection.getMetaData().getDatabaseProductName().toLowerCase()
+                        .contains("postgresql");
+            } catch (Exception ignored) {
+                // 探测失败按非 PostgreSQL 处理（保守：走通用逐条路径）
+            }
+            cached = detected;
+            postgres = cached;
+        }
+        return cached;
     }
 
     private OutboxMessage map(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -92,28 +92,44 @@ public class BiRefreshAggregator {
         args.add(dataset.id());
         where += filterSql(filters, fieldIndex, args);
 
-        Object total = jdbc.queryForObject("SELECT " + measureSql
-                        + " AS value FROM bi_dataset_row WHERE " + where,
-                (rs, index) -> normalize(rs.getObject(1), agg, measureField), args.toArray());
         if (dimension == null) {
+            Object total = jdbc.queryForObject("SELECT " + measureSql
+                            + " AS value FROM bi_dataset_row WHERE " + where,
+                    (rs, index) -> normalize(rs.getObject(1), agg, measureField), args.toArray());
             return new Aggregate(total, List.of());
         }
         DatasetField dimensionField = fieldIndex.get(dimension);
         if (dimensionField == null) {
             throw ApiException.badRequest("数据集不存在维度字段：" + dimension);
         }
+        // 合并「总计」与「按维度分组」：原实现每次刷新对同一数据集跑两条全表聚合
+        // （一条算总数、一条算分组），GROUPING SETS 让两者共享一次扫描。
+        // 总计行的 GROUPING() = 1，排序后始终在第一行，便于拆分并保持 limit 语义不变。
+        String dimExpr = textExpr(dimensionField);
         List<Object> rowArgs = new ArrayList<>(args);
-        rowArgs.add(limit);
-        List<Map<String, Object>> rows = jdbc.query("SELECT " + textExpr(dimensionField)
-                        + " AS dim_value, " + measureSql + " AS value FROM bi_dataset_row WHERE "
-                        + where + " GROUP BY 1 ORDER BY MIN(row_no) LIMIT ?",
-                (rs, index) -> {
+        rowArgs.add(limit + 1);
+        Object[] totalHolder = new Object[1];
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        jdbc.query("SELECT " + dimExpr + " AS dim_value, " + measureSql
+                        + " AS value, GROUPING(" + dimExpr + ") AS is_total,"
+                        + " MIN(row_no) AS first_row"
+                        + " FROM bi_dataset_row WHERE " + where
+                        + " GROUP BY GROUPING SETS ((" + dimExpr + "), ())"
+                        + " ORDER BY is_total DESC, first_row LIMIT ?",
+                rs -> {
+                    Object value = normalize(rs.getObject("value"), agg, measureField);
+                    if (rs.getInt("is_total") == 1) {
+                        totalHolder[0] = value;
+                        return;
+                    }
                     Map<String, Object> row = new LinkedHashMap<>();
-                    row.put(dimension, rs.getObject(1));
-                    row.put("value", normalize(rs.getObject(2), agg, measureField));
-                    return row;
+                    row.put(dimension, rs.getObject("dim_value"));
+                    row.put("value", value);
+                    rows.add(row);
                 }, rowArgs.toArray());
-        return new Aggregate(total, rows);
+        List<Map<String, Object>> limited = rows.size() > limit
+                ? new ArrayList<>(rows.subList(0, limit)) : rows;
+        return new Aggregate(totalHolder[0], limited);
     }
 
     private String measureSql(DatasetField field, String aggregation) {
@@ -212,8 +228,9 @@ public class BiRefreshAggregator {
         }
     }
 
+    /** 生成列 row_jsonb（见 db/postgresql/V110）已把 text→jsonb 解析固化，读取时不再逐行强转。 */
     private String textExpr(DatasetField field) {
-        return "(row_json::jsonb ->> '" + fieldCode(field) + "')";
+        return "(row_jsonb ->> '" + fieldCode(field) + "')";
     }
 
     private String numericExpr(DatasetField field) {

@@ -48,12 +48,22 @@ public class MomMrpService {
 
     private static final int MAX_LEVEL = 10;
 
+    /** 锁等待兜底上限（秒）：正常排队在秒级，这里只防异常长事务。 */
+    private static final long LOCK_TIMEOUT = 60L;
+
+    /** 批量写入的批大小：单批 500 行可把 1,000+ 次 INSERT 往返压到个位数。 */
+    private static final int BATCH_SIZE = 500;
+
+    /** 单号一次分配多少个：MRP 计划订单数在千级，按 256 一段分配即可。 */
+    private static final int NUMBER_BLOCK = 256;
+
     private final JdbcTemplate jdbc;
     private final MomSequence sequence;
     private final MomMasterDataService masterData;
     private final MomBomService bomService;
     private final MomPlanningService planningService;
     private final AuditClient auditClient;
+    private final boolean postgres;
 
     public MomMrpService(JdbcTemplate jdbc, MomSequence sequence, MomMasterDataService masterData,
                          MomBomService bomService, MomPlanningService planningService,
@@ -64,6 +74,17 @@ public class MomMrpService {
         this.bomService = bomService;
         this.planningService = planningService;
         this.auditClient = auditClient;
+        this.postgres = isPostgres(jdbc);
+    }
+
+    /** 方言判定：`SET LOCAL lock_timeout` 等语句只在 PostgreSQL 下执行（H2 单测不认）。 */
+    private static boolean isPostgres(JdbcTemplate jdbc) {
+        try (java.sql.Connection connection = jdbc.getDataSource().getConnection()) {
+            return connection.getMetaData().getDatabaseProductName().toLowerCase()
+                    .contains("postgresql");
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     public List<MrpRun> runs(String mpsId) {
@@ -121,6 +142,12 @@ public class MomMrpService {
     /**
      * 同一租户的 MRP 串行执行：锁定本租户一行（非全表），并发请求排队；
      * 拿锁失败（锁等待超时/死锁）返回 409，由调用方稍后重试。
+     *
+     * <p>压测定位（P4）：6 并发下 P95 4.2s 中约 80% 是锁等待而非计算——
+     * 同租户串行是业务正确性要求（库存抵扣/展开必须基于一致快照），不能取消。
+     * 因此本章的优化目标是「把单次运行成本降下来，让串行队列快速排空」，
+     * 这里只加 {@value #LOCK_TIMEOUT} 秒的 {@code lock_timeout} 作为兜底：
+     * 防止异常长事务把请求线程无限拖住，正常排队（数秒级）不受影响。</p>
      */
     private void acquireTenantLock(String tenantId) {
         try {
@@ -128,12 +155,33 @@ public class MomMrpService {
                     INSERT INTO mom_mrp_run_lock (tenant_id, locked_at) VALUES (?, ?)
                     ON CONFLICT DO NOTHING
                     """, tenantId, MomSupport.now());
+            if (postgres) {
+                // 仅 PostgreSQL 支持 SET LOCAL；H2（本地/单测）跳过，不影响串行语义
+                jdbc.execute("SET LOCAL lock_timeout = '" + LOCK_TIMEOUT + "s'");
+            }
             jdbc.queryForObject("""
                     SELECT tenant_id FROM mom_mrp_run_lock WHERE tenant_id = ? FOR UPDATE
                     """, String.class, tenantId);
         } catch (org.springframework.dao.ConcurrencyFailureException ex) {
             throw MomSupport.conflict("同租户 MRP 正在执行，请稍后重试");
+        } catch (org.springframework.dao.DataAccessException ex) {
+            if (isLockTimeout(ex)) {
+                throw MomSupport.conflict("同租户 MRP 正在执行，请稍后重试");
+            }
+            throw ex;
         }
+    }
+
+    private static boolean isLockTimeout(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && message.contains("lock timeout")) {
+                return true;
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return false;
     }
 
     private List<PlannedOrder> plannedOrders(String tenantId, String runId) {
@@ -164,7 +212,8 @@ public class MomMrpService {
         }
 
         Map<String, BomRow> bomByMaterial = releasedBoms(tenantId);
-        Map<String, List<BomLineRow>> bomLines = new HashMap<>();
+        // 一次取回本租户全部 BOM 行（压测数据 253 个 BOM / 1,159 行），替代 250+ 次逐 BOM 查询
+        Map<String, List<BomLineRow>> bomLines = new HashMap<>(bomService.linesByBom(tenantId));
         Map<String, Integer> lowLevelCodes = lowLevelCodes(tenantId, mpsLines, bomByMaterial,
                 bomLines);
 
@@ -196,6 +245,9 @@ public class MomMrpService {
         Map<String, MaterialRow> materialIndex = masterData.materialIndex(tenantId);
 
         List<String> processed = new ArrayList<>();
+        List<Object[]> demandBatch = new ArrayList<>(BATCH_SIZE);
+        List<Object[]> orderBatch = new ArrayList<>(BATCH_SIZE);
+        OrderNumbers orderNumbers = new OrderNumbers(tenantId, "PLO");
         for (int level = 0; level <= Math.min(MAX_LEVEL, maxLevel); level++) {
             for (String materialId : new ArrayList<>(pending.keySet())) {
                 int materialLevel = lowLevelCodes.getOrDefault(materialId, level);
@@ -222,20 +274,17 @@ public class MomMrpService {
                 LocalDate dueDate = demand.dueDate == null ? LocalDate.now() : demand.dueDate;
                 LocalDate startDate = dueDate.minusDays(material.leadDays());
                 String sourceType = level == 0 ? "MPS" : "BOM";
-                jdbc.update("""
-                        INSERT INTO mom_mrp_demand (id, tenant_id, run_id, level, material_id,
-                            material_code, material_name, unit, gross_requirement, on_hand_qty,
-                            in_transit_qty, safety_stock, net_requirement, planned_order_qty,
-                            planned_start_date, planned_release_date, source_type,
-                            parent_material_code, bom_id, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, MomSupport.id("mrpd"), tenantId, runId, level, material.id(),
-                        material.code(), material.name(), material.unit(), gross, onHand, inTransit,
-                        safety, net, net, Date.valueOf(startDate), Date.valueOf(startDate),
-                        sourceType, demand.parentCodes.isEmpty() ? null
-                                : demand.parentCodes.iterator().next(),
-                        null, now);
+                // 需求行先入批，满 BATCH_SIZE 再落库（原实现每行一次 INSERT，单次运行 1,000+ 次往返）
+                demandBatch.add(new Object[]{MomSupport.id("mrpd"), tenantId, runId, level,
+                        material.id(), material.code(), material.name(), material.unit(), gross,
+                        onHand, inTransit, safety, net, net, Date.valueOf(startDate),
+                        Date.valueOf(startDate), sourceType,
+                        demand.parentCodes.isEmpty() ? null : demand.parentCodes.iterator().next(),
+                        null, now});
                 demandCount++;
+                if (demandBatch.size() >= BATCH_SIZE) {
+                    flushDemands(demandBatch);
+                }
 
                 if (net.signum() <= 0) {
                     continue;
@@ -251,17 +300,16 @@ public class MomMrpService {
                 BomRow bom = bomByMaterial.get(materialId);
                 boolean make = "MAKE".equals(material.materialType()) && bom != null;
                 String orderType = make ? "MAKE" : "BUY";
-                String plannedOrderId = MomSupport.id("plo");
-                jdbc.update("""
-                        INSERT INTO mom_planned_order (id, tenant_id, run_id, order_no, material_id,
-                            material_code, material_name, unit, order_type, quantity, start_date,
-                            due_date, status, source_type, source_ref, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLANNED', ?, ?, ?)
-                        """, plannedOrderId, tenantId, runId, sequence.next(tenantId, "PLO"),
-                        material.id(), material.code(), material.name(), material.unit(), orderType,
-                        net, Date.valueOf(startDate), Date.valueOf(dueDate), sourceType,
-                        mps.id(), now);
+                // 单号改为按段批量取号（每段 256 个，1 条 UPDATE ... RETURNING），
+                // 原实现每个计划订单 3 条 SQL，是单次运行最大的一笔语句开销
+                orderBatch.add(new Object[]{MomSupport.id("plo"), tenantId, runId,
+                        orderNumbers.next(), material.id(), material.code(), material.name(),
+                        material.unit(), orderType, net, Date.valueOf(startDate),
+                        Date.valueOf(dueDate), sourceType, mps.id(), now});
                 plannedOrderCount++;
+                if (orderBatch.size() >= BATCH_SIZE) {
+                    flushOrders(orderBatch);
+                }
 
                 if (!make) {
                     continue;
@@ -287,6 +335,8 @@ public class MomMrpService {
             throw ApiException.unprocessable("MRP 展开存在未能定层的物料（可能 BOM 存在循环）："
                     + pending.keySet());
         }
+        flushDemands(demandBatch);
+        flushOrders(orderBatch);
 
         jdbc.update("""
                 INSERT INTO mom_mrp_run (id, tenant_id, run_no, mps_id, plant_id, status, run_at,
@@ -298,8 +348,61 @@ public class MomMrpService {
         return runDetail(runId);
     }
 
-    private Map<String, BomRow> releasedBoms(String tenantId) {
-        List<BomRow> rows = jdbc.query("SELECT * FROM mom_bom WHERE tenant_id = ?"
+    /** 需求行批量落库（同事务，批间不提交）。 */
+    private void flushDemands(List<Object[]> batch) {
+        if (batch.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("""
+                INSERT INTO mom_mrp_demand (id, tenant_id, run_id, level, material_id,
+                    material_code, material_name, unit, gross_requirement, on_hand_qty,
+                    in_transit_qty, safety_stock, net_requirement, planned_order_qty,
+                    planned_start_date, planned_release_date, source_type,
+                    parent_material_code, bom_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, batch);
+        batch.clear();
+    }
+
+    /** 计划订单批量落库（同事务）。 */
+    private void flushOrders(List<Object[]> batch) {
+        if (batch.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("""
+                INSERT INTO mom_planned_order (id, tenant_id, run_id, order_no, material_id,
+                    material_code, material_name, unit, order_type, quantity, start_date,
+                    due_date, status, source_type, source_ref, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLANNED', ?, ?, ?)
+                """, batch);
+        batch.clear();
+    }
+
+    /**
+     * 计划订单号分配器：按 {@value #NUMBER_BLOCK} 个一段向数据库取号，段内内存下发。
+     * 取号仍走 {@link MomSequence} 的行锁递增，跨实例/跨事务都不会重号。
+     */
+    private final class OrderNumbers {
+        private final String tenantId;
+        private final String prefix;
+        private int[] block = new int[0];
+        private int cursor;
+
+        private OrderNumbers(String tenantId, String prefix) {
+            this.tenantId = tenantId;
+            this.prefix = prefix;
+        }
+
+        private String next() {
+            if (cursor >= block.length) {
+                block = sequence.nextRange(tenantId, prefix, NUMBER_BLOCK);
+                cursor = 0;
+            }
+            return MomSequence.format(prefix, block[cursor++]);
+        }
+    }
+
+    private Map<String, BomRow> releasedBoms(String tenantId) {        List<BomRow> rows = jdbc.query("SELECT * FROM mom_bom WHERE tenant_id = ?"
                 + " AND status = 'RELEASED' ORDER BY version", MomRepository.BOM_MAPPER, tenantId);
         Map<String, BomRow> map = new HashMap<>();
         rows.forEach(row -> map.put(row.materialId(), row));
