@@ -36,9 +36,11 @@ public class OacAdminTicketService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final OacAudit audit;
 
-    public OacAdminTicketService(JdbcTemplate jdbc) {
+    public OacAdminTicketService(JdbcTemplate jdbc, OacAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 服务目录
@@ -74,18 +76,21 @@ public class OacAdminTicketService {
             throw OacSupport.conflict("服务编码已存在：" + code);
         }
         String id = OacSupport.id("cat");
+        String name = OacSupport.requireText(request.name(), "服务名称", 128);
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_service_catalog (id, tenant_id, code, name, category,
                     sla_hours, description, status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId, code, OacSupport.requireText(request.name(), "服务名称", 128),
+                """, id, tenantId, code, name,
                 OacSupport.enumValue(request.category(), OacSupport.ADMIN_CATALOG_CATEGORIES,
                         "category", "OTHER"),
                 OacSupport.intValue(request.slaHours(), 8, "slaHours", 1, 720),
                 OacSupport.optionalText(request.description(), 500, "服务说明"),
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_CATALOG_STATUSES, "status",
                         "ACTIVE"), now, now);
+        audit.record("OAC_ADMIN_TICKET_CATALOG_CREATE", "oac_admin_service_catalog", id,
+                "新建服务目录：" + code + " " + name);
         return catalogs(null, null).stream().filter(catalog -> catalog.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("服务目录创建失败，请重试"));
     }
@@ -149,14 +154,15 @@ public class OacAdminTicketService {
             throw OacSupport.conflict("服务目录已停用：" + catalog.name());
         }
         String id = OacSupport.id("tk");
+        String ticketNo = OacSupport.docNo("AT");
+        String title = OacSupport.requireText(request.title(), "工单标题", 200);
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_ticket (id, tenant_id, ticket_no, catalog_id, catalog_name,
                     title, description, priority, requester_id, requester_name, department_id,
                     location, status, submitted_at, remark, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("AT"), catalog.id(), catalog.name(),
-                OacSupport.requireText(request.title(), "工单标题", 200),
+                """, id, tenantId, ticketNo, catalog.id(), catalog.name(), title,
                 OacSupport.optionalText(request.description(), 2000, "工单描述"),
                 OacSupport.enumValue(request.priority(), OacSupport.ADMIN_TICKET_PRIORITIES,
                         "priority", "MEDIUM"),
@@ -165,6 +171,8 @@ public class OacAdminTicketService {
                 OacSupport.optionalText(request.location(), 200, "位置"), now,
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
         log(id, "SUBMIT", "提交工单：" + request.title());
+        audit.record("OAC_ADMIN_TICKET_CREATE", "oac_admin_ticket", id,
+                "提交行政工单：" + ticketNo + "，" + title);
         return detail(id).ticket();
     }
 
@@ -191,6 +199,8 @@ public class OacAdminTicketService {
         OacAdminSupport.requireUpdated(rows, "工单已被处理，请刷新后重试");
         log(ticketId, "ACCEPT", OacSupport.optionalText(request == null ? null : request.remark(),
                 500, "备注") == null ? "受理工单" : request.remark());
+        audit.record("OAC_ADMIN_TICKET_ACCEPT", "oac_admin_ticket", ticketId,
+                "受理工单：" + current.ticketNo());
         return detail(ticketId).ticket();
     }
 
@@ -210,6 +220,8 @@ public class OacAdminTicketService {
         OacAdminSupport.requireUpdated(rows, "工单已被处理，请刷新后重试");
         log(ticketId, "PROCESS", OacSupport.optionalText(request == null ? null : request.remark(),
                 500, "备注") == null ? "开始处理工单" : request.remark());
+        audit.record("OAC_ADMIN_TICKET_PROCESS", "oac_admin_ticket", ticketId,
+                "工单处理中：" + current.ticketNo());
         return detail(ticketId).ticket();
     }
 
@@ -238,6 +250,8 @@ public class OacAdminTicketService {
                 now, tenantId, ticketId);
         OacAdminSupport.requireUpdated(rows, "工单已被处理，请刷新后重试");
         log(ticketId, "COMPLETE", "完成工单：" + solution);
+        audit.record("OAC_ADMIN_TICKET_COMPLETE", "oac_admin_ticket", ticketId,
+                "完成工单：" + current.ticketNo());
         return detail(ticketId).ticket();
     }
 
@@ -257,6 +271,8 @@ public class OacAdminTicketService {
         OacAdminSupport.requireUpdated(rows, "工单已被处理，请刷新后重试");
         log(ticketId, "CANCEL", OacSupport.optionalText(request == null ? null : request.remark(),
                 500, "备注") == null ? "取消工单" : request.remark());
+        audit.record("OAC_ADMIN_TICKET_CANCEL", "oac_admin_ticket", ticketId,
+                "取消工单：" + current.ticketNo());
         return detail(ticketId).ticket();
     }
 

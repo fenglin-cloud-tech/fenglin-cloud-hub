@@ -19,10 +19,31 @@ async function request(path, { method = 'GET', body, token } = {}) {
   return payload?.data
 }
 
+function queryString(params = {}) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      query.set(key, value)
+    }
+  })
+  return query.toString()
+}
+
 export const api = {
   login: (username, password) =>
     request('/api/auth/login', { method: 'POST', body: { username, password, clientId: 'fl-admin' } }),
   tenants: token => request('/api/admin/tenants', { token }),
   auditEvents: (token, limit = 50) => request(`/api/audit/events?limit=${limit}`, { token }),
-  auditSummary: token => request('/api/audit/summary', { token })
+  auditSummary: token => request('/api/audit/summary', { token }),
+  auditSearch: (token, params = {}) =>
+    request(`/api/audit/search?${queryString(params)}`, { token }),
+  auditExport: async (token, params = {}) => {
+    const response = await fetch(`${BASE}/api/audit/export?${queryString(params)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+    if (!response.ok) {
+      throw new Error(`导出失败（HTTP ${response.status}）`)
+    }
+    return response.blob()
+  }
 }

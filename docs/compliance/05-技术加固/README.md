@@ -13,12 +13,21 @@
 | `密钥与配置项清单.md` | 密钥来源、轮换、禁止项、国密现状 | P0-09 |
 | `日志脱敏清单.md` | 字段级脱敏规则、各通道要求、验收命令 | P0-10 |
 | `备份与恢复演练手册.md` | 备份策略、恢复步骤、RTO/RPO、记录模板 | P0-11 |
+| `安全配置基线.md` | 网关/Nginx/PostgreSQL/JVM/容器五项基线，逐项标注等保控制点 | P0-07、P0-09、P1-05 |
+| `审计留存与归档手册.md` | 哈希链、链校验、180 天留存、归档调度与故障处置 | P0-04、P0-06 |
 
 配套代码与脚本（在仓库其他位置）：
 
 | 文件 | 用途 |
 | --- | --- |
 | `platform/audit/src/main/resources/db/postgresql/V101__audit_immutable.sql` | 审计表只追加（禁 UPDATE/DELETE/TRUNCATE） |
+| `platform/audit/src/main/resources/db/migration/V102__audit_hash_chain.sql` | 审计哈希链字段与索引（H2/PG 通用） |
+| `platform/audit/src/main/resources/db/postgresql/V103__audit_retention.sql` | 180 天留存与受控归档函数 |
+| `platform/audit/src/main/java/com/fenglin/cloud/audit/AuditChainVerifier.java` | 链校验与篡改检测 |
+| `scripts/compliance/audit-archive.sh` | 审计归档（dry-run/批次/操作人留痕） |
+| `scripts/compliance/audit-verify.sh` | 全链校验并输出测评证据 |
+| `deploy/nginx/fenglin-tls.conf.template` | 私有化 TLS 入口模板（Compose/K8s 通用） |
+| `deploy/k8s/` | 网关/入口/Secret/NetworkPolicy/PostgreSQL 清单 |
 | `platform/audit/src/test/java/com/fenglin/cloud/audit/AuditImmutabilityMigrationTest.java` | 迁移契约测试 |
 | `scripts/backup/pg-backup.sh` | 备份（校验、加密、保留、异地） |
 | `scripts/backup/pg-restore.sh` | 恢复（预检、护栏、计时、校验） |
@@ -28,9 +37,11 @@
 
 1. **先备份**：按手册跑一次全量 + 恢复演练，确保后续改动可回退。
 2. **数据库日志**：应用 `postgresql-audit.conf` 与 logrotate，重启数据库，核对 `pg_settings`。
-3. **审计只追加**：部署新版本触发 Flyway `V101`，执行 `audit-immutability-check.sql` 验证。
-4. **TLS 入口**：渲染 Nginx 模板，先在预发验证 CSP 与微应用同源加载，再切生产。
-5. **密钥清理**：按清单替换默认值，接入 KMS/Secret Manager，跑 `check-hardcoded-secrets.sh --strict`。
+3. **审计只追加与哈希链**：部署新版本触发 Flyway `V101`/`V3`，执行 `audit-verify.sh` 校验全链；
+   按 `审计留存与归档手册.md` 配置每日校验与归档。
+4. **TLS 入口**：渲染 `deploy/nginx/fenglin-tls.conf.template`（或使用 `deploy/k8s/`），先在预发验证 CSP 与微应用同源加载，再切生产。
+5. **密钥清理**：按清单替换默认值，接入 KMS/Secret Manager；JWT 轮换使用 `FL_JWT_PREVIOUS_SECRETS` 双密钥过渡，
+   跑 `check-hardcoded-secrets.sh --strict`。
 6. **脱敏与导出**：上线统一脱敏组件与导出审批（需研发排期，见整改清单 P0-10）。
 
 ## 3. 验证矩阵

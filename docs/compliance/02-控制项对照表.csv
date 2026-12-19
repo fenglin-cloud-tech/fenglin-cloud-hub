@@ -11,8 +11,8 @@ PE-09,安全物理环境,电力供应,应提供短期备用电力供应（UPS）
 PE-10,安全物理环境,电磁防护,电源线和通信线缆应隔离铺设，避免互相干扰。,依赖客户侧,03-等保三级安全体系.md#3.1,属机房基础设施项。,P2,客户
 CN-01,安全通信网络,网络架构-区域划分,应划分不同网络区域，并按方便管理和控制的原则为各区域分配地址。,部分实现,deploy/docker-compose.yml（仅默认 bridge 网络，无 networks 声明）；docs/architecture/03-等保三级安全体系.md#2,设计文档定义五区隔离，但编排文件所有容器同处一个默认网络，数据库 5432 直接映射宿主机；无 DMZ/应用区/数据区/管理区 ACL。,P0,平台架构师/运维
 CN-02,安全通信网络,网络架构-带宽与冗余,应保证关键网络设备的业务处理能力满足业务高峰期需要，并保证带宽满足高峰需求。,未实现,02-多租户与部署架构.md#6；04-性能指标与SLO.md,无容量评估、无多可用区/双线路配置，压测与容量报告缺失。,P1,运维
-CN-03,安全通信网络,通信传输-完整性,应采用校验技术或密码技术保证通信过程中数据的完整性。,未实现,deploy/nginx.conf（listen 5173/5174/5175 均为 HTTP）；platform/gateway/src/main/resources/application.yml,前后端与网关之间为明文 HTTP；服务间为明文 HTTP；仅 JWT 自身签名，不覆盖传输完整性。,P0,运维/研发
-CN-04,安全通信网络,通信传输-保密性,应采用密码技术保证通信过程中数据的保密性。,未实现,deploy/nginx.conf；deploy/docker-compose.yml,无 TLS 监听、无证书配置、无 mTLS；docker-compose 中 Kafka 为 PLAINTEXT。,P0,运维
+CN-03,安全通信网络,通信传输-完整性,应采用校验技术或密码技术保证通信过程中数据的完整性。,部分实现,deploy/nginx/fenglin-tls.conf.template；platform/gateway/src/main/resources/application.yml（FL_TLS_*）；deploy/k8s/05-ingress-tls.yaml,用户端/管理端已具备 TLS 1.2+ 能力并按环境变量启用；服务间仍为集群内明文（Kafka 可选 profile 仍 PLAINTEXT）；需客户证书与域名完成上线核验。,P0,运维/研发
+CN-04,安全通信网络,通信传输-保密性,应采用密码技术保证通信过程中数据的保密性。,部分实现,deploy/nginx/fenglin-tls.conf.template；platform/gateway/src/main/java/com/fenglin/cloud/gateway/TlsConfigurationGuard.java；deploy/docker-compose.yml；deploy/k8s/04-nginx.yaml,入口 TLS 与 HSTS/安全头已落地且证书路径可配；服务间未启用 mTLS；Kafka 仍为 PLAINTEXT；存储侧加密另见 CE-23。,P0,运维
 CN-05,安全通信网络,可信验证,可基于可信根对通信设备的系统引导程序、系统程序等进行可信验证。,未实现,deploy/Dockerfile.service,无镜像签名、无启动度量、无 SBOM；Dockerfile 基于通用 JRE 镜像且以 root 运行。,P2,运维
 CN-06,安全通信网络,网络架构-内部调用,应按照业务服务的重要性设计网络区域，并设置冗余。,部分实现,platform/gateway/src/main/resources/application.yml；deploy/docker-compose.yml,网关单实例、各域单实例、数据库单实例，无健康检查与故障切换编排（仅有 postgres healthcheck）。,P1,运维
 AB-01,安全区域边界,边界防护,应保证跨越边界的访问和数据流通过边界设备提供的受控接口进行通信。,未实现,deploy/nginx.conf；platform/gateway,无反代之外的边界设备配置；无 WAF、无防火墙策略、无出站白名单；容器网络扁平。,P0,运维
@@ -33,11 +33,11 @@ CE-07,安全计算环境,访问控制-授权粒度,应对登录用户分配账�
 CE-08,安全计算环境,访问控制-数据范围,应限制用户对数据的访问范围（如部门、本人）。,部分实现,domains/hcm/src/main/java/com/fenglin/cloud/hcm/HcmScopeResolver.java；HcmRepository.java；AttSupport.java,仅 HCM 域实现“全员/部门子树/本人”三级范围并落到 SQL；其他 13 个业务域无数据范围收敛，仅靠 tenant_id。设计与文档声称的统一 @DataScope 未落地。,P1,研发
 CE-09,安全计算环境,访问控制-职责分离,应授予不同账户为完成各自承担任务所需的最小权限，并在任务间形成相互制约。,部分实现,domains/fin/src/main/java/com/fenglin/cloud/fin/FinVoucherService.java#L245-L271；FinVoucherWorkflowTest.java,财务凭证制单/审核/记账三权分离已在服务端强制（含同人校验）；平台运营、系统管理员、安全审计员三权未分离，无独立审计员账号。,P1,研发/安全
 CE-10,安全计算环境,访问控制-默认/共享账户,应重命名默认账户或修改默认口令，并禁止共享账户。,未实现,platform/iam/src/main/resources/db/migration/V2__seed.sql；README.md#L188-L192；web/admin/src/views/AdminLoginView.vue#L8-L9,platformadmin/tenantadmin/zhangsan/lisi 等演示账号共用 User@12345、Admin@12345；管理端登录页预填默认账号口令；无首次登录强制改密、无共享账号检测。,P0,研发
-CE-11,安全计算环境,安全审计-覆盖范围,应启用安全审计功能，审计覆盖到每个用户，对重要用户行为和重要安全事件进行审计。,部分实现,platform/common/src/main/java/com/fenglin/cloud/common/audit/AuditClient.java；platform/eventbus/.../AuditEventDispatcher.java；各域 new AuditEvent 调用,登录/切租户/MFA/财务/采购/合同等关键动作有审计；OAC 域 0 处审计埋点、PAY 仅 1 处、EXPENSE 2 处；数据导出（BI CSV）无审计；无审计规则与告警。,P0,研发
+CE-11,安全计算环境,安全审计-覆盖范围,应启用安全审计功能，审计覆盖到每个用户，对重要用户行为和重要安全事件进行审计。,部分实现,platform/common/src/main/java/com/fenglin/cloud/common/audit/AuditClient.java；platform/eventbus/.../AuditEventDispatcher.java；domains/oac/.../OacAudit.java 及 13 个 OAC 写服务；platform/audit/.../AuditQueryService.java,登录/切租户/MFA/财务/采购/合同等关键动作有审计；OAC 公告/文档/会议/任务/档案/知识/行政变更类操作已全部埋点并有断言测试；PAY/EXPENSE 关键动作与 BI CSV 导出审计仍未补齐；无审计规则与告警。,P0,研发
 CE-12,安全计算环境,安全审计-记录字段,审计记录应包括事件的日期和时间、用户、事件类型、事件是否成功及其他与审计相关的信息。,部分实现,platform/audit/src/main/resources/db/migration/V1__init.sql；AuditController.java,字段含 id/tenant/actor/client/action/object/result/detail/requestId/ip/occurred_at，基本满足；缺变更前后值、地理位置、UA、失败原因分类；detail 截断 1000 字符。,P1,研发
-CE-13,安全计算环境,安全审计-不可篡改,应对审计记录进行保护，定期备份，避免受到未预期的删除、修改或覆盖。,未实现,platform/audit/src/main/resources/db/migration/V1__init.sql；AuditController.java；无 WORM/哈希链代码,audit_event 为普通表，无哈希链、无前序哈希、无日终锚定、无 WORM/合规锁；应用库账号可 UPDATE/DELETE；DBA 可删表。设计文档 5.2 的哈希链与 WORM 未落地。,P0,研发/运维
-CE-14,安全计算环境,安全审计-留存周期,审计记录应保存不少于六个月。,未实现,deploy/ 下无 PostgreSQL 日志配置；无归档/清理任务,无数据库审计日志与审计表留存策略、无归档、无容量规划；日志仅容器 stdout，随容器重建丢失。,P0,运维
-CE-15,安全计算环境,安全审计-集中管理,应对审计记录进行集中管理，并对审计记录进行分析。,部分实现,platform/audit（独立服务与独立库）；deploy/docker-compose.yml#fl-mid-audit,审计服务与库独立、各域经 Outbox 汇聚；但与业务库同实例、同网络、同 DBA 权限，无独立审计域；无分析规则/看板告警。,P1,安全/运维
+CE-13,安全计算环境,安全审计-不可篡改,应对审计记录进行保护，定期备份，避免受到未预期的删除、修改或覆盖。,部分实现,platform/audit/src/main/resources/db/postgresql/V101__audit_immutable.sql；platform/audit/src/main/resources/db/migration/V102__audit_hash_chain.sql；AuditChainVerifier.java；scripts/compliance/audit-verify.sh,已实现只追加触发器+按租户 SHA-256 哈希链+校验接口与篡改检测测试；日终根哈希签名、WORM/合规锁与异地副本仍未落地。,P0,研发/运维
+CE-14,安全计算环境,安全审计-留存周期,审计记录应保存不少于六个月。,部分实现,platform/audit/src/main/resources/db/postgresql/V103__audit_retention.sql；scripts/compliance/audit-archive.sh；docs/compliance/05-技术加固/postgres/*；docs/compliance/05-技术加固/审计留存与归档手册.md,审计表 180 天留存与受控归档已可运维执行（函数拒绝归档留存期内数据）；数据库日志需按基线在客户环境启用；上线不足 180 天时以配置与归档批次作为证据。,P0,运维
+CE-15,安全计算环境,安全审计-集中管理,应对审计记录进行集中管理，并对审计记录进行分析。,部分实现,platform/audit（独立服务与独立库）；deploy/docker-compose.yml#fl-mid-audit；AuditQueryService.java（检索/导出）；AuditChainVerifier.java,审计服务与库独立、各域经 Outbox 汇聚；已提供管理端检索、CSV 导出与链校验；审计仍与业务库同实例同 DBA 权限；无分析规则/看板告警。,P1,安全/运维
 CE-16,安全计算环境,入侵防范-最小安装,应遵循最小安装原则，仅安装需要的组件和应用程序。,部分实现,deploy/Dockerfile.service（eclipse-temurin:21-jre，未指定 USER，默认 root）；deploy/nginx.conf,镜像为完整 JRE 而非 distroless/精简镜像；容器以 root 运行；无只读根文件系统、无 cap_drop、无资源限制；Actuator 仅暴露 health/info。,P1,运维
 CE-17,安全计算环境,入侵防范-关闭无用端口,应关闭不需要的系统服务、默认共享和高危端口。,部分实现,deploy/docker-compose.yml,服务仅暴露 8080/8090/5173-5175 与 5432；5432 不应对外；容器内 JRE 无 ssh 等，但未做端口基线核查。,P1,运维
 CE-18,安全计算环境,入侵防范-漏洞发现,应能发现可能存在的已知漏洞，并在经过充分测试评估后及时修补。,未实现,.github/workflows/ci.yml（仅 mvn verify + npm build）,无 SAST/DAST/SCA/镜像扫描、无依赖漏洞门禁、无补丁 SLA 流程与记录。,P0,安全/研发
@@ -45,7 +45,7 @@ CE-19,安全计算环境,入侵防范-行为检测,应能检测到对重要节�
 CE-20,安全计算环境,恶意代码防范,应安装防恶意代码软件或配置具有相应功能的软件，并定期升级。,未实现,—,无主机/容器防恶意代码、无上传文件查杀。,P1,运维
 CE-21,安全计算环境,可信验证,可基于可信根对计算设备的系统引导程序、系统程序、应用程序进行可信验证。,未实现,—,无镜像签名/验签、无启动度量、无 GitOps 漂移检测。,P2,运维
 CE-22,安全计算环境,数据完整性,应采用校验技术或密码技术保证重要数据在传输和存储过程中的完整性。,部分实现,各域 Flyway 约束/状态机；无 HMAC/校验列,数据库约束与状态机保证业务一致性；无传输完整性保护、无关键数据 HMAC/摘要、无审计哈希链。,P1,研发
-CE-23,安全计算环境,数据保密性-存储加密,应采用密码技术保证重要数据在存储过程中的保密性。,未实现,deploy/docker-compose.yml（pgdata 普通卷）；无 TDE/字段加密代码,无数据库 TDE、无字段级加密、无磁盘加密；备份文件未加密。,P0,研发/运维
+CE-23,安全计算环境,数据保密性-存储加密,应采用密码技术保证重要数据在存储过程中的保密性。,部分实现,platform/common/src/main/java/com/fenglin/cloud/common/security/SecretPolicy.java；platform/iam/src/main/java/com/fenglin/cloud/iam/mfa/TotpSecretCipher.java；deploy/k8s/01-secret.example.yaml,已去除全部默认密钥并实现 MFA 种子 AES-256-GCM 字段加密与启动校验；数据库 TDE/磁盘加密、L4 字段统一加密与备份加密仍需按 P0-09/P0-11 落地。,P0,研发/运维
 CE-24,安全计算环境,数据保密性-敏感字段脱敏,应对敏感数据（身份证、手机号、银行卡、薪酬等）在展示与导出时脱敏。,部分实现,domains/hcm/src/main/java/com/fenglin/cloud/hcm/HcmEmployeeService.java#L525-L534,仅 HCM 身份证号在入库前掩码（不可逆，影响业务校验）；手机号/邮箱/银行卡/薪酬无统一脱敏；无序列化层脱敏组件，文档所述 @Sensitive 未实现。,P0,研发
 CE-25,安全计算环境,数据分类分级,应对数据分类分级，并按级别采取不同保护措施。,未实现,docs/architecture/03-等保三级安全体系.md#6.1（仅设计）,无 data_class 字段、无分类分级清单、无 CI 校验；保护措施未按级别差异化。,P1,安全
 CE-26,安全计算环境,数据备份,应提供重要数据的本地数据备份与恢复功能。,未实现,scripts/ 下无备份脚本；deploy/ 无备份配置,无 pg_dump/WAL 归档/对象存储备份；无备份策略、无备份介质、无加密。,P0,运维
@@ -94,7 +94,7 @@ MM-05,安全运维管理,漏洞和风险管理,应定期开展安全测评、漏
 MM-06,安全运维管理,网络和系统安全管理,应划分不同管理员角色，对网络和系统进行安全管理，包括账号、权限、日志、配置等。,部分实现,platform/iam；platform/gateway；platform/audit,账号与权限有系统化实现；无堡垒机、无运维账号台账、无定期权限复核、无配置基线核查。,P1,运维
 MM-07,安全运维管理,恶意代码防范管理,应提高所有用户的防恶意代码意识，对外来计算机或存储设备接入系统前进行恶意代码检查。,未实现,—,无相关流程与检查记录。,P2,运维
 MM-08,安全运维管理,配置管理,应记录和保存基本配置信息，并对配置信息进行及时更新和维护。,部分实现,deploy/；platform/*/src/main/resources/application.yml；.env.example,配置以代码/环境变量管理，可追溯；无配置基线（CIS）、无变更前后差异归档、无漂移检测。,P1,运维
-MM-09,安全运维管理,密码管理,应遵循密码相关国家标准和行业标准，使用国家密码管理主管部门认证的密码产品。,未实现,platform/common/src/main/java/com/fenglin/cloud/common/security/JwtService.java（HS256）；全仓库无 SM2/SM3/SM4,无密钥分级/KMS/HSM、无轮换与销毁流程；无国密算法支持；JWT 使用 HS256 共享密钥且配置内置开发默认值。,P0,研发/安全
+MM-09,安全运维管理,密码管理,应遵循密码相关国家标准和行业标准，使用国家密码管理主管部门认证的密码产品。,部分实现,platform/common/src/main/java/com/fenglin/cloud/common/security/SecretPolicy.java；JwtService.java（kid 轮换）；platform/gateway/.../TlsConfigurationGuard.java；docs/compliance/05-技术加固/安全配置基线.md,已实现密钥无默认值、长度与强度校验、JWT 双密钥 kid 轮换；仍为 HS256 共享密钥；KMS/HSM 托管与国密 SM2/SM3/SM4 未落地。,P0,研发/安全
 MM-10,安全运维管理,变更管理,应明确变更需求、审批、实施、回退等流程，并保存变更记录。,部分实现,.github/workflows/ci.yml；Git 历史,有版本控制与 CI 构建；无变更申请单、审批人、回退方案与变更日历；无发布门禁（人工可直接部署）。,P1,运维/研发
 MM-11,安全运维管理,备份与恢复管理,应识别需要定期备份的重要信息，制定备份策略，并定期演练恢复。,未实现,—,无备份策略、无恢复演练、无 RTO/RPO 验证；文档承诺的每日全量+WAL 未实现。,P0,运维
 MM-12,安全运维管理,安全事件处置,应及时向安全管理部门报告安全事件，并按照应急预案处置。,未实现,—,无事件分级、上报路径、处置工单与复盘模板。,P1,安全

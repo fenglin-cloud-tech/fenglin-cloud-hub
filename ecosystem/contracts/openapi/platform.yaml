@@ -187,7 +187,7 @@ components:
       required: [username, password]
       properties:
         username: { type: string, example: zhangsan }
-        password: { type: string, example: User@12345 }
+        password: { type: string, example: Example#Passw0rd! }
         clientId:
           type: string
           enum: [fl-work, fl-admin]

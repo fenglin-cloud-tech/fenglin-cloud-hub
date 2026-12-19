@@ -5,8 +5,8 @@ import { api } from '../api'
 import { applyLogin } from '../store'
 
 const router = useRouter()
-const username = ref('platformadmin')
-const password = ref('Admin@12345')
+const username = ref('')
+const password = ref('')
 const loading = ref(false)
 const error = ref('')
 const workbenchUrl = `${location.protocol}//${location.hostname}:5173`
@@ -48,7 +48,7 @@ async function submit() {
         </button>
       </form>
       <p style="font-size: 12px; margin-top: 18px;" class="muted">
-        演示账号：platformadmin / Admin@12345
+        初始账号与口令由交付人员单独提供，首次登录后须立即修改。
       </p>
       <a :href="workbenchUrl" style="font-size: 13px; color: var(--teal);">← 返回用户端工作台</a>
     </div>

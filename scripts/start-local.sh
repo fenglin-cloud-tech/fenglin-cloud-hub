@@ -6,6 +6,19 @@ RUN="$ROOT/.run"
 LOGS="$RUN/logs"
 mkdir -p "$LOGS"
 
+# 本地开发密钥引导：未显式注入时生成一次性随机值（不落盘、不用于生产）。
+# 生产/私有化必须通过环境变量或密钥文件注入，缺失时服务会 fail-fast。
+if [ -z "${FL_JWT_SECRET:-}" ]; then
+  FL_JWT_SECRET="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+  export FL_JWT_SECRET
+  echo "==> 已生成本地开发 JWT 密钥（仅本次运行有效）"
+fi
+if [ -z "${FL_CRYPTO_SALT:-}" ]; then
+  FL_CRYPTO_SALT="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+  export FL_CRYPTO_SALT
+  echo "==> 已生成本地开发字段加密盐（仅本次运行有效）"
+fi
+
 SKIP_BUILD=0
 VERIFY=0
 KEEP_ALIVE=0

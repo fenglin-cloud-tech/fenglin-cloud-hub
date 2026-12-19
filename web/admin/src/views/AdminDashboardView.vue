@@ -6,7 +6,9 @@ import { session, logout } from '../store'
 
 const router = useRouter()
 const tenants = ref([])
-const events = ref([])
+const auditPage = ref({ items: [], total: 0 })
+const filters = ref({ keyword: '', action: '', result: '', from: '', to: '' })
+const searching = ref(false)
 const summary = ref({ total: 0, failures: 0 })
 const error = ref('')
 const loading = ref(true)
@@ -16,18 +18,45 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [tenantList, eventList, summaryData] = await Promise.all([
+    const [tenantList, page, summaryData] = await Promise.all([
       api.tenants(session.token),
-      api.auditEvents(session.token, 30),
+      api.auditSearch(session.token, { size: 30 }),
       api.auditSummary(session.token)
     ])
     tenants.value = tenantList
-    events.value = eventList
+    auditPage.value = page
     summary.value = summaryData
   } catch (e) {
     error.value = e.message
   } finally {
     loading.value = false
+  }
+}
+
+async function searchAudit() {
+  searching.value = true
+  error.value = ''
+  try {
+    auditPage.value = await api.auditSearch(session.token, { ...filters.value, size: 100 })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    searching.value = false
+  }
+}
+
+async function exportAudit() {
+  error.value = ''
+  try {
+    const blob = await api.auditExport(session.token, filters.value)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `audit-export-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    error.value = e.message
   }
 }
 
@@ -92,13 +121,35 @@ onMounted(load)
       </div>
 
       <div class="card">
-        <h2 style="font-size: 16px; margin-bottom: 14px;">审计事件（最近 30 条）</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <h2 style="font-size: 16px;">审计检索与导出</h2>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn ghost" :disabled="searching" @click="searchAudit">
+              {{ searching ? '检索中…' : '检索' }}
+            </button>
+            <button class="btn ghost" @click="exportAudit">导出 CSV</button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;">
+          <input v-model="filters.keyword" placeholder="关键字（详情/对象/请求号）" />
+          <input v-model="filters.action" placeholder="动作，如 OAC_ANNOUNCEMENT_PUBLISH" />
+          <select v-model="filters.result">
+            <option value="">全部结果</option>
+            <option value="SUCCESS">SUCCESS</option>
+            <option value="FAILURE">FAILURE</option>
+          </select>
+          <input v-model="filters.from" placeholder="起始（ISO8601）" />
+          <input v-model="filters.to" placeholder="结束（ISO8601）" />
+        </div>
+        <p class="muted" style="font-size: 12px; margin-bottom: 10px;">
+          共 {{ auditPage.total }} 条；当前展示 {{ auditPage.items.length }} 条。导出含前序哈希与记录哈希列，可直接作为审计证据。
+        </p>
         <table>
           <thead>
             <tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>结果</th><th>租户</th><th>requestId</th></tr>
           </thead>
           <tbody>
-            <tr v-for="e in events" :key="e.id">
+            <tr v-for="e in auditPage.items" :key="e.id">
               <td>{{ e.occurredAt?.replace('T', ' ').slice(0, 19) }}</td>
               <td>{{ e.actorName || '—' }}</td>
               <td>{{ e.action }}</td>
@@ -111,7 +162,7 @@ onMounted(load)
               <td>{{ e.tenantId || '—' }}</td>
               <td class="muted" style="font-size: 11px;">{{ e.requestId?.slice(0, 12) }}</td>
             </tr>
-            <tr v-if="!events.length && !loading">
+            <tr v-if="!auditPage.items.length && !loading">
               <td colspan="7" class="muted" style="text-align: center; padding: 22px;">暂无审计事件</td>
             </tr>
           </tbody>

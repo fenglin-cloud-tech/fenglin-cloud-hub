@@ -53,10 +53,12 @@ public class OacTaskService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacTaskService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacTaskService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher, OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     public TaskPage list(String status, String assigneeId, String taskType, String keyword,
@@ -123,6 +125,7 @@ public class OacTaskService {
                     : assigneeId;
         }
         String id = OacSupport.id("task");
+        String title = OacSupport.requireText(request.title(), "任务标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         LocalDate dueDate = OacSupport.dateOrNull(request.dueDate(), "截止日期");
         String priority = OacSupport.enumValue(request.priority(), OacSupport.PRIORITIES,
@@ -132,13 +135,14 @@ public class OacTaskService {
                     creator_name, assignee_id, assignee_name, department_id, priority, status,
                     due_date, completed_at, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'TODO', ?, NULL, ?, ?)
-                """, id, tenantId, OacSupport.requireText(request.title(), "任务标题", 200),
+                """, id, tenantId, title,
                 OacSupport.optionalText(request.description(), 2000, "任务描述"), taskType,
                 OacSupport.operatorId(), OacSupport.operatorName(), assigneeId, assigneeName,
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"), priority,
                 dueDate == null ? null : java.sql.Date.valueOf(dueDate), now, now);
         TaskRow created = require(tenantId, id);
         publishAssigned(tenantId, created);
+        audit.record("OAC_TASK_CREATE", "oac_task", id, "新建任务：" + title);
         return detailDto(created, List.of());
     }
 
@@ -191,6 +195,9 @@ public class OacTaskService {
         if (reassigned) {
             publishAssigned(tenantId, updated);
         }
+        audit.record("OAC_TASK_UPDATE", "oac_task", taskId,
+                "更新任务：" + updated.title() + "，状态："
+                        + OacSupport.taskStatusLabel(updated.status()));
         return detailDto(updated, comments(tenantId, taskId));
     }
 
@@ -203,7 +210,8 @@ public class OacTaskService {
     @Transactional
     public TaskComment comment(String taskId, CommentRequest request) {
         String tenantId = OacSupport.requireTenant();
-        requireVisible(require(tenantId, taskId));
+        TaskRow task = require(tenantId, taskId);
+        requireVisible(task);
         String id = OacSupport.id("tcm");
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
@@ -211,6 +219,7 @@ public class OacTaskService {
                     content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, id, tenantId, taskId, OacSupport.operatorId(), OacSupport.operatorName(),
                 OacSupport.requireText(request.content(), "评论内容", 1000), now);
+        audit.record("OAC_TASK_COMMENT", "oac_task", taskId, "任务评论：" + task.title());
         return comments(tenantId, taskId).stream().filter(item -> item.id().equals(id))
                 .findFirst()
                 .orElseThrow(() -> ApiException.conflict("评论写入失败，请重试"));

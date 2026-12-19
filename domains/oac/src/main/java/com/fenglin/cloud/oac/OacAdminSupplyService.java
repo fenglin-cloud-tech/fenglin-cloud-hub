@@ -46,10 +46,13 @@ public class OacAdminSupplyService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacAdminSupplyService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacAdminSupplyService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
+                                 OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 用品目录
@@ -82,19 +85,22 @@ public class OacAdminSupplyService {
             throw OacSupport.conflict("用品编码已存在：" + code);
         }
         BigDecimal unitPrice = OacSupport.decimal(request.unitPrice(), "unitPrice", 0, 9999999);
+        String name = OacSupport.requireText(request.name(), "用品名称", 128);
         Timestamp now = OacAdminSupport.now();
         String id = OacSupport.id("sup");
         jdbc.update("""
                 INSERT INTO oac_admin_supply_item (id, tenant_id, code, name, category, unit,
                     unit_price, scm_material_code, safety_stock, status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId, code, OacSupport.requireText(request.name(), "用品名称", 128),
+                """, id, tenantId, code, name,
                 OacSupport.optionalText(request.category(), 32, "用品分类"),
                 OacSupport.requireText(request.unit(), "计量单位", 16), unitPrice,
                 OacSupport.optionalText(request.scmMaterialCode(), 64, "scmMaterialCode"),
                 OacSupport.intValue(request.safetyStock(), 0, "safetyStock", 0, 999999),
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_SUPPLY_ITEM_STATUSES,
                         "status", "ACTIVE"), now, now);
+        audit.record("OAC_ADMIN_SUPPLY_ITEM_CREATE", "oac_admin_supply_item", id,
+                "新建用品：" + code + " " + name);
         return items(null, null).stream().filter(item -> item.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("用品创建失败，请重试"));
     }
@@ -148,6 +154,7 @@ public class OacAdminSupplyService {
         }
         String warehouseId = OacSupport.optionalText(request.warehouseId(), 64, "warehouseId");
         String id = OacSupport.id("sreq");
+        String requestNo = OacSupport.docNo("SR");
         Timestamp now = OacAdminSupport.now();
         List<Object[]> lineArgs = new ArrayList<>();
         int totalQuantity = 0;
@@ -174,7 +181,7 @@ public class OacAdminSupplyService {
                     requester_name, department_id, purpose, status, total_quantity, total_amount,
                     warehouse_id, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("SR"), OacSupport.operatorId(),
+                """, id, tenantId, requestNo, OacSupport.operatorId(),
                 OacSupport.operatorName(),
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 OacSupport.optionalText(request.purpose(), 500, "领用事由"), totalQuantity,
@@ -187,6 +194,8 @@ public class OacAdminSupplyService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, args);
         }
+        audit.record("OAC_ADMIN_SUPPLY_REQUEST_CREATE", "oac_admin_supply_request", id,
+                "提交领用申请：" + requestNo + "，共 " + totalQuantity + " 件");
         return request(id);
     }
 
@@ -212,6 +221,8 @@ public class OacAdminSupplyService {
                 approved.requestNo(), approved.purpose(), approved.requesterId(),
                 approved.requesterName(), OacSupport.operatorId(), OacSupport.operatorName(),
                 approved.totalAmount(), now, tenantId);
+        audit.record("OAC_ADMIN_SUPPLY_REQUEST_APPROVE", "oac_admin_supply_request", requestId,
+                "批准领用申请：" + approved.requestNo());
         return toRequest(approved, true);
     }
 
@@ -234,6 +245,8 @@ public class OacAdminSupplyService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, reason, now, tenantId,
                 requestId);
         OacAdminSupport.requireUpdated(rows, "领用申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_SUPPLY_REQUEST_REJECT", "oac_admin_supply_request", requestId,
+                "驳回领用申请：" + current.requestNo());
         return request(requestId);
     }
 
@@ -275,6 +288,8 @@ public class OacAdminSupplyService {
         OacAdminSupport.publishSupplyIssued(eventPublisher, issueId, issueNo, current.id(),
                 current.requestNo(), tenantId, current.requesterId(), current.requesterName(),
                 current.totalQuantity(), current.totalAmount(), resolvedWarehouse, now);
+        audit.record("OAC_ADMIN_SUPPLY_REQUEST_ISSUE", "oac_admin_supply_request", requestId,
+                "领用出库：" + current.requestNo() + "，出库单 " + issueNo);
         return request(requestId);
     }
 
@@ -292,6 +307,8 @@ public class OacAdminSupplyService {
                  WHERE tenant_id = ? AND id = ? AND status IN ('PENDING', 'APPROVED')
                 """, now, tenantId, requestId);
         OacAdminSupport.requireUpdated(rows, "领用申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_SUPPLY_REQUEST_CANCEL", "oac_admin_supply_request", requestId,
+                "取消领用申请：" + current.requestNo());
         return request(requestId);
     }
 

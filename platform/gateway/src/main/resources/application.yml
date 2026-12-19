@@ -1,6 +1,21 @@
 server:
   port: 8080
   shutdown: graceful
+  # 默认 HTTP 仅用于本地开发；对外部署置 FL_TLS_ENABLED=true 并提供证书。
+  ssl:
+    enabled: ${FL_TLS_ENABLED:false}
+    key-store: ${FL_TLS_KEY_STORE:}
+    key-store-password: ${FL_TLS_KEY_STORE_PASSWORD:}
+    key-store-type: ${FL_TLS_KEY_STORE_TYPE:PKCS12}
+    key-alias: ${FL_TLS_KEY_ALIAS:}
+    enabled-protocols: TLSv1.2,TLSv1.3
+    ciphers:
+      - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+      - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
 
 spring:
   application:
@@ -11,10 +26,10 @@ spring:
         cors-configurations:
           '[/**]':
             allowedOrigins:
-              - "http://localhost:5173"
-              - "http://localhost:5174"
-              - "http://127.0.0.1:5173"
-              - "http://127.0.0.1:5174"
+              - ${FL_CORS_ORIGIN_WORKBENCH:http://localhost:5173}
+              - ${FL_CORS_ORIGIN_ADMIN:http://localhost:5174}
+              - ${FL_CORS_ORIGIN_WORKBENCH_IP:http://127.0.0.1:5173}
+              - ${FL_CORS_ORIGIN_ADMIN_IP:http://127.0.0.1:5174}
             allowedMethods: "*"
             allowedHeaders: "*"
             exposedHeaders:
@@ -113,7 +128,10 @@ fl:
       capacity: ${FL_RATE_LIMIT_CAPACITY:120}
       refill-per-second: ${FL_RATE_LIMIT_REFILL:20}
   jwt:
-    secret: ${FL_JWT_SECRET:fenglin-cloud-hub-p0-dev-secret-change-me-0123456789}
+    # 禁止内置默认值：缺失或弱值启动失败（SecretPolicy 校验，≥32 字符）
+    secret: ${FL_JWT_SECRET:}
+    # 轮换过渡期历史密钥（逗号分隔），旧令牌全部过期后清空
+    previous-secrets: ${FL_JWT_PREVIOUS_SECRETS:}
     ttl-seconds: ${FL_JWT_TTL_SECONDS:1800}
 
 ---

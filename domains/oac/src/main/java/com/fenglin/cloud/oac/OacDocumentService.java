@@ -52,10 +52,13 @@ public class OacDocumentService {
 
     private final JdbcTemplate jdbc;
     private final OacAttachmentService attachmentService;
+    private final OacAudit audit;
 
-    public OacDocumentService(JdbcTemplate jdbc, OacAttachmentService attachmentService) {
+    public OacDocumentService(JdbcTemplate jdbc, OacAttachmentService attachmentService,
+                              OacAudit audit) {
         this.jdbc = jdbc;
         this.attachmentService = attachmentService;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 文件夹
@@ -97,6 +100,8 @@ public class OacDocumentService {
                     created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, tenantId, parentId, name, path, sortOrder, OacSupport.operatorId(),
                 Timestamp.from(Instant.now()));
+        audit.record("OAC_DOCUMENT_FOLDER_CREATE", "oac_document_folder", id,
+                "新建文件夹：" + path);
         return folders().stream().filter(folder -> folder.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("文件夹创建失败，请重试"));
     }
@@ -136,19 +141,20 @@ public class OacDocumentService {
                 "visibility", OacSupport.VISIBILITY_PUBLIC);
         String content = OacSupport.requireText(request.content(), "文档内容", 8000);
         String id = OacSupport.id("doc");
+        String title = OacSupport.requireText(request.title(), "文档标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_document (id, tenant_id, folder_id, title, summary, visibility,
                     department_id, owner_id, owner_name, current_version, status, created_at,
                     updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?, ?)
-                """, id, tenantId, folderId,
-                OacSupport.requireText(request.title(), "文档标题", 200),
+                """, id, tenantId, folderId, title,
                 OacSupport.optionalText(request.summary(), 500, "摘要"), visibility,
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 OacSupport.operatorId(), OacSupport.operatorName(), now, now);
         insertVersion(tenantId, id, 1, content,
                 OacSupport.optionalText(request.changeNote(), 500, "变更说明"), now);
+        audit.record("OAC_DOCUMENT_CREATE", "oac_document", id, "新建文档：" + title + "（v1）");
         return detail(id);
     }
 
@@ -163,6 +169,8 @@ public class OacDocumentService {
         String folderId = request.folderId() == null ? current.folderId()
                 : resolveFolder(tenantId, request.folderId());
         int version = current.currentVersion();
+        String title = request.title() == null ? current.title()
+                : OacSupport.requireText(request.title(), "文档标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         String changeNote = OacSupport.optionalText(request.changeNote(), 500, "变更说明");
         if (OacSupport.trimToNull(request.content()) != null) {
@@ -175,15 +183,15 @@ public class OacDocumentService {
                    SET folder_id = ?, title = ?, summary = ?, visibility = ?, department_id = ?,
                        current_version = ?, updated_at = ?
                  WHERE tenant_id = ? AND id = ?
-                """, folderId,
-                request.title() == null ? current.title()
-                        : OacSupport.requireText(request.title(), "文档标题", 200),
+                """, folderId, title,
                 request.summary() == null ? current.summary()
                         : OacSupport.optionalText(request.summary(), 500, "摘要"),
                 visibility,
                 request.departmentId() == null ? current.departmentId()
                         : OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 version, now, tenantId, documentId);
+        audit.record("OAC_DOCUMENT_UPDATE", "oac_document", documentId,
+                "更新文档：" + title + "（v" + version + "）");
         return detail(documentId);
     }
 

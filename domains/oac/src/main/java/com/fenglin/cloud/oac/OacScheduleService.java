@@ -22,9 +22,11 @@ import java.util.List;
 public class OacScheduleService {
 
     private final JdbcTemplate jdbc;
+    private final OacAudit audit;
 
-    public OacScheduleService(JdbcTemplate jdbc) {
+    public OacScheduleService(JdbcTemplate jdbc, OacAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     public List<Schedule> list(String scope, String dateFrom, String dateTo) {
@@ -84,17 +86,19 @@ public class OacScheduleService {
             throw ApiException.badRequest("日程结束时间必须晚于开始时间");
         }
         String id = OacSupport.id("sch");
+        String title = OacSupport.requireText(request.title(), "日程标题", 200);
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("""
                 INSERT INTO oac_schedule (id, tenant_id, title, schedule_type, owner_id,
                     owner_name, department_id, start_time, end_time, location, description,
                     created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.requireText(request.title(), "日程标题", 200), type,
+                """, id, tenantId, title, type,
                 ownerId, ownerName, OacSupport.optionalText(request.departmentId(), 32,
                         "departmentId"), OacSupport.timestamp(start), OacSupport.timestamp(end),
                 OacSupport.optionalText(request.location(), 200, "地点"),
                 OacSupport.optionalText(request.description(), 1000, "说明"), now, now);
+        audit.record("OAC_SCHEDULE_CREATE", "oac_schedule", id, "新建日程：" + title);
         return require(tenantId, id);
     }
 
@@ -121,14 +125,15 @@ public class OacScheduleService {
         if (!resolvedEnd.isAfter(resolvedStart)) {
             throw ApiException.badRequest("日程结束时间必须晚于开始时间");
         }
+        String title = request.title() == null ? current.title()
+                : OacSupport.requireText(request.title(), "日程标题", 200);
         jdbc.update("""
                 UPDATE oac_schedule
                    SET title = ?, schedule_type = ?, owner_id = ?, owner_name = ?,
                        department_id = ?, start_time = ?, end_time = ?, location = ?,
                        description = ?, updated_at = ?
                  WHERE tenant_id = ? AND id = ?
-                """, request.title() == null ? current.title()
-                                : OacSupport.requireText(request.title(), "日程标题", 200),
+                """, title,
                 type,
                 request.ownerId() == null ? current.ownerId() : request.ownerId(),
                 request.ownerName() == null ? current.ownerName() : request.ownerName(),
@@ -139,6 +144,7 @@ public class OacScheduleService {
                 request.description() == null ? current.description()
                         : OacSupport.optionalText(request.description(), 1000, "说明"),
                 Timestamp.from(Instant.now()), tenantId, scheduleId);
+        audit.record("OAC_SCHEDULE_UPDATE", "oac_schedule", scheduleId, "更新日程：" + title);
         return require(tenantId, scheduleId);
     }
 

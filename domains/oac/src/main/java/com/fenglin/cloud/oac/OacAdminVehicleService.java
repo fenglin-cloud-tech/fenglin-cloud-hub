@@ -42,10 +42,13 @@ public class OacAdminVehicleService {
 
     private final JdbcTemplate jdbc;
     private final DomainEventPublisher eventPublisher;
+    private final OacAudit audit;
 
-    public OacAdminVehicleService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher) {
+    public OacAdminVehicleService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
+                                  OacAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 车辆与司机
@@ -87,6 +90,8 @@ public class OacAdminVehicleService {
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_VEHICLE_STATUSES,
                         "status", "AVAILABLE"),
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
+        audit.record("OAC_ADMIN_VEHICLE_CREATE", "oac_admin_vehicle", id,
+                "新建车辆：" + plateNo);
         return vehicles(null, null).stream().filter(vehicle -> vehicle.id().equals(id))
                 .findFirst().orElseThrow(() -> ApiException.conflict("车辆创建失败，请重试"));
     }
@@ -118,16 +123,19 @@ public class OacAdminVehicleService {
             throw OacSupport.conflict("驾驶证号已存在：" + licenseNo);
         }
         String id = OacSupport.id("drv");
+        String driverName = OacSupport.requireText(request.name(), "司机姓名", 64);
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_driver (id, tenant_id, name, phone, license_no, license_type,
                     status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, tenantId, OacSupport.requireText(request.name(), "司机姓名", 64),
+                """, id, tenantId, driverName,
                 OacSupport.optionalText(request.phone(), 32, "联系电话"), licenseNo,
                 OacSupport.optionalText(request.licenseType(), 16, "准驾车型"),
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_DRIVER_STATUSES, "status",
                         "AVAILABLE"), now, now);
+        audit.record("OAC_ADMIN_DRIVER_CREATE", "oac_admin_driver", id,
+                "新建司机：" + driverName);
         return drivers(null, null).stream().filter(driver -> driver.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("司机创建失败，请重试"));
     }
@@ -181,19 +189,22 @@ public class OacAdminVehicleService {
         int passengers = OacAdminSupport.requirePositive(request.passengerCount(),
                 "passengerCount", 60);
         String id = OacSupport.id("vr");
+        String requestNo = OacSupport.docNo("VR");
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_vehicle_request (id, tenant_id, request_no, applicant_id,
                     applicant_name, department_id, purpose, origin, destination, passenger_count,
                     start_time, end_time, status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
-                """, id, tenantId, OacSupport.docNo("VR"), OacSupport.operatorId(),
+                """, id, tenantId, requestNo, OacSupport.operatorId(),
                 OacSupport.operatorName(),
                 OacSupport.optionalText(request.departmentId(), 32, "departmentId"),
                 OacSupport.requireText(request.purpose(), "用车事由", 500),
                 OacSupport.optionalText(request.origin(), 200, "出发地"),
                 OacSupport.requireText(request.destination(), "目的地", 200), passengers,
                 Timestamp.valueOf(start), Timestamp.valueOf(end), now, now);
+        audit.record("OAC_ADMIN_TRIP_CREATE", "oac_admin_vehicle_request", id,
+                "提交用车申请：" + requestNo + "，目的地 " + request.destination().trim());
         return trip(id);
     }
 
@@ -218,6 +229,8 @@ public class OacAdminVehicleService {
                 approved.requestNo(), approved.purpose(), approved.applicantId(),
                 approved.applicantName(), OacSupport.operatorId(), OacSupport.operatorName(),
                 null, now, tenantId);
+        audit.record("OAC_ADMIN_TRIP_APPROVE", "oac_admin_vehicle_request", tripId,
+                "批准用车申请：" + approved.requestNo());
         return toTrip(approved);
     }
 
@@ -240,6 +253,8 @@ public class OacAdminVehicleService {
                 """, OacSupport.operatorId(), OacSupport.operatorName(), now, reason, now,
                 tenantId, tripId);
         OacAdminSupport.requireUpdated(rows, "用车申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_TRIP_REJECT", "oac_admin_vehicle_request", tripId,
+                "驳回用车申请：" + current.requestNo());
         return trip(tripId);
     }
 
@@ -277,6 +292,9 @@ public class OacAdminVehicleService {
                 + " WHERE tenant_id = ? AND id = ?", now, tenantId, vehicle.id());
         jdbc.update("UPDATE oac_admin_driver SET status = 'ON_TRIP', updated_at = ?"
                 + " WHERE tenant_id = ? AND id = ?", now, tenantId, driver.id());
+        audit.record("OAC_ADMIN_TRIP_DISPATCH", "oac_admin_vehicle_request", tripId,
+                "派车：" + current.requestNo() + "，车辆 " + vehicle.plateNo() + "，司机 "
+                        + driver.name());
         return trip(tripId);
     }
 
@@ -312,6 +330,8 @@ public class OacAdminVehicleService {
             jdbc.update("UPDATE oac_admin_driver SET status = 'AVAILABLE', updated_at = ?"
                     + " WHERE tenant_id = ? AND id = ?", now, tenantId, current.driverId());
         }
+        audit.record("OAC_ADMIN_TRIP_RETURN", "oac_admin_vehicle_request", tripId,
+                "用车归还：" + current.requestNo() + "，里程 " + distance + " 公里");
         return trip(tripId);
     }
 
@@ -330,6 +350,8 @@ public class OacAdminVehicleService {
                  WHERE tenant_id = ? AND id = ? AND status IN ('PENDING', 'APPROVED')
                 """, now, tenantId, tripId);
         OacAdminSupport.requireUpdated(rows, "用车申请已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_TRIP_CANCEL", "oac_admin_vehicle_request", tripId,
+                "取消用车申请：" + current.requestNo());
         return trip(tripId);
     }
 

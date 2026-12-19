@@ -40,9 +40,11 @@ public class OacAdminMealService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final OacAudit audit;
 
-    public OacAdminMealService(JdbcTemplate jdbc) {
+    public OacAdminMealService(JdbcTemplate jdbc, OacAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 菜单
@@ -93,6 +95,8 @@ public class OacAdminMealService {
                 OacSupport.requireText(request.cutoffTime(), "截单时间", 5),
                 OacSupport.enumValue(request.status(), OacSupport.ADMIN_MEAL_MENU_STATUSES,
                         "status", "OPEN"), now, now);
+        audit.record("OAC_ADMIN_MEAL_MENU_CREATE", "oac_admin_meal_menu", id,
+                "新建食堂菜单：" + menuDate + " " + OacSupport.adminMealTypeLabel(mealType));
         return menus(menuDate.toString(), mealType).stream()
                 .filter(menu -> menu.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("菜单创建失败，请重试"));
@@ -159,16 +163,20 @@ public class OacAdminMealService {
         BigDecimal subsidy = subsidyStandard(menu.mealType()).multiply(BigDecimal.valueOf(quantity))
                 .min(amount).setScale(2, java.math.RoundingMode.HALF_UP);
         String id = OacSupport.id("mo");
+        String orderNo = OacSupport.docNo("MO");
         Timestamp now = OacAdminSupport.now();
         jdbc.update("""
                 INSERT INTO oac_admin_meal_order (id, tenant_id, order_no, menu_id, menu_date,
                     meal_type, user_id, user_name, department_id, quantity, unit_price, amount,
                     subsidy_amount, status, remark, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORDERED', ?, ?, ?)
-                """, id, tenantId, OacSupport.docNo("MO"), menu.id(),
+                """, id, tenantId, orderNo, menu.id(),
                 java.sql.Date.valueOf(menu.menuDate()), menu.mealType(), OacSupport.operatorId(),
                 OacSupport.operatorName(), null, quantity, menu.price(), amount, subsidy,
                 OacSupport.optionalText(request.remark(), 500, "备注"), now, now);
+        audit.record("OAC_ADMIN_MEAL_ORDER_CREATE", "oac_admin_meal_order", id,
+                "食堂订餐：" + orderNo + "，"
+                        + OacSupport.adminMealTypeLabel(menu.mealType()) + " " + quantity + " 份");
         return order(id);
     }
 
@@ -185,6 +193,8 @@ public class OacAdminMealService {
                  WHERE tenant_id = ? AND id = ? AND status = 'ORDERED'
                 """, OacAdminSupport.now(), tenantId, orderId);
         OacAdminSupport.requireUpdated(rows, "订餐记录已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_MEAL_ORDER_CANCEL", "oac_admin_meal_order", orderId,
+                "取消订餐：" + current.orderNo());
         return order(orderId);
     }
 
@@ -253,6 +263,8 @@ public class OacAdminMealService {
             totalAmount = totalAmount.add(amount);
             generated++;
         }
+        audit.record("OAC_ADMIN_MEAL_SUBSIDY_GENERATE", "oac_admin_meal_subsidy", period,
+                "生成餐补：" + period + "，共 " + generated + " 条，合计 " + totalAmount + " 元");
         return new SubsidyGenerateResult(period, generated, totalAmount, subsidies(period, null));
     }
 
@@ -274,6 +286,8 @@ public class OacAdminMealService {
                  WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
                 """, OacAdminSupport.now(), tenantId, subsidyId);
         OacAdminSupport.requireUpdated(rows, "餐补记录已被处理，请刷新后重试");
+        audit.record("OAC_ADMIN_MEAL_SUBSIDY_ISSUE", "oac_admin_meal_subsidy", subsidyId,
+                "发放餐补：" + current.period() + "，金额 " + current.amount() + " 元");
         return subsidies(current.period(), current.userId()).stream()
                 .filter(item -> item.id().equals(subsidyId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("餐补记录不存在：" + subsidyId));

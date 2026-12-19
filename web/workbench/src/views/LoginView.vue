@@ -5,22 +5,11 @@ import { api } from '../api'
 import { applyLogin } from '../store'
 
 const router = useRouter()
-const username = ref('zhangsan')
-const password = ref('User@12345')
+const username = ref('')
+const password = ref('')
 const loading = ref(false)
 const error = ref('')
 const adminUrl = `${location.protocol}//${location.hostname}:5174`
-
-const accounts = [
-  { label: '张三 · 员工', username: 'zhangsan', password: 'User@12345' },
-  { label: '租户管理员', username: 'tenantadmin', password: 'Tenant@12345' },
-  { label: '平台管理员', username: 'platformadmin', password: 'Admin@12345' }
-]
-
-function fill(account) {
-  username.value = account.username
-  password.value = account.password
-}
 
 async function submit() {
   error.value = ''
@@ -76,12 +65,7 @@ async function submit() {
         </form>
 
         <div class="demo">
-          <div class="muted">演示账号（点击填充）</div>
-          <div class="demo-chips">
-            <button v-for="a in accounts" :key="a.username" type="button" @click="fill(a)">
-              {{ a.label }}
-            </button>
-          </div>
+          <div class="muted">演示账号与口令由本地启动脚本输出（仅开发环境使用）</div>
           <a :href="adminUrl">前往管理端（独立入口）→</a>
         </div>
       </div>

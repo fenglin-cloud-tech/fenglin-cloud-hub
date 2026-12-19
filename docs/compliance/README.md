@@ -52,6 +52,18 @@
 | 配置 | `docs/compliance/05-技术加固/nginx/*` | HTTPS、TLS、HSTS、CSP、安全头、登录限速 |
 | 配置 | `docs/compliance/05-技术加固/postgres/*` | 数据库审计日志、180 天轮转、不可篡改核查 SQL |
 
+### 4.1 `p3-security` 安全底座增量（2026-12-19）
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 迁移 | `platform/audit/.../db/migration/V102__audit_hash_chain.sql`、`db/postgresql/V103__audit_retention.sql` | 审计哈希链与 180 天受控归档 |
+| 代码 | `AuditIngestService` / `AuditChainVerifier` / `AuditQueryService` | 按租户串行写链、链校验、检索与导出 |
+| 代码 | `SecretPolicy` / `JwtService`（kid 轮换）/ `TotpSecretCipher` | 默认密钥清理、强度校验、双密钥轮换、MFA 种子加密 |
+| 代码 | `domains/oac/.../OacAudit.java` + 13 个写服务 | OAC 全域变更类操作审计埋点 |
+| 配置 | `deploy/nginx/fenglin-tls.conf.template`、`deploy/k8s/` | TLS 入口与私有化清单（网关/Secret/NetworkPolicy/PostgreSQL） |
+| 脚本 | `scripts/compliance/audit-archive.sh`、`audit-verify.sh` | 归档与全链校验运维入口 |
+| 文档 | `05-技术加固/安全配置基线.md`、`05-技术加固/审计留存与归档手册.md` | 配置基线与运维手册 |
+
 > **业务语义不变**：未修改任何接口契约、状态机、业务 SQL；`V101` 仅增加触发器与注释，不影响既有读写（应用只 INSERT 审计）。H2 本地测试不加载 `db/postgresql`，不受影响。
 
 ## 5. 复算与验证

@@ -32,7 +32,8 @@ PATTERNS=(
 scan() {
   local pattern="$1"
   if git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "${ROOT}" grep -nIE "${pattern}" -- \
+    # core.quotepath=false：避免中文/特殊字符路径被转义加引号，导致允许清单无法按路径匹配
+    git -C "${ROOT}" -c core.quotepath=false grep -nIE "${pattern}" -- \
       . \
       ':(exclude)docs/screenshots/*' \
       ':(exclude)**/target/*' \
