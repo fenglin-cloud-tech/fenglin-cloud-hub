@@ -12,6 +12,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -40,6 +41,9 @@ public class AuditIngestService {
                 ? "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20)
                 : event.id();
         Instant occurredAt = event.occurredAt() == null ? Instant.now() : event.occurredAt();
+        // 时间列在 PostgreSQL/H2 均按微秒存储，写链前先归一到微秒：
+        // 否则 Instant.now() 的纳秒部分落库被截断，回读重算必然不匹配（误判为篡改）。
+        occurredAt = occurredAt.truncatedTo(ChronoUnit.MICROS);
         if (exists(id)) {
             return new IngestOutcome(id, true);
         }

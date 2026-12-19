@@ -8,6 +8,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,6 +79,33 @@ class AuditHashChainTest {
                         org.hamcrest.Matchers.containsString("记录哈希不匹配")));
 
         assertFalse(((String) row("evt_chain_2").get("record_hash")).isBlank());
+    }
+
+    /**
+     * 时间戳精度回归：occurredAt 带纳秒时，落库按微秒截断，链校验不应误判为篡改。
+     * （P50 在 PostgreSQL profile 冒烟中发现：写入哈希用纳秒、回读为微秒，校验全链报 BROKEN）
+     */
+    @Test
+    void chainSurvivesTimestampPrecisionTruncation() throws Exception {
+        ingest("evt_nano_1", "tnt_nano", "TASK_COMPLETE", "完成纳秒任务",
+                "2026-02-01T10:20:30.123456789Z");
+        ingest("evt_nano_2", "tnt_nano", "TASK_COMPLETE", "完成纳秒任务2",
+                "2026-02-01T10:20:31.987654321Z");
+
+        // 落库时间与入链时间必须同为微秒精度（否则回读重算会不匹配）
+        Timestamp stored = jdbc.queryForObject(
+                "SELECT occurred_at FROM audit_event WHERE id = 'evt_nano_1'", Timestamp.class);
+        assertEquals(Instant.parse("2026-02-01T10:20:30.123456Z"), stored.toInstant());
+
+        mockMvc.perform(get("/api/audit/chain/verify")
+                        .param("tenantId", "tnt_nano")
+                        .header("X-FL-User", "u_platform")
+                        .header("X-FL-Roles", "PLATFORM_ADMIN")
+                        .header("X-FL-Perms", "admin.audit.read"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].valid").value(true))
+                .andExpect(jsonPath("$.data[0].checked").value(2))
+                .andExpect(jsonPath("$.data[0].brokenId").doesNotExist());
     }
 
     private void ingest(String id, String tenantId, String action, String detail,
