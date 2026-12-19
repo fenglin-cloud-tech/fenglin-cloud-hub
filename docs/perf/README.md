@@ -54,14 +54,14 @@ docs/perf/results/     原始结果（summary.json / requests.csv / metrics.csv 
 P4 两条并行分支的合并、全量验证、复压与三个性能遗留项结论见
 [10-P4-release收口报告.md](10-P4-release收口报告.md)。
 
-- **合并现状**：`p4-gaps`（`f15aa8f`）已 `--no-ff` 合入基线 `df826e1`，合并提交 `b75d379`；
-  另加配置提交 `2e8968b`（请求头上限 8 KB → 32 KB）。
-- **阻塞**：`p4-perf`（`1589800`）的 bundle/patch 在约定共享目录中不存在，未能合并；
-  因此本轮的 BI/MRP/报销写优化、连接池/中继参数、网关压缩均**未进入**发布树，写侧数字不代表最终候选。
-- **验证**：635 个后端用例、15 个前端工作区、H2/PG 冒烟各 391 项、三员 PG 实录 40 项、证据包 17 项全 PASS。
-- **复压**：`results/p53-gaps/`（`summary.csv` / `stages.csv` / `*-summary.json` / `*-stages.json`），
-  原始 `*-requests.csv` 单轮约 560 MB，未入库；`outbox-*` 为 Outbox 100/200 VU 专项。
-- **三个遗留项**：单库 Outbox 纯排空约 200 事件/s（生产需 Kafka/分片）；8,194 B 请求头在 Tomcat/Netty
-  分别 400/431，32 KB 配置修复已验证；工作台/财务 50 VU 超 200 ms 主因是未合并的聚合 SQL + Hikari 10。
-- **下一步**：先补 `p4-perf` 并重做合并/全量验证/复压，再 push 分支与标签、试点部署、约测；
-  当前标签 `p4-release` 仅为内部候选基线，**不得对外发布**。
+- **合并现状**：`p4-gaps`（`f15aa8f`）→ `b75d379`；`p4-perf`（`1589800`）→ `386aa4b`；均 `--no-ff`，两条历史完整保留。
+- **验证**：635 个后端用例 0 失败、15 个前端工作区构建成功、H2/PG 冒烟各 391/391、
+  三员 PG 实录 40/40、证据包 **17 PASS / 0 FAIL / 0 SKIP**（191 迁移 / 17 库 / 撞号 0）。
+- **性能（合并树实测 P95）**：BI 50 VU **114 ms ✅**；MRP 6 VU **598 ms ⚠️**（P50 407 ms）；
+  报销 100 VU **320 ms ✅** / 200 VU **833 ms ❌**；工作台/财务/混读 50 VU 626/704/676 ms，与 P3 持平略好。
+- **新发现**：网关 `token-status.cache-ttl-ms` 默认 0，每请求同步调 IAM；改 1 s 后报销 200 VU **833→583 ms（−30%）**、
+  混读 100 VU **2,316→1,890 ms（−18%）**。本轮未改默认值，列为发布门禁。
+- **剩余阻塞**：Outbox 单库排空约 400~443 事件/s（200 VU 积压 29.6 万）；`/api/expense/reports` 缺分页；
+  工作台/财务 50 VU 读超线；MRP 6 VU、报销 200 VU 未达 500 ms。
+- **结果目录**：`results/p54-final/`（`stages.csv` 为默认配置；`stages-token-cache-1s.csv` 为缓存敏感性实验；
+  原始 `*-requests.csv` 约 1.3 GB，未入库）。标签 `p4-release` 已移到最终提交，仅作内部候选基线，未 push。
