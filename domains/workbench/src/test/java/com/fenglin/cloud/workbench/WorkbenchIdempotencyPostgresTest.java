@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * <pre>
  * mvn -B -pl domains/workbench test -Dtest=WorkbenchIdempotencyPostgresTest \
  *     -Dfl.it.pg.url=jdbc:postgresql://127.0.0.1:5432/fl_it_workbench \
- *     -Dfl.it.pg.user=fenglin -Dfl.it.pg.password=fenglin_p0
+ *     -Dfl.it.pg.user=fenglin -Dfl.it.pg.password=FlPerf#2026pg
  * </pre>
  */
 class WorkbenchIdempotencyPostgresTest {
@@ -38,7 +38,7 @@ class WorkbenchIdempotencyPostgresTest {
 
         DataSource dataSource = new DriverManagerDataSource(url,
                 System.getProperty("fl.it.pg.user", "fenglin"),
-                System.getProperty("fl.it.pg.password", "fenglin_p0"));
+                System.getProperty("fl.it.pg.password", "FlPerf#2026pg"));
         Flyway.configure().dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .load().migrate();

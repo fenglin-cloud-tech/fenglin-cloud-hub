@@ -17,9 +17,21 @@ export SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE:-postgres}"
 export FL_DB_HOST="${FL_DB_HOST:-127.0.0.1}"
 export FL_DB_PORT="${FL_DB_PORT:-5432}"
 export FL_DB_USER="${FL_DB_USER:-fenglin}"
-export FL_DB_PASSWORD="${FL_DB_PASSWORD:-fenglin_p0}"
+# 口令需满足安全基线（≥12 字符且不得命中历史默认值/演示值），旧演示口令已被 SecretPolicy 拒绝。
+export FL_DB_PASSWORD="${FL_DB_PASSWORD:-FlPerf#2026pg}"
 export FL_RLS_ENABLED="${FL_RLS_ENABLED:-true}"
 export FL_EVENTS_TRANSPORT="${FL_EVENTS_TRANSPORT:-http}"
+
+# 安全基线要求密钥显式注入：未提供时生成本次运行专用的一次性开发密钥（不落盘、禁用于生产）。
+if [ -z "${FL_JWT_SECRET:-}" ]; then
+  FL_JWT_SECRET="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+  export FL_JWT_SECRET
+  echo "==> 已生成压测专用 JWT 密钥（仅本次运行有效）"
+fi
+if [ -z "${FL_CRYPTO_SALT:-}" ]; then
+  FL_CRYPTO_SALT="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+  export FL_CRYPTO_SALT
+fi
 
 HCM_PORT="${FL_HCM_PORT:-8087}"
 FIN_PORT="${FL_FIN_PORT:-8088}"

@@ -159,11 +159,14 @@ def main() -> None:
                         choices=['all', 'ai', 'scm', 'bi', 'mrp'])
     parser.add_argument('--concurrency', type=int)
     parser.add_argument('--duration', type=int)
+    # 默认仍写 p49-recheck；新轮次用 --out-dir 另存，避免覆盖上一轮证据。
+    parser.add_argument('--out-dir', default=str(OUT_DIR))
     args = parser.parse_args()
 
+    out_dir = Path(args.out_dir)
     scenarios = list(DEFAULTS) if args.scenario == 'all' else [args.scenario]
     token = login()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for scenario in scenarios:
         concurrency = args.concurrency or DEFAULTS[scenario]['concurrency']
@@ -172,10 +175,10 @@ def main() -> None:
         result = run_scenario(scenario, concurrency, duration, token)
         results.append(result)
         print(json.dumps(result, ensure_ascii=False))
-        (OUT_DIR / f'{scenario}-c{concurrency}.json').write_text(
+        (out_dir / f'{scenario}-c{concurrency}.json').write_text(
             json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
 
-    summary = OUT_DIR / 'summary.json'
+    summary = out_dir / 'summary.json'
     summary.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'\n结果已写入 {summary}')
 

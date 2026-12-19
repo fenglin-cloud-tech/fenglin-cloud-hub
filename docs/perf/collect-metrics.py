@@ -69,7 +69,7 @@ def pg_stats() -> tuple[int, int]:
             ['psql', '-h', '127.0.0.1', '-U', os.environ.get('FL_DB_USER', 'fenglin'),
              '-d', 'postgres', '-tA', '-c',
              "select count(*) from pg_stat_activity where datname like 'fl\\_%'"],
-            capture_output=True, text=True, env=dict(os.environ, PGPASSWORD='fenglin_p0'),
+            capture_output=True, text=True, env=dict(os.environ, PGPASSWORD='FlPerf#2026pg'),
             timeout=5)
         conns = int(out.stdout.strip() or 0)
     except Exception:  # noqa: BLE001
@@ -79,7 +79,7 @@ def pg_stats() -> tuple[int, int]:
             ['psql', '-h', '127.0.0.1', '-U', os.environ.get('FL_DB_USER', 'fenglin'),
              '-d', 'postgres', '-tA', '-c',
              "select coalesce(sum(calls),0) from pg_stat_statements"],
-            capture_output=True, text=True, env=dict(os.environ, PGPASSWORD='fenglin_p0'),
+            capture_output=True, text=True, env=dict(os.environ, PGPASSWORD='FlPerf#2026pg'),
             timeout=5)
         calls = int(out.stdout.strip() or 0)
     except Exception:  # noqa: BLE001
