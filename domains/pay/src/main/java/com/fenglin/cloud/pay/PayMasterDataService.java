@@ -55,9 +55,11 @@ public class PayMasterDataService {
             new Option("CIB", "兴业银行"));
 
     private final JdbcTemplate jdbc;
+    private final PayAudit audit;
 
-    public PayMasterDataService(JdbcTemplate jdbc) {
+    public PayMasterDataService(JdbcTemplate jdbc, PayAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     // ---------------------------------------------------------------- 元数据
@@ -160,6 +162,8 @@ public class PayMasterDataService {
         } catch (DuplicateKeyException ex) {
             throw PaySupport.conflict("薪资项目编码已存在：" + code);
         }
+        audit.record("PAY_SALARY_ITEM_CREATE", "pay_salary_item", id,
+                "新增薪资项目：" + code + "/" + name + "，类型=" + itemType);
         return salaryItem(tenantId, id);
     }
 
@@ -192,6 +196,8 @@ public class PayMasterDataService {
                         : PaySupport.intValue(request.sortOrder(), row.sortOrder(), "sortOrder",
                         0, 9999),
                 Timestamp.from(Instant.now()), tenantId, itemId);
+        audit.record("PAY_SALARY_ITEM_UPDATE", "pay_salary_item", itemId,
+                "修改薪资项目：" + row.code());
         return salaryItem(tenantId, itemId);
     }
 
@@ -278,6 +284,8 @@ public class PayMasterDataService {
         } catch (DuplicateKeyException ex) {
             throw PaySupport.conflict("该城市社保配置已存在：" + city);
         }
+        audit.record("PAY_SOCIAL_CONFIG_CREATE", "pay_social_config", id,
+                "新增社保公积金配置：" + city);
         return requireSocialConfig(tenantId, id);
     }
 
@@ -318,6 +326,8 @@ public class PayMasterDataService {
                         java.util.Set.of("ACTIVE", "DISABLED"), "配置状态", null),
                 request.remark() == null ? row.remark() : PaySupport.trimToNull(request.remark()),
                 Timestamp.from(Instant.now()), tenantId, configId);
+        audit.record("PAY_SOCIAL_CONFIG_UPDATE", "pay_social_config", configId,
+                "修改社保公积金配置：" + row.city());
         return requireSocialConfig(tenantId, configId);
     }
 
@@ -423,6 +433,8 @@ public class PayMasterDataService {
                 endMonth, PaySupport.enumValue(request.status(),
                         java.util.Set.of("ACTIVE", "DISABLED"), "状态", "ACTIVE"),
                 PaySupport.trimToNull(request.remark()), now, now);
+        audit.record("PAY_SPECIAL_DEDUCTION_CREATE", "pay_special_deduction", id,
+                "新增专项附加扣除：employeeId=" + employeeId + "，类型=" + deductionType);
         return specialDeduction(tenantId, id);
     }
 
@@ -453,6 +465,8 @@ public class PayMasterDataService {
                         java.util.Set.of("ACTIVE", "DISABLED"), "状态", null),
                 request.remark() == null ? row.remark() : PaySupport.trimToNull(request.remark()),
                 Timestamp.from(Instant.now()), tenantId, deductionId);
+        audit.record("PAY_SPECIAL_DEDUCTION_UPDATE", "pay_special_deduction", deductionId,
+                "修改专项附加扣除：employeeId=" + row.employeeId());
         return specialDeduction(tenantId, deductionId);
     }
 

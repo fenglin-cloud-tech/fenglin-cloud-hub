@@ -76,6 +76,7 @@ public class JwtService {
                 .claim("cid", claims.clientId())
                 .claim("roles", claims.roles())
                 .claim("perms", claims.permissions())
+                .claim("tv", claims.tokenVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(ttlSeconds)));
         if (claims.tenantId() != null && !claims.tenantId().isBlank()) {
@@ -92,7 +93,38 @@ public class JwtService {
                 payload.get("tid", String.class),
                 payload.get("cid", String.class),
                 stringList(payload.get("roles")),
-                stringList(payload.get("perms")));
+                stringList(payload.get("perms")),
+                intValue(payload.get("tv")));
+    }
+
+    /**
+     * 签发"仅用于首次改密"的受限令牌：scope=pwd，不能访问任何业务接口。
+     */
+    public String issuePasswordChange(String userId, String userName, String clientId,
+                                      long ttlSeconds) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .header().keyId(signingKid).and()
+                .subject(userId)
+                .claim("name", userName)
+                .claim("cid", clientId)
+                .claim("scope", "pwd")
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(ttlSeconds)))
+                .signWith(signingKey)
+                .compact();
+    }
+
+    public PasswordChangeTicket parsePasswordChange(String token) {
+        Claims payload = parseSigned(token);
+        if (!"pwd".equals(payload.get("scope", String.class))) {
+            throw new IllegalArgumentException("不是改密令牌");
+        }
+        return new PasswordChangeTicket(payload.getSubject(),
+                payload.get("name", String.class), payload.get("cid", String.class));
+    }
+
+    public record PasswordChangeTicket(String userId, String userName, String clientId) {
     }
 
     /**
@@ -202,5 +234,19 @@ public class JwtService {
             return list.stream().map(String::valueOf).toList();
         }
         return List.of();
+    }
+
+    private static int intValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException ex) {
+                return 0;
+            }
+        }
+        return 0;
     }
 }

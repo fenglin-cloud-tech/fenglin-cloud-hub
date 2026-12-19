@@ -47,6 +47,8 @@
     <java.version>21</java.version>
     <spring-cloud.version>2023.0.3</spring-cloud.version>
     <jjwt.version>0.12.6</jjwt.version>
+    <!-- 国密 SM2/SM3 实现；MIT 风格许可证，交付需随包保留 LICENSE 与版本清单 -->
+    <bouncycastle.version>1.78</bouncycastle.version>
   </properties>
 
   <dependencyManagement>

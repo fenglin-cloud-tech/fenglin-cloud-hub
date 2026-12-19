@@ -2,7 +2,12 @@ package com.fenglin.cloud.common.config;
 
 import com.fenglin.cloud.common.api.GlobalExceptionHandler;
 import com.fenglin.cloud.common.security.PermissionInterceptor;
+import com.fenglin.cloud.common.serviceauth.ServiceAuthFilter;
+import com.fenglin.cloud.common.serviceauth.ServiceAuthProperties;
+import com.fenglin.cloud.common.serviceauth.ServiceTokenService;
 import com.fenglin.cloud.common.tenant.TenantContextFilter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,7 +20,27 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * 网关（WebFlux）不引入本配置。
  */
 @Configuration
+@EnableConfigurationProperties(ServiceAuthProperties.class)
 public class FlCommonConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ServiceTokenService serviceTokenService(ServiceAuthProperties properties) {
+        return new ServiceTokenService(properties);
+    }
+
+    /**
+     * 内部接口服务凭据校验：先于租户上下文执行，避免伪造受信头直达服务。
+     */
+    @Bean
+    public FilterRegistrationBean<ServiceAuthFilter> serviceAuthFilter(
+            ServiceTokenService tokenService) {
+        FilterRegistrationBean<ServiceAuthFilter> registration =
+                new FilterRegistrationBean<>(new ServiceAuthFilter(tokenService));
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+        registration.addUrlPatterns("/*");
+        return registration;
+    }
 
     @Bean
     public FilterRegistrationBean<TenantContextFilter> tenantContextFilter() {

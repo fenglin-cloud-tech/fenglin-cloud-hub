@@ -64,13 +64,16 @@ public class PayPayslipService {
     private final DomainEventPublisher eventPublisher;
     private final PayrollService payrollService;
     private final PayAttendanceClient hcmClient;
+    private final PayAudit audit;
 
     public PayPayslipService(JdbcTemplate jdbc, DomainEventPublisher eventPublisher,
-                             PayrollService payrollService, PayAttendanceClient hcmClient) {
+                             PayrollService payrollService, PayAttendanceClient hcmClient,
+                             PayAudit audit) {
         this.jdbc = jdbc;
         this.eventPublisher = eventPublisher;
         this.payrollService = payrollService;
         this.hcmClient = hcmClient;
+        this.audit = audit;
     }
 
     /**
@@ -122,6 +125,8 @@ public class PayPayslipService {
             publishIssued(tenantId, batch, item, payslipId, now);
         }
         List<Payslip> payslips = list(null, batchId, null, "1", "100").items();
+        audit.record("PAY_PAYSLIP_ISSUE", "pay_batch", batchId,
+                "发放工资条：期间=" + batch.periodNo() + "，新增=" + issued + "，已存在=" + existing);
         return new PayslipIssueResult(batchId, batch.periodNo(), issued, existing, payslips);
     }
 
@@ -224,6 +229,9 @@ public class PayPayslipService {
                 VALUES (?, ?, ?, ?, 'ICBC', ?, ?, ?, 'GENERATED', ?, ?, ?, ?)
                 """, id, tenantId, batchId, fileNo, fileName, PaySupport.money(total), items.size(),
                 content.toString(), now, PaySupport.operatorName(), now);
+        audit.record("PAY_BANK_FILE_EXPORT", "pay_bank_file", id,
+                "导出银行代发文件：期间=" + batch.periodNo() + "，笔数=" + items.size()
+                        + "，合计=" + PaySupport.money(total));
         return findBankFile(tenantId, batchId)
                 .orElseThrow(() -> ApiException.conflict("银行代发文件生成失败，请重试"));
     }

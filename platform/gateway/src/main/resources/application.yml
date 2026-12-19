@@ -127,6 +127,17 @@ fl:
       enabled: ${FL_RATE_LIMIT_ENABLED:false}
       capacity: ${FL_RATE_LIMIT_CAPACITY:120}
       refill-per-second: ${FL_RATE_LIMIT_REFILL:20}
+    # 令牌即时吊销：账号停用/改密/角色变更后，旧令牌在下一次请求即失效。
+    token-status:
+      enabled: ${FL_TOKEN_STATUS_ENABLED:true}
+      iam-uri: ${FL_IAM_URI:http://localhost:8081}
+      # 0 = 每请求实时校验；高并发可设为 1000（毫秒）折中
+      cache-ttl-ms: ${FL_TOKEN_STATUS_CACHE_MS:0}
+      timeout-ms: ${FL_TOKEN_STATUS_TIMEOUT_MS:800}
+  service-auth:
+    enabled: ${FL_SERVICE_AUTH_ENABLED:false}
+    secret: ${FL_SERVICE_AUTH_SECRET:}
+    service-id: fl-gateway
   jwt:
     # 禁止内置默认值：缺失或弱值启动失败（SecretPolicy 校验，≥32 字符）
     secret: ${FL_JWT_SECRET:}
@@ -146,6 +157,16 @@ spring:
           uri: ${FL_IAM_URI:http://localhost:8081}
           predicates:
             - Path=/api/auth/**,/api/users/**
+        - id: admin-console-audit
+          uri: ${FL_AUDIT_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/admin/console/audit/**
+          filters:
+            - RewritePath=/api/admin/console/audit/(?<segment>.*), /api/audit/$\{segment}
+        - id: admin-console-iam
+          uri: ${FL_IAM_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/admin/console/**
         - id: admin-tenant
           uri: ${FL_TENANT_URI:http://localhost:8082}
           predicates:

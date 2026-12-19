@@ -55,7 +55,7 @@ public class TenantRlsDataSource extends DelegatingDataSource {
         try (PreparedStatement statement = connection.prepareStatement(SET_CONTEXT_SQL)) {
             statement.setString(1, nullToEmpty(TenantContext.tenantId()));
             statement.setString(2, nullToEmpty(TenantContext.userId()));
-            statement.setString(3, TenantContext.isPlatformAdmin() ? "true" : "false");
+            statement.setString(3, TenantContext.isPlatformOperator() ? "true" : "false");
             statement.execute();
         }
     }

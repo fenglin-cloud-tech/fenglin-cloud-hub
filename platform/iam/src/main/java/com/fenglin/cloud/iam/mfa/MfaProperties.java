@@ -11,6 +11,8 @@ public class MfaProperties {
 
     private boolean enabled = false;
     private boolean requiredForAdmin = false;
+    /** 平台三员（系统/安全/审计管理员）强制 MFA，默认开启且不受 required-for-admin 影响。 */
+    private boolean requiredForPlatformRoles = true;
     private String issuer = "丰麟云枢";
     private long challengeTtlSeconds = 300;
     private int window = 1;
@@ -29,6 +31,14 @@ public class MfaProperties {
 
     public void setRequiredForAdmin(boolean requiredForAdmin) {
         this.requiredForAdmin = requiredForAdmin;
+    }
+
+    public boolean isRequiredForPlatformRoles() {
+        return requiredForPlatformRoles;
+    }
+
+    public void setRequiredForPlatformRoles(boolean requiredForPlatformRoles) {
+        this.requiredForPlatformRoles = requiredForPlatformRoles;
     }
 
     public String getIssuer() {

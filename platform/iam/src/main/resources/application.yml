@@ -42,9 +42,20 @@ fl:
   mfa:
     enabled: ${FL_MFA_ENABLED:false}
     required-for-admin: ${FL_MFA_REQUIRED_FOR_ADMIN:false}
+    # 平台三员（系统/安全/审计管理员）强制 MFA，默认开启
+    required-for-platform-roles: ${FL_MFA_REQUIRED_FOR_PLATFORM_ROLES:true}
     issuer: 丰麟云枢
     challenge-ttl-seconds: 300
     window: 1
+  kms:
+    provider: ${FL_KMS_PROVIDER:local}
+    key-file: ${FL_KMS_KEY_FILE:}
+    key: ${FL_KMS_KEY:}
+  service-auth:
+    enabled: ${FL_SERVICE_AUTH_ENABLED:false}
+    secret: ${FL_SERVICE_AUTH_SECRET:}
+    service-id: fl-mid-iam
+    allowed-callers: ${FL_SERVICE_AUTH_ALLOWED_CALLERS:*}
   events:
     transport: ${FL_EVENTS_TRANSPORT:logging}
     relay:
@@ -71,3 +82,7 @@ fl:
       enabled: ${FL_RLS_ENABLED:true}
   mfa:
     enabled: ${FL_MFA_ENABLED:true}
+  # 生产/私有化：内部接口必须携带服务令牌（缺密钥启动失败）
+  service-auth:
+    enabled: ${FL_SERVICE_AUTH_ENABLED:true}
+    secret: ${FL_SERVICE_AUTH_SECRET:}

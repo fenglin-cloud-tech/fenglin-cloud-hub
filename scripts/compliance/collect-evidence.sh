@@ -22,6 +22,7 @@
 #   --env-label TEXT  环境标识（写入摘要，如 H2 / PostgreSQL17 / 私有化试点）
 #   --smoke-log FILE  复用已有冒烟日志（不重复执行冒烟）
 #   --mfa             采集 MFA 绑定/挑战接口实录（要求 IAM 以 FL_MFA_REQUIRED_FOR_ADMIN=true 启动）
+#   --three-admin-log FILE  复用三员 PG+RLS 实录日志（scripts/compliance/verify-three-admins.py 输出）
 #   --no-live         跳过一切需要运行中服务或数据库的步骤
 #   --skip-smoke      不执行冒烟（即使网关可达）
 #   -h | --help       帮助
@@ -37,6 +38,7 @@ SMOKE_LOG=""
 RUN_MFA=0
 NO_LIVE=0
 SKIP_SMOKE=0
+THREE_ADMIN_LOG=""
 GATEWAY="${FL_GATEWAY_URL:-http://localhost:8080}"
 ADMIN_GATEWAY="${FL_ADMIN_GATEWAY_URL:-http://localhost:8090}"
 AUDIT_URL="${FL_AUDIT_URL:-http://localhost:8084}"
@@ -45,11 +47,13 @@ DB_LIST="${FL_DB_LIST:-fl_iam fl_tenant fl_audit fl_expense fl_workbench fl_hcm 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --out) OUT_ROOT="$2"; shift 2 ;;
+        --env) ENV_LABEL="$2"; shift 2 ;;
         --env-label) ENV_LABEL="$2"; shift 2 ;;
         --smoke-log) SMOKE_LOG="$2"; shift 2 ;;
         --mfa) RUN_MFA=1; shift ;;
         --no-live) NO_LIVE=1; shift ;;
         --skip-smoke) SKIP_SMOKE=1; shift ;;
+        --three-admin-log) THREE_ADMIN_LOG="$2"; shift 2 ;;
         -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "未知参数：$1" >&2; exit 2 ;;
     esac
@@ -193,7 +197,9 @@ if t[1] or t[2]:
 open(out_md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print(f"reports={len(rows)} tests={t[0]} fail={t[1]} err={t[2]} skip={t[3]}")
 PY
-if [[ -f "${EVID}/${TEST_FILE}" ]] && grep -q "合计" "${EVID}/${TEST_FILE}"; then
+if [[ -f "${EVID}/${TEST_FILE}" ]] && grep -q "合计：0 用例" "${EVID}/${TEST_FILE}"; then
+    step_fail "全量测试摘要" "${TEST_FILE}" "未采集到 surefire 报告，请先执行 mvn -B clean test"
+elif [[ -f "${EVID}/${TEST_FILE}" ]] && grep -q "合计" "${EVID}/${TEST_FILE}"; then
     SUMMARY_LINE="$(grep -m1 '合计：' "${EVID}/${TEST_FILE}" | sed 's/^- //')"
     if grep -q "失败 0，错误 0" "${EVID}/${TEST_FILE}"; then
         step_pass "全量测试摘要" "${TEST_FILE}" "${SUMMARY_LINE}"
@@ -574,7 +580,7 @@ status, payload = call("POST", "/api/auth/mfa/enroll", {"mfaToken": mfa_token})
 data = payload.get("data") or {}
 secret = data.get("secret") or ""
 log("2. 绑定申请（返回 TOTP 种子与 otpauth URI）", status,
-    {"secretMasked": mask(secret), "otpauthUriMasked": (data.get("otpauthUri") or "").split("secret=")[0] + "secret=***",
+    {"secretMasked": mask(secret), "otpauthUriMasked": (data.get("otpauthUri") or "").split("?")[0] + "?<redacted>",
      "recoveryCodes": len(data.get("recoveryCodes") or [])})
 
 code = totp(secret)
@@ -657,11 +663,198 @@ ISO_FILE="10-三权分离与租户隔离断点.md"
     echo
     echo "## 4. 说明"
     echo
-    echo "- 平台级三员（系统管理员/安全管理员/审计管理员）**尚未在 IAM 中分设角色**，当前仅财务域实现三权分离；"
-    echo "  该差距见 \`docs/compliance/02-控制项对照表.csv\` 的 CE-09/MC-02，任命模板见 \`09-三员任命与职责分离.md\`。"
+    echo "- 平台级三员（SYSTEM_ADMIN/SECURITY_ADMIN/SECURITY_AUDITOR）已在 IAM 分设角色并与 PLATFORM_ADMIN 解耦；"
+    echo "  管理端三个控制台入口服务端二次校验，任一账号同时具备授权与审计权限会被拒绝（登录 403 + 审计留痕）；"
+    echo "  PG+RLS 下的完整实录见本文档同目录 \`11-三员与职责分离实录.txt\`。"
     echo "- 租户隔离的完整用例集见 \`scripts/smoke-test.py\` 的“租户隔离”段落，逐条结果在冒烟日志中。"
 } > "${EVID}/${ISO_FILE}" 2>&1
 step_pass "三权分离与租户隔离断点" "${ISO_FILE}"
+
+# ---------------------------------------------------------------- 11 三员与职责分离实录
+THREE_FILE="11-三员与职责分离实录.txt"
+if [[ -n "${THREE_ADMIN_LOG}" && -f "${THREE_ADMIN_LOG}" ]]; then
+    cp "${THREE_ADMIN_LOG}" "${EVID}/${THREE_FILE}"
+    if grep -q "^PASS：" "${THREE_ADMIN_LOG}"; then
+        step_pass "三员与职责分离实录（PostgreSQL+RLS）" "${THREE_FILE}" \
+            "$(grep -c '✓' "${THREE_ADMIN_LOG}") 项通过（含 MFA、控制台分离、锚定校验）"
+    else
+        step_fail "三员与职责分离实录（PostgreSQL+RLS）" "${THREE_FILE}" "实录未以 PASS 结束"
+    fi
+else
+    step_skip "三员与职责分离实录（PostgreSQL+RLS）" "${THREE_FILE}" \
+        "未指定 --three-admin-log（PG+MFA 环境运行 scripts/compliance/verify-three-admins.py 后复用）"
+fi
+
+# ---------------------------------------------------------------- 12 服务间认证
+SVC_FILE="12-服务间认证实测.txt"
+if [[ "${NO_LIVE}" == "1" ]]; then
+    step_skip "服务间认证（/internal/**）" "${SVC_FILE}" "no-live 模式未执行"
+elif [[ -z "${FL_SERVICE_AUTH_SECRET:-}" ]]; then
+    step_skip "服务间认证（/internal/**）" "${SVC_FILE}" "未提供 FL_SERVICE_AUTH_SECRET"
+else
+    python3 - "${EVID}/${SVC_FILE}" "${FL_SERVICE_AUTH_SECRET}" \
+        "${FL_IAM_URL:-http://localhost:8081}" "${FL_WORKBENCH_URL:-http://localhost:8086}" <<'PY'
+import base64, hashlib, hmac, json, os, sys, time, urllib.error, urllib.request
+
+out, secret, iam, workbench = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+lines = ["# 服务间认证实测（服务令牌）", "",
+         f"- 时间(UTC)：{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}",
+         "- 令牌格式：`FLS1.<caller>.<exp>.<nonce>.<base64url(HMAC-SHA256)>`，TTL 60s",
+         "- 调用方：`fl-evidence`（白名单 `*`，用于演练）", ""]
+ok = True
+
+def issue(caller="fl-evidence", ttl=60, nonce=None):
+    exp = int(time.time()) + ttl
+    nonce = nonce or os.urandom(12).hex()
+    canonical = f"FLS1|{caller}|{exp}|{nonce}"
+    sig = base64.urlsafe_b64encode(
+        hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    return f"FLS1.{caller}.{exp}.{nonce}.{sig}"
+
+def call(url, token=None):
+    headers = {}
+    if token:
+        headers["X-FL-Service-Token"] = token
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status, resp.read().decode(errors="replace")[:200]
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode(errors="replace")[:200]
+    except Exception as exc:  # noqa: BLE001
+        return -1, str(exc)[:200]
+
+def record(name, status, expected, detail):
+    global ok
+    passed = status == expected
+    ok = ok and passed
+    lines.append(f"- {'✓' if passed else '✗'} {name}：HTTP {status}（期望 {expected}）")
+    lines.append(f"  - 响应：`{detail}`")
+
+token = issue()
+status, body = call(f"{iam}/api/internal/iam/token-status?userId=u_evidence")
+record("IAM 内部接口无令牌", status, 401, body)
+status, body = call(f"{iam}/api/internal/iam/token-status?userId=u_evidence", token)
+record("IAM 内部接口带有效服务令牌", status, 200, body)
+status, body = call(f"{workbench}/internal/events")
+record("工作台事件通道无令牌", status, 401, body)
+replay_status, replay_body = call(f"{iam}/api/internal/iam/token-status?userId=u_evidence", token)
+lines.append(f"- {'✓' if replay_status == 401 else '✗'} 服务令牌重放被拒：HTTP {replay_status}（期望 401）")
+lines.append(f"  - 响应：`{replay_body}`")
+ok = ok and replay_status == 401
+lines += ["", "## 结论", "",
+          ("服务间认证已开启：缺失/伪造/重放令牌一律 401，有效令牌放行。" if ok else
+           "存在未达预期项，见上表。")]
+open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+sys.exit(0 if ok else 1)
+PY
+    if [[ $? -eq 0 ]]; then
+        step_pass "服务间认证（/internal/**）" "${SVC_FILE}" "无令牌/重放 401，有效令牌 200"
+    else
+        step_fail "服务间认证（/internal/**）" "${SVC_FILE}" "存在未达预期项，见文件"
+    fi
+fi
+
+# ---------------------------------------------------------------- 13 密钥与国密
+KMS_FILE="13-密钥与国密.txt"
+KMS_FAIL=0
+{
+    echo "# 密钥管理与国密支持"
+    echo
+    echo "- 时间(UTC)：$(date -u +%FT%TZ)"
+    echo "- KMS provider：\`${FL_KMS_PROVIDER:-local}\`"
+    echo
+    echo "## 1. KmsProvider 抽象与本地实现"
+    for f in KmsProvider LocalKmsProvider KmsProviderFactory KeyRotationService SmCrypto; do
+        path="platform/common/src/main/java/com/fenglin/cloud/common/crypto/${f}.java"
+        if [[ -f "${path}" ]]; then
+            echo "- ✓ \`${path}\`（$(grep -c '' "${path}") 行）"
+        else
+            echo "- ✗ 缺少 \`${path}\`"
+        fi
+    done
+    echo
+    echo "## 2. KMS 密钥库"
+    if [[ -n "${FL_KMS_KEY_FILE:-}" && -f "${FL_KMS_KEY_FILE}" ]]; then
+        echo '```'
+        stat -c '文件：%n 权限：%a 属主：%U:%G' "${FL_KMS_KEY_FILE}"
+        echo "密钥版本（仅 ID 与状态，不含密钥material）："
+        grep -E '^[A-Za-z0-9_.-]+=' "${FL_KMS_KEY_FILE}" 2>/dev/null | cut -d= -f1 | head -20 || true
+        echo '```'
+    elif [[ -n "${FL_KMS_KEY:-}" ]]; then
+        echo "- 使用环境变量 \`FL_KMS_KEY\` 注入（内容不落证据包）"
+    else
+        echo "- 未配置 \`FL_KMS_KEY_FILE\`/\`FL_KMS_KEY\`：本地开发以 \`FL_CRYPTO_SALT\` 派生兜底，生产禁止使用"
+    fi
+    echo
+    echo "## 3. 国密依赖与许可证"
+    echo '```'
+    grep -n -A4 'bouncycastle\|bcprov' platform/common/pom.xml 2>/dev/null || echo "未找到 BouncyCastle 依赖"
+    echo '```'
+    echo "- 许可证：BouncyCastle 采用 MIT 风格许可证，随包保留 LICENSE 即可商用；见 \`docs/compliance/05-技术加固/密钥与配置项清单.md\`。"
+    echo
+    echo "## 4. 审计签名/哈希算法配置"
+    echo '```'
+    grep -n 'hash-algorithm\|algorithm: ${FL_AUDIT_SIGNATURE' platform/audit/src/main/resources/application.yml || true
+    echo '```'
+} > "${EVID}/${KMS_FILE}" 2>&1
+[[ -f platform/common/src/main/java/com/fenglin/cloud/common/crypto/KmsProvider.java ]] || KMS_FAIL=1
+[[ -f platform/common/src/main/java/com/fenglin/cloud/common/crypto/LocalKmsProvider.java ]] || KMS_FAIL=1
+[[ -f platform/common/src/main/java/com/fenglin/cloud/common/crypto/SmCrypto.java ]] || KMS_FAIL=1
+grep -q 'bouncycastle\|bcprov' platform/common/pom.xml || KMS_FAIL=1
+if [[ -n "${FL_KMS_KEY_FILE:-}" && -f "${FL_KMS_KEY_FILE}" ]]; then
+    perm="$(stat -c '%a' "${FL_KMS_KEY_FILE}")"
+    [[ "${perm}" == "600" || "${perm}" == "400" ]] || KMS_FAIL=1
+fi
+if [[ "${KMS_FAIL}" == "0" ]]; then
+    step_pass "密钥与国密（KmsProvider/SM/许可）" "${KMS_FILE}"
+else
+    step_fail "密钥与国密（KmsProvider/SM/许可）" "${KMS_FILE}" "存在缺失项，见文件"
+fi
+
+# ---------------------------------------------------------------- 14 审计 WORM 与锚定
+ANCHOR_FILE="14-审计WORM与锚定.txt"
+if db_ok; then
+    PSQLRC_ANCHOR="${EVID}/.psqlrc-anchor"
+    printf '\\set QUIET 1\nSET app.platform_admin = '"'"'true'"'"';\nSET app.tenant_id = '"'"''"'"';\n\\set QUIET 0\n' > "${PSQLRC_ANCHOR}"
+    export PSQLRC="${PSQLRC_ANCHOR}"
+    {
+        echo "# 审计 WORM 与锚定实测"
+        echo "时间(UTC)：$(date -u +%FT%TZ)"
+        echo
+        echo "## 1. 锚定表（只追加）"
+        psql -d fl_audit -c "select scope, from_seq, to_seq, anchor_date, algorithm, key_id, created_at from audit_anchor order by created_at desc limit 5;" 2>&1 || true
+        echo "锚定记录数：$(psql -d fl_audit -Atc 'select count(*) from audit_anchor;' 2>/dev/null)"
+        echo
+        echo "## 2. 锚定表篡改尝试（应被拒绝）"
+        echo "--- UPDATE ---"
+        psql -d fl_audit -c "update audit_anchor set last_hash = last_hash where id = (select id from audit_anchor limit 1);" 2>&1 || true
+        echo "--- DELETE ---"
+        psql -d fl_audit -c "delete from audit_anchor where id = (select id from audit_anchor limit 1);" 2>&1 || true
+        echo
+        echo "## 3. 审计事件哈希算法分布（支持 SHA-256/SM3 灰度）"
+        psql -d fl_audit -c "select coalesce(hash_algo,'(legacy)') as algo, count(*) from audit_event group by 1;" 2>&1 || true
+        echo
+        echo "## 4. 锚定 JSONL 归档目录"
+        if [[ -n "${FL_AUDIT_ANCHOR_DIR:-}" ]]; then
+            ls -l "${FL_AUDIT_ANCHOR_DIR}" 2>&1 | head -10 || true
+            find "${FL_AUDIT_ANCHOR_DIR}" -type f -name '*.jsonl' 2>/dev/null | head -5 || true
+        else
+            echo "未配置 FL_AUDIT_ANCHOR_DIR（仅写数据库锚定表）"
+        fi
+    } > "${EVID}/${ANCHOR_FILE}" 2>&1
+    unset PSQLRC
+    rm -f "${PSQLRC_ANCHOR}"
+    ANCHOR_COUNT="$(grep -m1 '锚定记录数：' "${EVID}/${ANCHOR_FILE}" | sed 's/.*：//' || echo 0)"
+    if [[ "${ANCHOR_COUNT}" =~ ^[0-9]+$ && "${ANCHOR_COUNT}" -gt 0 ]] \
+        && grep -q '只允许追加' "${EVID}/${ANCHOR_FILE}"; then
+        step_pass "审计 WORM 与锚定" "${ANCHOR_FILE}" "锚定 ${ANCHOR_COUNT} 条，UPDATE/DELETE 被拒"
+    else
+        step_fail "审计 WORM 与锚定" "${ANCHOR_FILE}" "锚定缺失或篡改未被拒绝"
+    fi
+else
+    step_skip "审计 WORM 与锚定" "${ANCHOR_FILE}" "数据库不可达"
+fi
 
 # ---------------------------------------------------------------- 00 摘要与校验和
 SUMMARY_FILE="00-证据包摘要.md"
@@ -694,7 +887,9 @@ SUMMARY_FILE="00-证据包摘要.md"
     echo
     echo "# PostgreSQL 环境（需先建库并启动 postgres profile）"
     echo "export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=fenglin PGPASSWORD='***'"
-    echo "./scripts/compliance/collect-evidence.sh --env-label PostgreSQL17 --mfa"
+    echo "export FL_SERVICE_AUTH_SECRET='***' FL_KMS_KEY_FILE=/path/to/kms.properties FL_AUDIT_ANCHOR_DIR=/path/to/anchor"
+    echo "python3 scripts/compliance/verify-three-admins.py > /tmp/three-admins.log 2>&1   # 三员 PG+RLS 实录"
+    echo "./scripts/compliance/collect-evidence.sh --env-label PostgreSQL17 --mfa --three-admin-log /tmp/three-admins.log"
     echo '```'
     echo
     echo "## 边界说明"

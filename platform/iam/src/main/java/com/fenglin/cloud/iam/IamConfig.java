@@ -1,5 +1,9 @@
 package com.fenglin.cloud.iam;
 
+import com.fenglin.cloud.common.crypto.KmsProvider;
+import com.fenglin.cloud.common.crypto.KmsProviderFactory;
+import com.fenglin.cloud.common.crypto.KeyRotationService;
+import com.fenglin.cloud.common.audit.AuditClient;
 import com.fenglin.cloud.common.security.JwtService;
 import com.fenglin.cloud.iam.mfa.MfaProperties;
 import com.fenglin.cloud.iam.mfa.TotpService;
@@ -13,6 +17,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 @Configuration
 @EnableConfigurationProperties(MfaProperties.class)
 public class IamConfig {
+
+    /** BCrypt cost 12：等保建议值，种子迁移中的 cost=10 摘要仍可正常校验。 */
+    private static final int BCRYPT_COST = 12;
 
     @Bean
     public JwtService jwtService(@Value("${fl.jwt.secret:}") String secret,
@@ -33,11 +40,29 @@ public class IamConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new BCryptPasswordEncoder(BCRYPT_COST);
     }
 
     @Bean
     public TotpService totpService(MfaProperties properties) {
         return new TotpService(properties.getWindow());
+    }
+
+    /**
+     * KMS：本地文件（FL_KMS_KEY_FILE）优先，其次环境变量（FL_KMS_KEY），
+     * 本地开发可回落 FL_CRYPTO_SALT 派生；云 KMS/HSM 通过实现 KmsProvider 接入。
+     */
+    @Bean
+    public KmsProvider kmsProvider(@Value("${fl.kms.provider:local}") String provider,
+                                   @Value("${fl.kms.key-file:}") String keyFile,
+                                   @Value("${fl.kms.key:}") String inlineKey,
+                                   @Value("${fl.security.crypto-salt:}") String cryptoSalt) {
+        return KmsProviderFactory.create(provider, keyFile, inlineKey, cryptoSalt);
+    }
+
+    @Bean
+    public KeyRotationService keyRotationService(KmsProvider kmsProvider,
+                                                 AuditClient auditClient) {
+        return new KeyRotationService(kmsProvider, auditClient);
     }
 }

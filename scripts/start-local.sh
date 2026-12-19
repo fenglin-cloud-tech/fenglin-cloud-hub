@@ -19,6 +19,18 @@ if [ -z "${FL_CRYPTO_SALT:-}" ]; then
   echo "==> 已生成本地开发字段加密盐（仅本次运行有效）"
 fi
 
+# 服务间凭据：本地默认关闭（H2 联调），PG/生产由编排注入并开启。
+# 开启后 /internal/** 缺少有效服务令牌一律 401，直接访问服务端口无法伪造受信头。
+if [ -z "${FL_SERVICE_AUTH_SECRET:-}" ]; then
+  FL_SERVICE_AUTH_SECRET="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+  export FL_SERVICE_AUTH_SECRET
+fi
+export FL_SERVICE_AUTH_ENABLED="${FL_SERVICE_AUTH_ENABLED:-false}"
+
+# KMS：本地开发可用 FL_CRYPTO_SALT 派生兜底；生产挂载 FL_KMS_KEY_FILE 或注入 FL_KMS_KEY。
+export FL_KMS_KEY_FILE="${FL_KMS_KEY_FILE:-}"
+export FL_KMS_KEY="${FL_KMS_KEY:-}"
+
 SKIP_BUILD=0
 VERIFY=0
 KEEP_ALIVE=0

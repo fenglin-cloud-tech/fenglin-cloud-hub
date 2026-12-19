@@ -35,6 +35,12 @@ public class IamAccountController {
         return ApiResponse.ok(service.disable(userId, request == null ? null : request.reason()));
     }
 
+    @PostMapping("/{userId}/activation-token")
+    public ApiResponse<IamAccountDtos.ActivationTokenResponse> reissueActivation(
+            @PathVariable String userId) {
+        return ApiResponse.ok(service.reissueActivation(userId));
+    }
+
     @PutMapping("/{userId}/org")
     public ApiResponse<IamAccountDtos.AccountResponse> updateOrg(
             @PathVariable String userId,

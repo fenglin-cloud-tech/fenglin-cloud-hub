@@ -394,6 +394,24 @@ SPRING_PROFILES_ACTIVE=postgres scripts/start-local.sh --no-build
 
 > H2 与 PostgreSQL 共用同一份可移植 DDL；PostgreSQL 专属语法（RLS、`set_config`）只能放在 `db/postgresql` 目录，避免 Flyway 在 H2 上执行。
 
+**迁移版本规范（P4 起强制）**：`db/migration` 与 `db/postgresql` 合并为一条版本序列，**新迁移必须使用"当前最大版本 + 1"**，禁止低号段插入（否则存量库 Flyway 拒绝启动）。完整规则、号段划分、存量库修复步骤见
+[数据库迁移版本规范](docs/architecture/07-数据库迁移版本规范.md)。
+
+存量库升级（已执行到 `V100+` 的环境）：
+
+```bash
+# 1) 备份
+pg_dump -Fc "$FL_DB_NAME" > backup-$(date +%Y%m%d%H%M).dump
+# 2) 预览（不写入）
+scripts/db/repair-flyway-history.sh --dry-run
+# 3) 修正历史版本号（幂等）：IAM 36→102、AI 4→103、MOM 6→103
+scripts/db/repair-flyway-history.sh --yes
+# 4) 启动服务，Flyway 正常执行到最新版本
+mvn -pl platform/iam spring-boot:run -Dspring-boot.run.profiles=postgres
+```
+
+本轮号段占用：IAM `V102/V103/V104` + PG `V105`；Audit `V104` + PG `V105`；AI `V103` + PG `V104`；MOM `V103` + PG `V104`。
+
 本次交付已用本地 PostgreSQL 16.16 实例（非超级用户 `fenglin`）实际验证 `postgres` profile：Flyway 迁移 `V1/V2/V3/V100` 全部成功，四库 RLS 策略创建成功；同一实例下 `tnt_demo` 可见 4 条、`tnt_second` 可见 2 条，跨租户 UPDATE 影响 0 行，跨租户 INSERT 被数据库以 `42501` 拒绝；全链路冒烟测试在 PostgreSQL 下同样通过。
 
 P0 交付时已执行：后端 11 个测试通过、冒烟测试全部通过、无头浏览器 UI 主链通过（截图见 `docs/screenshots/`）。

@@ -82,6 +82,63 @@ public class IamAccountRepository {
         return jdbc.update("UPDATE app_user SET status = ? WHERE id = ?", status, userId);
     }
 
+    /** 停用/改密即时生效：自增令牌版本，网关随后的 token-status 校验会拒绝旧令牌。 */
+    public int bumpTokenVersion(String userId) {
+        return jdbc.update("UPDATE app_user SET token_version = token_version + 1 WHERE id = ?",
+                userId);
+    }
+
+    public void updatePassword(String userId, String passwordHash) {
+        jdbc.update("""
+                UPDATE app_user SET password_hash = ?, password_changed_at = ?,
+                    must_change_password = FALSE, token_version = token_version + 1
+                WHERE id = ?
+                """, passwordHash, Timestamp.from(Instant.now()), userId);
+    }
+
+    public void insertActivationToken(String tokenHash, String userId, Instant expiresAt) {
+        jdbc.update("""
+                INSERT INTO iam_activation_token (token_hash, user_id, expires_at, created_at)
+                VALUES (?, ?, ?, ?)
+                """, tokenHash, userId, Timestamp.from(expiresAt), Timestamp.from(Instant.now()));
+    }
+
+    public java.util.Optional<ActivationToken> findActivationToken(String tokenHash) {
+        return jdbc.query("""
+                        SELECT token_hash, user_id, expires_at, used_at, created_at
+                        FROM iam_activation_token WHERE token_hash = ?
+                        """,
+                (rs, i) -> new ActivationToken(rs.getString("token_hash"),
+                        rs.getString("user_id"),
+                        rs.getTimestamp("expires_at") == null ? null
+                                : rs.getTimestamp("expires_at").toInstant(),
+                        rs.getTimestamp("used_at") == null ? null
+                                : rs.getTimestamp("used_at").toInstant(),
+                        rs.getTimestamp("created_at").toInstant()),
+                tokenHash).stream().findFirst();
+    }
+
+    /**
+     * 消费一次性激活令牌：仅未使用且未过期时返回受影响行数 1。
+     */
+    public int consumeActivationToken(String tokenHash, Instant now) {
+        return jdbc.update("""
+                UPDATE iam_activation_token SET used_at = ?
+                WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+                """, Timestamp.from(now), tokenHash, Timestamp.from(now));
+    }
+
+    public record ActivationToken(String tokenHash, String userId, Instant expiresAt,
+                                  Instant usedAt, Instant createdAt) {
+    }
+
+    public void invalidateActivationTokens(String userId) {
+        jdbc.update("""
+                UPDATE iam_activation_token SET used_at = ?
+                WHERE user_id = ? AND used_at IS NULL
+                """, Timestamp.from(Instant.now()), userId);
+    }
+
     public int updateBindingStatus(String userId, String status) {
         return jdbc.update("""
                 UPDATE iam_employee_account SET status = ?, updated_at = ? WHERE user_id = ?

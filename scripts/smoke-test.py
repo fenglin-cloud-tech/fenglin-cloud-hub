@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """丰麟云枢冒烟测试：登录 → 选租户 → 工作台 → 待办审批 → 费用域 → 财务会计（报销→凭证→报表）→ 固定资产 → 合同 → 薪酬与个税（算薪→审批→工资条→工资凭证）→ 协同办公（公告→文档→会议→任务）→ 供应链（供应商→请购→询价→订单→收货→退货→库存→盘点→预警）→ P0 应用中心八单元 → 审计 → 管理端隔离。"""
+import base64
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sys
 import time
 import urllib.error
@@ -25,10 +29,29 @@ MOM_HEALTH = os.environ.get('FL_MOM_HEALTH_URL', 'http://localhost:8098')
 AI_HEALTH = os.environ.get('FL_AI_HEALTH_URL', 'http://localhost:8099')
 
 
+def service_token():
+    """构造服务间调用令牌（与 ServiceTokenService 同格式），仅用于直连 /internal 的冒烟请求。"""
+    secret = os.environ.get('FL_SERVICE_AUTH_SECRET', '')
+    if not secret:
+        return None
+    service_id = os.environ.get('FL_SMOKE_SERVICE_ID', 'fl-smoke')
+    expires_at = int(time.time()) + 60
+    nonce = secrets.token_hex(12)
+    canonical = f'FLS1|{service_id}|{expires_at}|{nonce}'
+    signature = base64.urlsafe_b64encode(
+        hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).digest()
+    ).decode().rstrip('=')
+    return f'FLS1.{service_id}.{expires_at}.{nonce}.{signature}'
+
+
 def call(method, url, token=None, body=None, headers=None):
     request_headers = {'Content-Type': 'application/json'}
     if token:
         request_headers['Authorization'] = f'Bearer {token}'
+    if '/internal/' in url:
+        token_value = service_token()
+        if token_value:
+            request_headers['X-FL-Service-Token'] = token_value
     if headers:
         request_headers.update(headers)
     data = None if body is None else json.dumps(body).encode()
@@ -52,10 +75,37 @@ def check(name, condition, detail=''):
     sys.exit(1)
 
 
+def totp_code(secret_b32, at=None):
+    """按 RFC 6238 生成 6 位动态码，供冒烟在强制 MFA 环境下登录管理端。"""
+    key = base64.b32decode(secret_b32.upper() + '=' * ((8 - len(secret_b32) % 8) % 8))
+    counter = int((at or time.time()) // 30).to_bytes(8, 'big')
+    digest = hmac.new(key, counter, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    return str((int.from_bytes(digest[offset:offset + 4], 'big') & 0x7FFFFFFF) % 1000000).zfill(6)
+
+
 def login(username, password, client='fl-work'):
+    secret = None
     status, payload = call('POST', f'{USER}/api/auth/login',
                            body={'username': username, 'password': password, 'clientId': client})
-    check(f'登录 {username}', status == 200 and payload.get('data', {}).get('token'),
+    data = payload.get('data', {})
+    if status == 200 and data.get('mfaEnrollmentRequired'):
+        enroll_status, enroll_payload = call(
+            'POST', f'{USER}/api/auth/mfa/enroll', body={'mfaToken': data['mfaToken']})
+        secret = enroll_payload.get('data', {}).get('secret')
+        if enroll_status == 200 and secret:
+            call('POST', f'{USER}/api/auth/mfa/activate',
+                 body={'mfaToken': data['mfaToken'], 'code': totp_code(secret)})
+            status, payload = call('POST', f'{USER}/api/auth/login',
+                                   body={'username': username, 'password': password,
+                                         'clientId': client})
+            data = payload.get('data', {})
+    if status == 200 and data.get('mfaRequired') and not data.get('token'):
+        status, payload = call('POST', f'{USER}/api/auth/mfa/verify',
+                               body={'mfaToken': data['mfaToken'],
+                                     'code': totp_code(secret) if secret else ''})
+        data = payload.get('data', {})
+    check(f'登录 {username}', status == 200 and data.get('token'),
           f'status={status} body={payload}')
     return payload['data']
 

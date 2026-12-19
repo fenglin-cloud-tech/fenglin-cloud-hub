@@ -31,6 +31,30 @@ fl:
   # 审计服务自身不再向下游投递审计，避免回环；Outbox 基础设施保留供后续消费端使用。
   audit:
     base-url: ""
+    # 链摘要算法：SHA-256（默认）| SM3（国密，历史记录按自身算法校验）
+    hash-algorithm: ${FL_AUDIT_HASH_ALGORITHM:SHA-256}
+    signature:
+      algorithm: ${FL_AUDIT_SIGNATURE_ALGORITHM:HMAC-SHA256}
+      sm2-private-key: ${FL_AUDIT_SM2_PRIVATE_KEY:}
+      sm2-public-key: ${FL_AUDIT_SM2_PUBLIC_KEY:}
+      sm2-key-id: ${FL_AUDIT_SM2_KEY_ID:sm2-audit}
+    anchor:
+      # 锚定文件目录（供对象存储 WORM 归档），为空时只写数据库
+      dir: ${FL_AUDIT_ANCHOR_DIR:}
+      scheduled: ${FL_AUDIT_ANCHOR_SCHEDULED:false}
+      cron: ${FL_AUDIT_ANCHOR_CRON:0 30 1 * * *}
+  kms:
+    provider: ${FL_KMS_PROVIDER:local}
+    key-file: ${FL_KMS_KEY_FILE:}
+    key: ${FL_KMS_KEY:}
+  security:
+    # 本地开发兜底（生产必须配置 FL_KMS_KEY_FILE 或 FL_KMS_KEY）
+    crypto-salt: ${FL_CRYPTO_SALT:}
+  service-auth:
+    enabled: ${FL_SERVICE_AUTH_ENABLED:false}
+    secret: ${FL_SERVICE_AUTH_SECRET:}
+    service-id: fl-mid-audit
+    allowed-callers: ${FL_SERVICE_AUTH_ALLOWED_CALLERS:*}
   events:
     transport: ${FL_EVENTS_TRANSPORT:logging}
     relay:
@@ -55,3 +79,9 @@ fl:
   tenancy:
     rls:
       enabled: ${FL_RLS_ENABLED:true}
+  service-auth:
+    enabled: ${FL_SERVICE_AUTH_ENABLED:true}
+    secret: ${FL_SERVICE_AUTH_SECRET:}
+  audit:
+    anchor:
+      scheduled: ${FL_AUDIT_ANCHOR_SCHEDULED:true}

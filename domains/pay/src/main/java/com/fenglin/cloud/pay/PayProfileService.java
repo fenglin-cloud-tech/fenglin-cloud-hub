@@ -31,9 +31,11 @@ public class PayProfileService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final PayAudit audit;
 
-    public PayProfileService(JdbcTemplate jdbc) {
+    public PayProfileService(JdbcTemplate jdbc, PayAudit audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     public SalaryProfilePage profiles(String keyword, String departmentId, String status,
@@ -118,6 +120,9 @@ public class PayProfileService {
         } catch (DuplicateKeyException ex) {
             throw PaySupport.conflict("该员工薪资档案已存在：" + employeeId);
         }
+        audit.record("PAY_SALARY_PROFILE_CREATE", "pay_salary_profile", id,
+                "新增薪资档案：employeeId=" + employeeId + "，城市=" + city
+                        + "，基本工资=" + request.baseSalary());
         return toProfile(requireProfile(tenantId, id));
     }
 
@@ -170,6 +175,8 @@ public class PayProfileService {
                         java.util.Set.of("ACTIVE", "DISABLED"), "档案状态", null),
                 request.remark() == null ? row.remark() : PaySupport.trimToNull(request.remark()),
                 Timestamp.from(Instant.now()), tenantId, profileId);
+        audit.record("PAY_SALARY_PROFILE_UPDATE", "pay_salary_profile", profileId,
+                "修改薪资档案：employeeId=" + row.employeeId());
         return toProfile(requireProfile(tenantId, profileId));
     }
 

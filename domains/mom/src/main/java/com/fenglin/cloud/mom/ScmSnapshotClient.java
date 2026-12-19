@@ -35,7 +35,9 @@ public class ScmSnapshotClient {
 
     public ScmSnapshotClient(JdbcTemplate jdbc, MomMasterDataService masterData,
                              @Value("${fl.mom.scm-base-url:}") String baseUrl,
-                             @Value("${fl.mom.timeout-ms:1500}") long timeoutMillis) {
+                             @Value("${fl.mom.timeout-ms:1500}") long timeoutMillis,
+                             com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                     serviceTokenService) {
         this.jdbc = jdbc;
         this.masterData = masterData;
         if (baseUrl == null || baseUrl.isBlank()) {
@@ -48,7 +50,10 @@ public class ScmSnapshotClient {
                     .build();
             JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
             factory.setReadTimeout(timeout);
-            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                    .requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                            .ServiceAuthInterceptor(serviceTokenService))
+                    .build();
         }
     }
 

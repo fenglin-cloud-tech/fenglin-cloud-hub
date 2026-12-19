@@ -29,7 +29,9 @@ public class IamAccountClient {
     private final RestClient restClient;
 
     public IamAccountClient(@Value("${fl.hcm.iam-base-url:}") String baseUrl,
-                            @Value("${fl.hcm.iam-timeout-ms:1200}") long timeoutMillis) {
+                            @Value("${fl.hcm.iam-timeout-ms:1200}") long timeoutMillis,
+                            com.fenglin.cloud.common.serviceauth.ServiceTokenService
+                                    serviceTokenService) {
         if (baseUrl == null || baseUrl.isBlank()) {
             this.restClient = null;
         } else {
@@ -40,7 +42,10 @@ public class IamAccountClient {
                     .build();
             JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
             factory.setReadTimeout(timeout);
-            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+            this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                    .requestInterceptor(new com.fenglin.cloud.common.serviceauth
+                            .ServiceAuthInterceptor(serviceTokenService))
+                    .build();
         }
     }
 
