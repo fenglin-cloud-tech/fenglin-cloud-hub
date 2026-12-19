@@ -307,7 +307,7 @@ scripts/start-local.sh --no-build
 FL_HCM_HEALTH_URL=http://localhost:18087 FL_FIN_HEALTH_URL=http://localhost:18088 \
 python3 scripts/smoke-test.py
 # PostgreSQL 全量冒烟（需本地 PostgreSQL，建库见 deploy/postgres/init.sql）
-FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD=fenglin_p0 \
+FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD='FlPerf#2026pg' \
 SPRING_PROFILES_ACTIVE=postgres scripts/start-local.sh --no-build
 ```
 
@@ -2177,7 +2177,7 @@ FL_HCM_PORT=18087 FL_FIN_PORT=18088 scripts/start-local.sh --no-build --keep-ali
 # 全链路冒烟（H2）
 python3 scripts/smoke-test.py
 # PostgreSQL 全量冒烟
-FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD=fenglin_p0 \
+FL_DB_HOST=localhost FL_DB_USER=fenglin FL_DB_PASSWORD='FlPerf#2026pg' \
 SPRING_PROFILES_ACTIVE=postgres FL_HCM_PORT=18087 FL_FIN_PORT=18088 \
 scripts/start-local.sh --no-build --keep-alive
 python3 scripts/smoke-test.py
@@ -2624,3 +2624,24 @@ psql -d fl_audit -f docs/compliance/05-技术加固/postgres/audit-immutability-
 - 未改动 AI/SCM/BI/MOM 与 eventbus 模块的迁移号段，避免与并行缺陷修复分支冲突。
 - 历史审计记录 `chain_seq` 为 NULL，校验报告计入 `legacyRows`，不参与链计算，无需回填。
 - 本地启动脚本在未注入密钥时生成一次性随机密钥，仅当次运行有效；生产必须显式注入。
+
+---
+
+## 19. P3 阶段性收口（`p3-hardening`，2026-12-19）
+
+`p3-hardening` 把 P3 的两条并行整改分支合并为统一基线，并完成合并后的全量回归、复压与合规复核。
+
+| 项 | 内容 |
+| --- | --- |
+| 基线 | `p3-baseline` = `788629f`（树 `6e3cab6`） |
+| 入线分支 | `p3-security` = `556f914`（安全底座：TLS/密钥/审计链/OAC 78 埋点）、`p3-fix-defects` = `aed4d49`（D1~D5 + 5 处幂等修复 + `scm.yaml 0.2.0`） |
+| 合并方式 | 两次 `git merge --no-ff`（`fff5a79`、`b963e7b`），文件级零重叠、零冲突，两条历史完整保留；分支与标签 `p3-hardening` **未 push** |
+| 迁移 | 新增 audit `V102/V103`、IAM `V36`、AI `V4/V102`、MOM `V6/V102`；18 个模块逐库扫描**无撞号**，两个 profile 全部迁移成功。存量库升级需注意基础表迁移低号段与 `V100+` RLS 迁移的 out-of-order 问题（见 `docs/perf/07` §2.4） |
+| 验证 | `mvn -B test` 605 用例 0 失败（255 类，1 个 PG 专用用例跳过）；`npm run build` 15 个工作区成功；H2 与 PostgreSQL 冒烟各 **391/391**；密钥扫描 PASS；审计链 3 个作用域 172 条全部 valid（含不可篡改触发器与归档边界拒绝实测） |
+| 复压 | AI 200 并发 P95 2,329 ms（0% 错误）、SCM 库存 8.4 KB/请求 P95 230 ms、BI 50 并发 P95 1,545 ms（原 OOM）、MRP 6 并发 P95 4,239 ms —— 与 P49 持平或更优，安全改动未造成性能回退 |
+| 合规 | 按 `docs/compliance/02-控制项对照表.csv` 复核 8 个被改动控制点：已实现 / 部分实现 / 未实现 / 依赖客户侧 = **4 / 39 / 46 / 12**（基线 4/33/52/12）；仍**不具备送测条件**，剩余 32 项 P0 缺口与 12 项客户侧事项见报告 |
+| 报告 | [`docs/perf/07-P3-hardening收口报告.md`](docs/perf/07-P3-hardening收口报告.md)（含合并/迁移处理、验证计数、复压数据、缺口与下一步建议） |
+
+本轮验证中还修复了 3 个合并后才暴露的问题：审计哈希链在 PostgreSQL 下因纳秒/微秒精度不一致导致的**全链校验误报篡改**（已加回归用例）、
+合并树上的**密钥扫描门禁变红**、以及复压/本地文档命令在“密钥必填 + 口令强度”新基线下的**启动失败**。
+本地 PostgreSQL 验证的口令需满足安全基线（≥12 字符、不得命中历史默认值），示例统一为 `FlPerf#2026pg`。

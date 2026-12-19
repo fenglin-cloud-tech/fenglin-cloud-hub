@@ -8,6 +8,8 @@
 | [03-结果与SLO对照.md](03-结果与SLO对照.md) | 逐场景实测值 vs 阈值（读 200ms / 写 500ms / 登录 300ms） |
 | [04-瓶颈定位与优化.md](04-瓶颈定位与优化.md) | 5 个有证据的热点、最小改动、改前/改后对比、压测发现的 3 个并发缺陷 |
 | [05-容量模型与生产压测方案.md](05-容量模型与生产压测方案.md) | 单实例吞吐、线性外推模型、生产压测步骤与门禁、未覆盖项 |
+| [06-P3缺陷修复报告.md](06-P3缺陷修复报告.md) | D1~D5 根因、修复、契约变更与改前改后对比 |
+| [07-P3-hardening收口报告.md](07-P3-hardening收口报告.md) | P3 合并收口：合并/迁移处理、全量验证计数、复压（`results/p50-recheck/`）、合规复核与剩余缺口 |
 | [report.html](report.html) | 自包含 HTML 报告（分位、曲线、优化对比） |
 
 ## 一条命令重跑
@@ -40,3 +42,9 @@ docs/perf/results/     原始结果（summary.json / requests.csv / metrics.csv 
 
 5 个稳定性缺陷的根因、修复方式、契约/事件/错误码变更与改前改后对比见
 [06-P3缺陷修复报告.md](06-P3缺陷修复报告.md)。复压脚本：`docs/perf/recheck-affected.py`。
+
+## P3 收口复压（p3-hardening）
+
+安全底座与缺陷修复合并后的复压结果见 [07-P3-hardening收口报告.md](07-P3-hardening收口报告.md)，
+原始样本在 `results/p50-recheck/`（`ai-c200` / `scm-c50` / `bi-c10` / `bi-c50` / `mrp-c6` + `summary.json`），
+造数摘要为 `results/p50-seed-summary.json`。复压脚本新增 `--out-dir`，默认仍写入 `results/p49-recheck/`，避免覆盖上一轮证据。
