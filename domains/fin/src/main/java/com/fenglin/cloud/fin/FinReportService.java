@@ -344,33 +344,30 @@ public class FinReportService {
                 SELECT a.id, a.code, a.name, a.account_type, a.balance_direction,
                        COALESCE(ob.debit_amount, 0) AS opening_debit,
                        COALESCE(ob.credit_amount, 0) AS opening_credit,
-                       COALESCE(cur.debit, 0) AS period_debit,
-                       COALESCE(cur.credit, 0) AS period_credit,
-                       COALESCE(ytd.debit, 0) AS year_debit,
-                       COALESCE(ytd.credit, 0) AS year_credit
+                       COALESCE(agg.period_debit, 0) AS period_debit,
+                       COALESCE(agg.period_credit, 0) AS period_credit,
+                       COALESCE(agg.year_debit, 0) AS year_debit,
+                       COALESCE(agg.year_credit, 0) AS year_credit
                 FROM fin_account a
                 LEFT JOIN fin_opening_balance ob ON ob.tenant_id = a.tenant_id
                     AND ob.account_id = a.id AND ob.fiscal_year = ?
-                LEFT JOIN (SELECT l.account_id, SUM(l.debit_amount) AS debit,
-                                  SUM(l.credit_amount) AS credit
-                           FROM fin_voucher_line l
-                           JOIN fin_voucher v ON v.tenant_id = l.tenant_id AND v.id = l.voucher_id
-                           WHERE v.tenant_id = ? AND v.status = 'POSTED' %s
-                             AND v.period_no = ?
-                           GROUP BY l.account_id) cur ON cur.account_id = a.id
-                LEFT JOIN (SELECT l.account_id, SUM(l.debit_amount) AS debit,
-                                  SUM(l.credit_amount) AS credit
+                LEFT JOIN (SELECT l.account_id,
+                                  SUM(l.debit_amount) FILTER (WHERE v.period_no = ?) AS period_debit,
+                                  SUM(l.credit_amount) FILTER (WHERE v.period_no = ?) AS period_credit,
+                                  SUM(l.debit_amount) AS year_debit,
+                                  SUM(l.credit_amount) AS year_credit
                            FROM fin_voucher_line l
                            JOIN fin_voucher v ON v.tenant_id = l.tenant_id AND v.id = l.voucher_id
                            WHERE v.tenant_id = ? AND v.status = 'POSTED' %s
                              AND v.period_no >= ? AND v.period_no <= ?
-                           GROUP BY l.account_id) ytd ON ytd.account_id = a.id
+                           GROUP BY l.account_id) agg ON agg.account_id = a.id
                 WHERE a.tenant_id = ?
                   AND NOT EXISTS (SELECT 1 FROM fin_account c
                                   WHERE c.tenant_id = a.tenant_id AND c.parent_id = a.id)
                 ORDER BY a.code
-                """.formatted(closingFilter, closingFilter);
-        return jdbc.query(sql, this::mapBalance, period.year(), tenantId, period.periodNo(),
+                """.formatted(closingFilter);
+        return jdbc.query(sql, this::mapBalance, period.year(),
+                period.periodNo(), period.periodNo(),
                 tenantId, yearStart, period.periodNo(), tenantId);
     }
 

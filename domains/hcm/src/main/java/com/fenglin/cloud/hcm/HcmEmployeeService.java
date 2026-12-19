@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,11 +84,25 @@ public class HcmEmployeeService {
                 resolvedStatus, pageSize, offset);
         int total = repository.countEmployees(tenantId, scopeLevel, scope.departmentPath(),
                 scope.iamUserId(), keyword, departmentId, resolvedStatus);
-        HcmLookup.Snapshot snapshot = lookup.load(tenantId);
+        HcmLookup.Snapshot snapshot = lookup.load(tenantId, referencedEmployeeIds(rows));
         List<Employee> items = rows.stream()
                 .map(row -> HcmMapper.employee(row, snapshot))
                 .toList();
         return new EmployeePage(items, total, currentPage, pageSize);
+    }
+
+    /** 列表页映射只引用「本行员工 + 直属上级」，字典快照按这两个集合加载即可。 */
+    private static Set<String> referencedEmployeeIds(List<HcmRepository.EmployeeRow> rows) {
+        Set<String> ids = new HashSet<>();
+        for (HcmRepository.EmployeeRow row : rows) {
+            if (row.id() != null) {
+                ids.add(row.id());
+            }
+            if (row.managerId() != null && !row.managerId().isBlank()) {
+                ids.add(row.managerId());
+            }
+        }
+        return ids;
     }
 
     public EmployeeDetail detail(String employeeId) {
@@ -117,7 +132,7 @@ public class HcmEmployeeService {
                 pageSize, offset);
         int total = repository.countEmployees(tenantId, scopeLevel, scope.departmentPath(),
                 scope.iamUserId(), keyword, departmentId, "EMPLOYED");
-        HcmLookup.Snapshot snapshot = lookup.load(tenantId);
+        HcmLookup.Snapshot snapshot = lookup.load(tenantId, referencedEmployeeIds(rows));
         List<DirectoryEntry> items = new ArrayList<>();
         for (HcmRepository.EmployeeRow row : rows) {
             HcmRepository.DepartmentRow department = snapshot.departments().get(row.departmentId());

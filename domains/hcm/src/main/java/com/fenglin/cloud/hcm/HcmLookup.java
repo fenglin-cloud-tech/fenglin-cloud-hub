@@ -2,6 +2,7 @@ package com.fenglin.cloud.hcm;
 
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -19,14 +20,24 @@ public class HcmLookup {
     }
 
     public Snapshot load(String tenantId) {
+        return load(tenantId, null);
+    }
+
+    /**
+     * 加载字典快照。employeeIds 非空时只加载这些员工（列表页 + 审批人引用），
+     * 避免每次分页查询都全量读取本租户员工姓名；传 null 保持全量语义（详情/时间线等）。
+     */
+    public Snapshot load(String tenantId, Collection<String> employeeIds) {
         Map<String, HcmRepository.DepartmentRow> departments = new LinkedHashMap<>();
         repository.findDepartments(tenantId).forEach(row -> departments.put(row.id(), row));
         Map<String, HcmRepository.PositionRow> positions = new LinkedHashMap<>();
         repository.findPositions(tenantId).forEach(row -> positions.put(row.id(), row));
         Map<String, HcmRepository.LegalEntityRow> legalEntities = new LinkedHashMap<>();
         repository.findLegalEntities(tenantId).forEach(row -> legalEntities.put(row.id(), row));
-        return new Snapshot(tenantId, departments, positions, legalEntities,
-                repository.findAllEmployeeNames(tenantId));
+        Map<String, HcmRepository.EmployeeNameRow> employees = employeeIds == null
+                ? repository.findAllEmployeeNames(tenantId)
+                : repository.findEmployeeNames(tenantId, employeeIds);
+        return new Snapshot(tenantId, departments, positions, legalEntities, employees);
     }
 
     public record Snapshot(String tenantId,

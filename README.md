@@ -2465,3 +2465,40 @@ DAI-04 交付内容：新服务 `fl-biz-ai`（8099、库 `fl_ai`、21 个接口�
 ### 16.6 产品矩阵结论
 
 P0 8 个单元 + P1 21 个单元 + P2 18 个单元 = **47 个单元全部落地**，覆盖「微服务中台 + 业务域产品矩阵 + 开放 API 生态」三层架构：20 个后端服务、15 个前端入口（工作台 + 管理端 + 13 个微应用）、15 份 OpenAPI 契约与统一工作台单一入口。后续迭代以补齐 16.5 缺口、扩大真实模式联调覆盖面与等保三级整改为主线。
+
+---
+
+## 17. 性能压测与容量（P3）
+
+本轮针对 `docs/architecture/04-性能指标与SLO.md` 的阈值（读 P95 ≤ 200ms、写 P95 ≤ 500ms、网关自身开销 P99 ≤ 10ms）做**可复现的单实例压测**，
+完整文档见 [`docs/perf/`](docs/perf/README.md)，HTML 报告见 [`docs/perf/report.html`](docs/perf/report.html)。
+
+### 17.1 一条命令重跑
+
+```bash
+# 1) 环境：PostgreSQL 16（max_connections=600）+ 12 个后端服务 + 网关 8080
+FL_HCM_PORT=8187 FL_FIN_PORT=8188 bash scripts/perf/up.sh     # 8087/8088 被占用时的端口覆盖
+# 2) 数据：1 万员工 / 5 万待办 / 5 万消息 / 2 万凭证 / 4 万分录 / 1 万报销 / 1 万库存流水
+python3 scripts/perf/seed.py --reset
+# 3) 压测：每个场景前自动重置数据（读写隔离），逐档定长稳态
+docs/perf/run-scenarios.sh baseline --reseed
+# 4) 报告
+python3 docs/perf/report.py --baseline docs/perf/results/baseline --after docs/perf/results/after \
+  --out docs/perf/report.html
+```
+
+### 17.2 场景与阶梯
+
+| 类别 | 场景 | 阶梯（VU × 稳态） |
+| --- | --- | --- |
+| 读 | `read-mix`（10 类读请求加权混合） | 10/50/100/200 × 180s |
+| 读 | `workbench`、`hcm`、`fin`、`scm`、`bi`、`auth` | 10/50/100 × 90~120s |
+| 写 | `write-mix`（报销提交 / 审批 / 预测） | 10/50/100/200 × 180s |
+| 写 | `approve`、`mom-mrp` | 50 × 150s / 2·5·10·20 × 60~90s |
+
+### 17.3 结论摘要
+
+- **单实例读侧已在 10 VU 饱和**：混读吞吐约 38 rps，P95 从 694ms（10 VU）劣化到 17.3s（200 VU），瓶颈是 CPU 与高成本聚合查询，不是连接数。
+- **写侧**：报销提交 184 rps、P50 416ms；待办审批与 AI 预测在新一轮并发下暴露两个并发缺陷（批次号 `COUNT+1` 撞号、幂等插入导致事务 aborted），已列入缺陷清单。
+- **优化 5 处热点**（工作台统计聚合、财务报表双扫、HCM 全量姓名快照 + 模糊检索、MRP 物料 N+1、BI 刷新重复取数），改前/改后同场景数据见报告。
+- **不能外推**：沙箱为「压测机 + 13 个 JVM + 单库同机 5 vCPU」，与生产的分布式形态差异巨大；5 万 QPS / 10 万并发的结论必须由生产集群压测给出，容量模型与生产压测方案见 `docs/perf/05-容量模型与生产压测方案.md`。
