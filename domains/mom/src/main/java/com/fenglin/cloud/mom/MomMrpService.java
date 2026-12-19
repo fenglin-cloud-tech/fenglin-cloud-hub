@@ -173,6 +173,9 @@ public class MomMrpService {
             inTransitBalance.merge(row.materialId(), row.inTransitQty(), BigDecimal::add);
         }
 
+        // 一次预加载本租户物料主数据，替代展开过程中逐物料回查（N+1）
+        Map<String, MaterialRow> materialIndex = masterData.materialIndex(tenantId);
+
         List<String> processed = new ArrayList<>();
         for (int level = 0; level <= Math.min(MAX_LEVEL, maxLevel); level++) {
             for (String materialId : new ArrayList<>(pending.keySet())) {
@@ -182,7 +185,10 @@ public class MomMrpService {
                 }
                 Demand demand = pending.get(materialId);
                 processed.add(materialId);
-                MaterialRow material = masterData.requireMaterial(tenantId, materialId);
+                MaterialRow material = materialIndex.get(materialId);
+                if (material == null) {
+                    throw ApiException.notFound("物料不存在：" + materialId);
+                }
                 BigDecimal gross = MomSupport.qty(demand.gross);
                 BigDecimal onHand = MomSupport.qty(onHandBalance.getOrDefault(materialId,
                         BigDecimal.ZERO));

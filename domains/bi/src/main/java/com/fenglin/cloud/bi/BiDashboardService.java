@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -215,11 +216,20 @@ public class BiDashboardService {
         List<Widget> widgets = repository.findWidgets(tenantId, dashboard.id());
         List<QueryFilter> dashboardFilters = parseFilters(dashboard.filters());
         List<WidgetValue> values = new ArrayList<>();
+        // 同一次刷新内多个组件常引用同一数据集：仅对「被多个组件引用」的数据集缓存快照，
+        // 避免重复读取（N+1），同时不额外保留只被引用一次的整份快照（否则峰值内存成倍上升）。
+        Map<String, List<DatasetField>> fieldCache = new HashMap<>();
+        Map<String, List<String>> rowCache = new HashMap<>();
+        Map<String, Integer> datasetUsage = new HashMap<>();
+        for (Widget widget : widgets) {
+            datasetUsage.merge(widget.datasetId(), 1, Integer::sum);
+        }
         for (Widget widget : widgets) {
             Dataset dataset = repository.findDataset(tenantId, widget.datasetId())
                     .orElseThrow(() -> ApiException.notFound(
                             "组件引用的数据集不存在：" + widget.datasetId()));
-            List<DatasetField> fields = repository.findFields(tenantId, dataset.id());
+            List<DatasetField> fields = fieldCache.computeIfAbsent(dataset.id(),
+                    key -> repository.findFields(tenantId, key));
             Set<String> fieldCodes = new LinkedHashSet<>();
             fields.forEach(field -> fieldCodes.add(field.fieldCode()));
             List<QueryFilter> applicable = dashboardFilters.stream()
@@ -231,7 +241,12 @@ public class BiDashboardService {
                             widget.title())), applicable, List.of(),
                     "KPI".equals(widget.type()) ? 1 : 50);
             QueryResult result = queryEngine.execute(dataset, fields,
-                    repository.findRowJson(tenantId, dataset.id(), BiSupport.MAX_QUERY_LIMIT * 10),
+                    datasetUsage.getOrDefault(dataset.id(), 1) > 1
+                            ? rowCache.computeIfAbsent(dataset.id(),
+                                    key -> repository.findRowJson(tenantId, key,
+                                            BiSupport.MAX_QUERY_LIMIT * 10))
+                            : repository.findRowJson(tenantId, dataset.id(),
+                                    BiSupport.MAX_QUERY_LIMIT * 10),
                     spec);
             Object value = "KPI".equals(widget.type()) ? result.totals().get("value") : null;
             values.add(new WidgetValue(widget.id(), widget.code(), widget.title(), widget.type(),

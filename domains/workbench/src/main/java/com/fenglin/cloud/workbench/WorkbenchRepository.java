@@ -101,15 +101,17 @@ public class WorkbenchRepository {
 
     public TodoCounts todoCounts(String tenantId) {
         Map<String, Integer> byStatus = new LinkedHashMap<>();
-        jdbc.query("SELECT status, COUNT(*) AS cnt FROM wb_todo WHERE tenant_id = ? GROUP BY status",
+        // 一次聚合同时得到「按状态计数」与「未读数」，避免对 5 万行待办做两次全量扫描
+        int[] unread = {0};
+        jdbc.query("""
+                        SELECT status, COUNT(*) AS cnt, COUNT(*) FILTER (WHERE unread) AS unread_cnt
+                        FROM wb_todo WHERE tenant_id = ? GROUP BY status
+                        """,
                 rs -> {
                     byStatus.put(rs.getString("status"), rs.getInt("cnt"));
+                    unread[0] += rs.getInt("unread_cnt");
                 }, tenantId);
         int total = byStatus.values().stream().mapToInt(Integer::intValue).sum();
-
-        Integer unread = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM wb_todo WHERE tenant_id = ? AND unread = TRUE",
-                Integer.class, tenantId);
 
         Map<String, Integer> byType = new LinkedHashMap<>();
         for (String type : TYPES.split(",")) {
@@ -123,8 +125,7 @@ public class WorkbenchRepository {
                     byType.put(rs.getString("type"), rs.getInt("cnt"));
                 }, tenantId);
 
-        return new TodoCounts(total, byStatus.getOrDefault("PENDING", 0),
-                unread == null ? 0 : unread,
+        return new TodoCounts(total, byStatus.getOrDefault("PENDING", 0), unread[0],
                 byStatus.getOrDefault("APPROVED", 0),
                 byStatus.getOrDefault("REJECTED", 0), byType);
     }
@@ -256,19 +257,20 @@ public class WorkbenchRepository {
         for (String category : new String[]{"APPROVAL", "SYSTEM", "ANNOUNCEMENT", "SECURITY"}) {
             byCategory.put(category, 0);
         }
-        int total = 0;
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT category, COUNT(*) AS cnt FROM wb_message WHERE tenant_id = ? GROUP BY category
-                """, tenantId);
-        for (Map<String, Object> row : rows) {
-            int count = ((Number) row.get("cnt")).intValue();
-            byCategory.put(String.valueOf(row.get("category")), count);
-            total += count;
-        }
-        Integer unread = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM wb_message WHERE tenant_id = ? AND is_read = FALSE",
-                Integer.class, tenantId);
-        return new MessageCounts(total, unread == null ? 0 : unread, byCategory);
+        int[] total = {0};
+        int[] unread = {0};
+        // 一次聚合同时得到分类计数与未读数，避免对 5 万行消息做两次全量扫描
+        jdbc.query("""
+                        SELECT category, COUNT(*) AS cnt,
+                               COUNT(*) FILTER (WHERE is_read = FALSE) AS unread_cnt
+                        FROM wb_message WHERE tenant_id = ? GROUP BY category
+                        """,
+                rs -> {
+                    byCategory.put(rs.getString("category"), rs.getInt("cnt"));
+                    total[0] += rs.getInt("cnt");
+                    unread[0] += rs.getInt("unread_cnt");
+                }, tenantId);
+        return new MessageCounts(total[0], unread[0], byCategory);
     }
 
     public int countUnreadMessages(String tenantId) {

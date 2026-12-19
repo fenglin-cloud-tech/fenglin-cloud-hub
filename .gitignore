@@ -10,3 +10,9 @@ dist/
 .idea/
 .vscode/
 *.iml
+
+# 压测原始逐请求样本体积过大（1.5GB），保留聚合结果；原始样本见交付包 raw-results/
+docs/perf/results/**/*-requests.csv
+docs/perf/results/**/*-requests.csv.gz
+__pycache__/
+*.pyc

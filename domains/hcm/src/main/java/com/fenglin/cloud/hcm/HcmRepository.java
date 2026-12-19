@@ -9,7 +9,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -360,6 +362,37 @@ public class HcmRepository {
                     names.put(rs.getString("id"), new EmployeeNameRow(rs.getString("id"),
                             rs.getString("employee_no"), rs.getString("name")));
                 }, tenantId);
+        return names;
+    }
+
+    /**
+     * 按需加载员工姓名（仅列表页与审批人引用到的 ID）。
+     * 与 {@link #findAllEmployeeNames(String)} 相比避免每次列表请求全量读取本租户员工。
+     */
+    public Map<String, EmployeeNameRow> findEmployeeNames(String tenantId, Collection<String> ids) {
+        if (ids == null) {
+            return findAllEmployeeNames(tenantId);
+        }
+        Map<String, EmployeeNameRow> names = new LinkedHashMap<>();
+        List<String> distinct = new ArrayList<>(new LinkedHashSet<>(ids));
+        if (distinct.isEmpty()) {
+            return names;
+        }
+        // 分片绑定，避免单条 SQL 参数过多导致执行计划退化
+        int chunk = 500;
+        for (int from = 0; from < distinct.size(); from += chunk) {
+            List<String> slice = distinct.subList(from, Math.min(from + chunk, distinct.size()));
+            String placeholders = String.join(",", java.util.Collections.nCopies(slice.size(), "?"));
+            List<Object> params = new ArrayList<>(slice.size() + 1);
+            params.add(tenantId);
+            params.addAll(slice);
+            jdbc.query("SELECT id, employee_no, name FROM hcm_employee"
+                            + " WHERE tenant_id = ? AND id IN (" + placeholders + ")",
+                    rs -> {
+                        names.put(rs.getString("id"), new EmployeeNameRow(rs.getString("id"),
+                                rs.getString("employee_no"), rs.getString("name")));
+                    }, params.toArray());
+        }
         return names;
     }
 

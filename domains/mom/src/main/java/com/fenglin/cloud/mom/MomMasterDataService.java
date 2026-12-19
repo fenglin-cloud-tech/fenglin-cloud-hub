@@ -33,7 +33,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 制造主数据：工厂、车间、工作中心与工作日历、物料（可引用 SCM 物料），以及库存/在途快照。
@@ -168,6 +170,17 @@ public class MomMasterDataService {
                 "SELECT * FROM mom_material WHERE tenant_id = ? AND code = ?",
                 MomRepository.MATERIAL_MAPPER, tenantId, code);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 本租户物料主数据索引（MRP 展开时一次性预加载，避免逐物料回查）。 */
+    Map<String, MaterialRow> materialIndex(String tenantId) {
+        Map<String, MaterialRow> index = new HashMap<>();
+        jdbc.query("SELECT * FROM mom_material WHERE tenant_id = ?",
+                rs -> {
+                    MaterialRow row = MomRepository.MATERIAL_MAPPER.mapRow(rs, 0);
+                    index.put(row.id(), row);
+                }, tenantId);
+        return index;
     }
 
     // ---------------------------------------------------------------- 工厂 / 车间
