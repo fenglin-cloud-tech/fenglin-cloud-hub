@@ -101,6 +101,10 @@ public class AuthService {
                 .filter(u -> "ACTIVE".equals(u.status()))
                 .orElseThrow(() -> ApiException.unauthorized("账号不可用"));
 
+        // 挑战令牌通过后同样补写操作人：RLS 的 app.user_id 依赖该上下文，
+        // 否则 PostgreSQL 下 tenant_membership 查询受策略过滤，平台管理员会被误判为无权限。
+        TenantContext.setActor(user.id(), user.displayName(), challenge.clientId());
+
         MfaService.Verification verification = mfaService.verify(user.id(), code);
         if (!verification.success()) {
             audit(null, user.id(), user.displayName(), challenge.clientId(), "MFA_VERIFY",

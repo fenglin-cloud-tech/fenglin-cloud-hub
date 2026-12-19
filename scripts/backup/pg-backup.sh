@@ -50,6 +50,7 @@ command -v "${PG_DUMP}" >/dev/null || { fail "未找到 ${PG_DUMP}"; exit 1; }
 
 # 单实例并发保护
 if command -v flock >/dev/null 2>&1; then
+    mkdir -p "${BACKUP_ROOT}"
     exec 9>"${BACKUP_ROOT}/.pg-backup.lock"
     flock -n 9 || { fail "已有备份任务在运行"; exit 1; }
 fi
@@ -83,10 +84,10 @@ done
     echo "port=${PGPORT:-5432}"
     echo "databases=${DATABASES}"
     echo "retention_days=${RETENTION_DAYS}"
-    "${PSQL}" -Atc "select version();" 2>/dev/null || true
+    "${PSQL}" -d postgres -Atc "select version();" 2>/dev/null || true
     echo "--- database sizes ---"
     # shellcheck disable=SC2086
-    "${PSQL}" -Atc "select datname || ' ' || pg_size_pretty(pg_database_size(datname)) from pg_database where datname in ($(printf "'%s'," ${DATABASES} | sed 's/,$//')) order by datname;" 2>/dev/null || true
+    "${PSQL}" -d postgres -Atc "select datname || ' ' || pg_size_pretty(pg_database_size(datname)) from pg_database where datname in ($(printf "'%s'," ${DATABASES} | sed 's/,$//')) order by datname;" 2>/dev/null || true
 } > "${DEST}/manifest.txt"
 
 # 4) 可选加密（加密后删除明文）
